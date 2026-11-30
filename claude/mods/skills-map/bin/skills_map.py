@@ -835,9 +835,9 @@ def cmd_sync(a: argparse.Namespace) -> int:
 
 
 def cmd_project(a: argparse.Namespace) -> int:
-    """State -> settings projection only: no inventory, no plugin calls (setup.sh, SessionStart hook)."""
-    if not state_path().exists():
-        return 0  # skills-map never used on this account: nothing to project
+    """State -> settings projection only: no inventory, no plugin calls (setup.sh, SessionStart hook).
+
+    main() returns before this when no state file exists (skills-map never used)."""
     want = load_state(None)["overrides"]
     _, obj = read_settings(real_settings())
     if (obj.get("skillOverrides") or {}) == want:
