@@ -295,7 +295,7 @@ export const register: Register = on => {
     const act = (args: string[], row: string, to: (s: SkillRow) => string | undefined, withStore = false) => async () => {
       // apply rewrites the whole engine state (read-modify-write): it waits for every write and blocks every other row while it runs.
       // set: rows are flat skills, so a running (flat skills) bulk set blocks them too.
-      if (busy.has(row) || (row === APPLY ? busy.size > 0 : busy.has(APPLY) || (row.startsWith('set:') && busy.has(FLAT)))) return
+      if (busy.has(row) || busy.has(APPLY) || (row === APPLY && busy.size > 0) || (row.startsWith('set:') && busy.has(FLAT))) return
       busy.set(row, to)
       try {
         // Only rows this write redraws are remembered, so a revert never undoes another row's in-flight change.
@@ -313,8 +313,8 @@ export const register: Register = on => {
         }
         // apply echoes every change line; its toast keeps the count and the result only.
         const out = output(r)
-        const brief = out.split('\n').filter(l => /change\(s\)|^applied/.test(l)).join('  ')
-        await $.ui.toast(row === APPLY && brief ? brief : out)
+        const brief = row === APPLY ? out.split('\n').filter(l => /change\(s\)|^applied/.test(l)).join('  ') : ''
+        await $.ui.toast(brief || out)
         await reload(() => busy.delete(row))
       } finally {
         busy.delete(row)
@@ -455,18 +455,20 @@ export const register: Register = on => {
             ))}
             <Box key="rec-head" flexDirection="row">
               <Text weight="bold" color="suggestion">Recommended</Text>
-              {recs.size ? <Text>{'  '}</Text> : null}
               {!recs.size
                 ? null
-                : busy.has(APPLY)
-                  ? [<Text key="apply:busy" inverse dimColor>{` apply ${recs.size} `}</Text>, mark(APPLY)]
-                  : f.open === APPLY
-                    ? [
-                        pill('confirm-apply', ` Confirm apply ${recs.size} `, 'success', apply),
-                        <Text key="apply:gap">{'  '}</Text>,
-                        pill('cancel-apply', ' Cancel ', 'suggestion', flip(APPLY)),
-                      ]
-                    : pill('apply', ` apply ${recs.size} `, 'success', flip(APPLY))}
+                : [
+                    <Text key="apply:pad">{'  '}</Text>,
+                    busy.has(APPLY)
+                      ? [<Text key="apply:busy" inverse dimColor>{` apply ${recs.size} `}</Text>, mark(APPLY)]
+                      : f.open === APPLY
+                        ? [
+                            pill('confirm-apply', ` Confirm apply ${recs.size} `, 'success', apply),
+                            <Text key="apply:gap">{'  '}</Text>,
+                            pill('cancel-apply', ' Cancel ', 'suggestion', flip(APPLY)),
+                          ]
+                        : pill('apply', ` apply ${recs.size} `, 'success', flip(APPLY)),
+                  ]}
             </Box>
             <Text dimColor>{recommend || '(none)'}</Text>
           </Box>

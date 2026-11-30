@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-import { STATE_HELP, clip, pack, trend } from './register'
+import { STATE_HELP, changes, clip, pack, trend } from './register'
 
 
 const LIST = {
@@ -56,7 +56,7 @@ function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof L
       await plug.gates?.apply
       if (plug.applyFail) return { value: { exitCode: 1, stdout: '', stderr: plug.applyFail, isStdoutTruncated: false, isStderrTruncated: false } }
       const head = plug.rec!.split('\n')[0]
-      for (const [, name, to] of plug.rec!.matchAll(/^ {2}(\S+): \S+ -> (\S+)$/gm)) skills.find(s => s.name === name)!.state = to
+      for (const [name, to] of changes(plug.rec!)) skills.find(s => s.name === name)!.state = to
       plug.rec = '# per-turn listing ~40 -> ~40 tokens; 0 change(s)\n  (no changes)'
       return { value: { exitCode: 0, stdout: `${head}\n  x: on -> off\napplied (now)`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     }
@@ -700,6 +700,14 @@ test('#2487 a running (flat skills) bulk set blocks the single flat skill rows',
 const REC = '# per-turn listing ~160 -> ~120 tokens; 2 change(s)\n  commit: on -> user-only\n  tidy: on -> name-only'
 const helpOpen = async (ui: any) => ui.press({ key: 'help' })
 const applyRuns = (runs: any[]) => runs.filter(r => r.argv[3] === 'apply')
+// A gate on the fake engine's <name> verb: started resolves when it begins, open() lets it finish.
+const gated = (name: string) => {
+  let open!: () => void
+  let began!: () => void
+  const gate = new Promise<void>(r => (open = r))
+  const started = new Promise<void>(r => (began = r))
+  return { open: () => open(), started, plug: { rec: REC, gates: { [name]: gate }, started: (n: string) => n === name && began() } }
+}
 
 test('#2500 no apply pill when recommend lists no changes', async ($, on) => {
   const { ui } = await pane($, on, PLUGS)
@@ -747,11 +755,8 @@ test('#2500 apply asks first; Cancel writes nothing; Confirm runs apply --yes on
 })
 
 test('#2500 apply draws the new states at once and shows BUSY while the engine runs', async ($, on) => {
-  let open!: () => void
-  let began!: () => void
-  const gate = new Promise<void>(r => (open = r))
-  const started = new Promise<void>(r => (began = r))
-  const { runs, ui } = await pane($, on, PLUGS, { rec: REC, gates: { apply: gate }, started: (n: string) => n === 'apply' && began() })
+  const { open, started, plug } = gated('apply')
+  const { runs, ui } = await pane($, on, PLUGS, plug)
   await helpOpen(ui)
   await ui.press({ key: 'apply' })
   const press = ui.press({ key: 'confirm-apply' })
@@ -787,11 +792,8 @@ test('#2500 an apply failure restores the old states and toasts the reason', asy
 })
 
 test('#2500 a running flat bulk set blocks apply', async ($, on) => {
-  let open!: () => void
-  let began!: () => void
-  const gate = new Promise<void>(r => (open = r))
-  const started = new Promise<void>(r => (began = r))
-  const { runs, ui } = await pane($, on, PLUGS, { rec: REC, gates: { commit: gate }, started: (n: string) => n === 'commit' && began() })
+  const { open, started, plug } = gated('commit')
+  const { runs, ui } = await pane($, on, PLUGS, plug)
   await helpOpen(ui)
   await ui.press({ key: 'mode:plugins' })
   const bulk = ui.press({ key: 'flat:off' })
@@ -805,18 +807,15 @@ test('#2500 a running flat bulk set blocks apply', async ($, on) => {
 })
 
 test('#2500 a running single flat set blocks apply', async ($, on) => {
-  let open2!: () => void
-  let began2!: () => void
-  const gate2 = new Promise<void>(r => (open2 = r))
-  const started2 = new Promise<void>(r => (began2 = r))
-  const w = await pane($, on, PLUGS, { rec: REC, gates: { tidy: gate2 }, started: (n: string) => n === 'tidy' && began2() })
-  await helpOpen(w.ui)
-  const one = w.ui.press({ key: 'tidy:off' })
-  await started2
-  await w.ui.press({ key: 'apply' })
-  await w.ui.press({ key: 'confirm-apply' })
-  expect(applyRuns(w.runs)).toEqual([])
-  open2()
+  const { open, started, plug } = gated('tidy')
+  const { runs, ui } = await pane($, on, PLUGS, plug)
+  await helpOpen(ui)
+  const one = ui.press({ key: 'tidy:off' })
+  await started
+  await ui.press({ key: 'apply' })
+  await ui.press({ key: 'confirm-apply' })
+  expect(applyRuns(runs)).toEqual([])
+  open()
   await one
-  await w.ui.unmount()
+  await ui.unmount()
 })
