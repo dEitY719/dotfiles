@@ -246,7 +246,10 @@ export const register: Register = on => {
     if (verb !== undefined) {
       if (!VERBS.has(verb)) return { text: `usage: /skills-map [${[...VERBS].join('|')} ...]`, isTextDisplayOnly: true }
       const r = await engine($, args, ['list', 'recommend', 'apply'].includes(verb))
-      const w = args.includes('--json') ? '' : warning(r)
+      const w = warning(r)
+      if (w && verb === 'list' && args.includes('--json') && r.exitCode === 0) {
+        try { return { text: JSON.stringify({ ...JSON.parse(r.stdout), warning: w }), isTextDisplayOnly: true } } catch { /* report the engine output below */ }
+      }
       return { text: [output(r), ...(w ? [w] : [])].join('\n'), isTextDisplayOnly: true }
     }
     const v = await load($)
