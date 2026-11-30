@@ -214,8 +214,9 @@ export function report(v: SkillsView, columns: number): string {
 // skill.prompt does a read-modify-write on the store; chaining keeps two
 // near-simultaneous prompts (subagents) from dropping a record.
 let pending: Promise<unknown> = Promise.resolve()
-// #2487: rows with an engine write in flight; their buttons do nothing and show BUSY until it settles.
-const busy = new Set<string>()
+// #2487: rows with an engine write in flight, each with its optimistic redraw; their buttons do
+// nothing and show BUSY until it settles.
+const busy = new Map<string, (s: SkillRow) => string | undefined>()
 const BUSY = ' ...'
 
 export const register: Register = on => {
@@ -274,13 +275,16 @@ export const register: Register = on => {
       // Rows known before keep their slot; a new one (NaN gap) falls back to byUse.
       next.skills.sort((a, b) => (at.get(a.name) ?? Infinity) - (at.get(b.name) ?? Infinity) || byUse(a, b))
       settle()
-      await update($, view, () => next)
+      // Rows still in flight keep their optimistic state over the engine's older one.
+      const ahead = [...busy.values()]
+      await update($, view, () => ({ ...next, skills: next.skills.map(s => ({ ...s, state: ahead.map(to => to(s)).find(Boolean) ?? s.state })) }))
     }
     // #2487: the engine write takes ~2s, so the new state is drawn first (to: a row's new state, or
     // undefined to keep it) and the engine only confirms it; a failure restores the old states.
     const act = (args: string[], row: string, to: (s: SkillRow) => string | undefined) => async () => {
-      if (busy.has(row)) return
-      busy.add(row)
+      // set: rows are flat skills, so a running (flat skills) bulk set blocks them too.
+      if (busy.has(row) || (row.startsWith('set:') && busy.has(FLAT))) return
+      busy.set(row, to)
       try {
         // Only rows this write redraws are remembered, so a revert never undoes another row's in-flight change.
         const was = new Map((await read($, view)).skills.filter(s => to(s) !== undefined).map(s => [s.name, s.state]))
@@ -291,6 +295,8 @@ export const register: Register = on => {
           busy.delete(row)
           await update($, view, x => ({ ...x, skills: x.skills.map(s => ({ ...s, state: was.get(s.name) ?? s.state })) }))
           await $.ui.toast(`skills-map failed, reverted: ${output(r)}`)
+          // A non-zero exit can still follow a partial change (a timeout, a failed state save): reload shows the truth.
+          await reload()
           return
         }
         await $.ui.toast(output(r))
@@ -308,7 +314,7 @@ export const register: Register = on => {
     // R-8 (flat skills): one set per listed flat skill (the search narrows it, as it does the row); a pinned one is skipped for user-only/off, as the engine refuses it.
     const setFlat = (state: string) => async () => {
       if (busy.has(FLAT)) return
-      busy.add(FLAT)
+      busy.set(FLAT, () => undefined)
       try {
         // A redraw so the row shows BUSY while the sets run.
         await update($, view, x => ({ ...x }))

@@ -29,8 +29,9 @@ const PANE = {
 
 // Wires the engine beneath the plugin: command registry, panes, and a fake
 // bin/skills_map.py answering by verb. Every argv and stdin is recorded.
-// plug: the fake engine's 'plugin' verb waits for gate, then fails with that stderr (#2487).
-function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof LIST.tokens } = LIST, plug: { gate?: Promise<unknown>; fail?: string } = {}) {
+// plug (#2487): the fake engine's 'plugin|set <name>' verbs call started(name) and wait for gates[name]; 'plugin' then fails with that stderr.
+type Plug = { gates?: Record<string, Promise<unknown>>; fail?: string; started?: (name: string) => void }
+function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof LIST.tokens } = LIST, plug: Plug = {}) {
   const runs: { argv: readonly string[]; stdin?: string }[] & { toasts: unknown[] } = Object.assign([], { toasts: [] })
   const skills = list.skills.map(s => ({ ...s }))
   on('command.register', () => ({ value: { command: 'skills-map' } }))
@@ -45,9 +46,13 @@ function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof L
   on('process.run', async (_$: any, e: any) => {
     runs.push({ argv: e.argv, stdin: e.init?.stdin })
     const verb = e.argv[3]
+    if (verb === 'plugin' || verb === 'set') {
+      plug.started?.(e.argv[4])
+      await plug.gates?.[e.argv[4]]
+    }
     if (verb === 'plugin') {
-      await plug.gate
       if (plug.fail) return { value: { exitCode: 1, stdout: '', stderr: plug.fail, isStdoutTruncated: false, isStderrTruncated: false } }
+      for (const s of skills) if (s.source === `plugin:${e.argv[4]}`) s.state = e.argv[5]
     }
     // set flips the fake engine's state, so the next list reflects the toggle.
     // and bumps its uses, as a skill run elsewhere would between two loads.
@@ -132,7 +137,7 @@ test('the pane lists skills and a toggle runs the engine set', async ($, on) => 
   await ui.unmount()
 })
 
-async function pane($: any, on: any, list: { skills: any[]; tokens: typeof LIST.tokens } = MANY, plug = {}) {
+async function pane($: any, on: any, list: { skills: any[]; tokens: typeof LIST.tokens } = MANY, plug: Plug = {}) {
   const runs = world(on, true, list, plug)
   mock.store(on)
   await run($)
@@ -590,12 +595,14 @@ test('R-8 (flat skills) sets every flat skill, skipping pinned ones for user-onl
 
 test('#2487 plugin off draws at once, blocks the row while the engine runs, then confirms', async ($, on) => {
   let open!: () => void
+  let began!: () => void
   const gate = new Promise<void>(r => (open = r))
-  const { runs, ui } = await pane($, on, PLUGS, { gate })
+  const started = new Promise<void>(r => (began = r))
+  const { runs, ui } = await pane($, on, PLUGS, { gates: { tools: gate }, started: began })
   await ui.press({ key: 'mode:plugins' })
   await ui.press({ key: 'off:tools' })
   const press = ui.press({ key: 'confirm-off:tools' })
-  await new Promise(r => setTimeout(r, 20))
+  await started
   // Engine still running: the off pill is already selected and the row shows the busy marker.
   expect(await style(ui, 'off:tools')).toEqual(SEL)
   expect(await style(ui, 'on:tools')).toEqual(OFF)
@@ -611,7 +618,7 @@ test('#2487 plugin off draws at once, blocks the row while the engine runs, then
   await ui.unmount()
 })
 
-test('#2487 an engine failure restores the old state and toasts the reason', async ($, on) => {
+test('#2487 an engine failure restores the old state, toasts the reason and reloads', async ($, on) => {
   const { runs, ui } = await pane($, on, PLUGS, { fail: 'policy blocks tools' })
   await ui.press({ key: 'mode:plugins' })
   const loads = runs.filter(r => r.argv[3] === 'list').length
@@ -621,8 +628,43 @@ test('#2487 an engine failure restores the old state and toasts the reason', asy
   expect(await style(ui, 'off:tools')).toEqual(OFF)
   expect(await texts(ui)).not.toContain(' ...')
   expect(JSON.stringify(runs.toasts.at(-1))).toContain('skills-map failed, reverted: policy blocks tools')
-  expect(runs.filter(r => r.argv[3] === 'list').length).toBe(loads)
+  expect(runs.filter(r => r.argv[3] === 'list').length).toBe(loads + 1)
   await ui.press({ key: 'on:old' })
   expect(await style(ui, 'off:old')).toEqual(SEL)
+  await ui.unmount()
+})
+
+test('#2487 one row settling keeps another row in flight drawn optimistically', async ($, on) => {
+  let open!: () => void
+  let began!: () => void
+  const gate = new Promise<void>(r => (open = r))
+  const started = new Promise<void>(r => (began = r))
+  const { runs, ui } = await pane($, on, PLUGS, { gates: { tools: gate }, started: (n: string) => n === 'tools' && began() })
+  await ui.press({ key: 'mode:plugins' })
+  await ui.press({ key: 'off:tools' })
+  const press = ui.press({ key: 'confirm-off:tools' })
+  await started
+  // old settles and reloads while tools is still running; the fake engine still lists tools as on.
+  await ui.press({ key: 'on:old' })
+  expect(await style(ui, 'on:old')).toEqual(SEL)
+  expect(await style(ui, 'off:tools')).toEqual(SEL)
+  open()
+  await press
+})
+
+test('#2487 a running (flat skills) bulk set blocks the single flat skill rows', async ($, on) => {
+  let open!: () => void
+  let began!: () => void
+  const gate = new Promise<void>(r => (open = r))
+  const started = new Promise<void>(r => (began = r))
+  const { runs, ui } = await pane($, on, PLUGS, { gates: { commit: gate }, started: (n: string) => n === 'commit' && began() })
+  await ui.press({ key: 'mode:plugins' })
+  const bulk = ui.press({ key: 'flat:off' })
+  await started
+  await ui.press({ key: 'mode:skills' })
+  await ui.press({ key: 'commit:name-only' })
+  open()
+  await bulk
+  expect(runs.filter(r => r.argv[3] === 'set').map(r => r.argv.slice(4)).some(a => a[1] === 'name-only')).toBe(false)
   await ui.unmount()
 })
