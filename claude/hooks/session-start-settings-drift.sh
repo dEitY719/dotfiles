@@ -139,10 +139,9 @@ live_hooks=$(jq -S -c '.hooks // {}' "$LIVE" 2>/dev/null) || exit 0
 ssot_statusline=$(jq -S -c '.statusLine // null' "$SSOT" 2>/dev/null) || exit 0
 live_statusline=$(jq -S -c '.statusLine // null' "$LIVE" 2>/dev/null) || exit 0
 # `.env.CLAUDE_CODE_PLUGIN_DIRS` (#2502): retired — the SSOT no longer ships
-# it, so any live value is a leftover of the old in-repo mods load. gateway-cli
-# owns the rest of `.env`; only this single key is ever deleted.
-# Only a value naming the retired in-repo mods (its mods/cache-watch or
-# mods/skills-map dirs) counts; a user-set value pointing elsewhere is left alone.
+# it. Only a live value naming the old in-repo mods dirs (mods/cache-watch or
+# mods/skills-map) counts as a leftover; a user-set value pointing elsewhere is
+# left alone. gateway-cli owns the rest of `.env`; only this key is deleted.
 live_plugdirs=$(jq -c '(.env.CLAUDE_CODE_PLUGIN_DIRS // null) | if type == "string" and test("/mods/(cache-watch|skills-map)") then . else null end' "$LIVE" 2>/dev/null) || exit 0
 
 _drift_hooks=0
