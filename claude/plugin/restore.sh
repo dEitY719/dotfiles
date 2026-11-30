@@ -416,7 +416,8 @@ _load_store() {
 		return 1
 	fi
 	f="$STORE_DIR/installed_plugins.json"
-	if [ -e "$f" ] && ! STORE_PLS=$(_store_keys "$f" '(.plugins // {})'); then
+	if [ -e "$f" ] && ! STORE_PLS=$(jq -er '(.plugins // {}) | if type == "object" then to_entries[] | select(any(.value[]?; .scope == "user")) | .key else error("not an object") end' "$f" 2>/dev/null); then
+		if jq -se 'length == 1 and (.[0].plugins | type == "object")' "$f" >/dev/null 2>&1; then return 0; fi
 		ux_error "플러그인 저장소 파일을 읽을 수 없음: $f — 복원하지 않음"
 		return 1
 	fi
@@ -425,14 +426,29 @@ _load_store() {
 
 # Load enabled state per account; malformed settings must not trigger mass writes.
 _load_enabled() {
-	local f="$CLAUDE_CONFIG_DIR/settings.json"
-	ENABLED_PLS=""
-	[ -e "$f" ] || return 0
-	if ! jq -se 'length == 1 and (.[0] | type == "object" and ((.enabledPlugins // {}) | type == "object"))' "$f" >/dev/null 2>&1; then
-		ux_error "계정 설정 파일을 읽을 수 없음: $f"
-		return 1
+	local f data='{}'
+	for f in "$CLAUDE_CONFIG_DIR/settings.json" "$CLAUDE_CONFIG_DIR/settings.local.json"; do
+		[ -e "$f" ] || continue
+		if ! jq -se 'length == 1 and (.[0] | type == "object" and ((.enabledPlugins // {}) | type == "object"))' "$f" >/dev/null 2>&1; then
+			ux_error "계정 설정 파일을 읽을 수 없음: $f"
+			return 1
+		fi
+		data=$(jq -cn --argjson a "$data" --slurpfile b "$f" '$a * ($b[0].enabledPlugins // {})')
+	done
+	ENABLED_PLS=$(jq -r 'to_entries[] | select(.value == true) | .key' <<<"$data")
+}
+
+# A local override wins over user settings. Update only an existing override.
+_enable_local_override() {
+	local f="$CLAUDE_CONFIG_DIR/settings.local.json" tmp
+	[ -f "$f" ] || return 0
+	jq -e --arg id "$1" '(.enabledPlugins // {}) | has($id)' "$f" >/dev/null || return 0
+	tmp=$(mktemp "${f}.XXXXXX") || return 1
+	if cp -p "$f" "$tmp" && jq --arg id "$1" '.enabledPlugins[$id] = true' "$f" >"$tmp" && mv "$tmp" "$f"; then
+		return 0
 	fi
-	ENABLED_PLS=$(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key' "$f")
+	rm -f -- "$tmp"
+	return 1
 }
 
 # _check_tombstoned <kind> <store-list> <expected-list> <untombstoned-list> —
@@ -556,7 +572,7 @@ EOF
 		if _in_list "$plugin" "$STORE_PLS"; then
 			PRESENT=$((PRESENT + 1))
 			if ! _in_list "$plugin" "$ENABLED_PLS"; then
-				if [ "$DRY_RUN" -eq 1 ] || _claude_run out claude plugin enable "$plugin" --scope user; then
+				if [ "$DRY_RUN" -eq 1 ] || { _claude_run out claude plugin enable "$plugin" --scope user && _enable_local_override "$plugin"; }; then
 					ux_success "  enable: ${plugin}"
 					PL_ENABLED=$((PL_ENABLED + 1))
 					ENABLED_PLS="${ENABLED_PLS}"$'\n'"${plugin}"
