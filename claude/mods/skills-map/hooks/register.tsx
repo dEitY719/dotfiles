@@ -293,9 +293,9 @@ export const register: Register = on => {
     // #2487: the engine write takes ~2s, so the new state is drawn first (to: a row's new state, or
     // undefined to keep it) and the engine only confirms it; a failure restores the old states.
     const act = (args: string[], row: string, to: (s: SkillRow) => string | undefined, withStore = false) => async () => {
-      // set: rows are flat skills, so a running (flat skills) bulk set or apply blocks them too; apply waits for both.
-      const sets = [...busy.keys()].some(k => k.startsWith('set:'))
-      if (busy.has(row) || (row.startsWith('set:') && (busy.has(FLAT) || busy.has(APPLY))) || (row === APPLY && (busy.has(FLAT) || sets))) return
+      // apply rewrites the whole engine state (read-modify-write): it waits for every write and blocks every other row while it runs.
+      // set: rows are flat skills, so a running (flat skills) bulk set blocks them too.
+      if (busy.has(row) || (row === APPLY ? busy.size > 0 : busy.has(APPLY) || (row.startsWith('set:') && busy.has(FLAT)))) return
       busy.set(row, to)
       try {
         // Only rows this write redraws are remembered, so a revert never undoes another row's in-flight change.
@@ -312,7 +312,9 @@ export const register: Register = on => {
           return
         }
         // apply echoes every change line; its toast keeps the count and the result only.
-        await $.ui.toast(row === APPLY ? output(r).split('\n').filter(l => /change\(s\)|^applied/.test(l)).join('  ') : output(r))
+        const out = output(r)
+        const brief = out.split('\n').filter(l => /change\(s\)|^applied/.test(l)).join('  ')
+        await $.ui.toast(row === APPLY && brief ? brief : out)
         await reload(() => busy.delete(row))
       } finally {
         busy.delete(row)
