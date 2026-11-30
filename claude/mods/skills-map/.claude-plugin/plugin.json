@@ -1,6 +1,0 @@
-{
-  "name": "skills-map",
-  "version": "0.2.0",
-  "description": "Usage-aware skill exposure map: /skills-map pane over the CLI engine in bin/skills_map.py (#2461, #2465).",
-  "types": "./types/index.d.ts"
-}

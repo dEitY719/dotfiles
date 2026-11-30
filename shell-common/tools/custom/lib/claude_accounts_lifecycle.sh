@@ -229,7 +229,8 @@ _claude_ensure_settings_copy() {
 # jq 로 키를 보존하지 않는 이유: state 가 SSOT 이고 settings.json 은 투영일 뿐이다.
 # state 가 없으면(skills-map 미사용) 엔진이 조용히 no-op. soft-fail.
 _claude_skills_map_project() {
-    _csmp_engine="${DOTFILES_ROOT:-$HOME/dotfiles}/claude/mods/skills-map/bin/skills_map.py"
+    # dEitY719/claudecode-mods working copy via the symlinks.conf PATH link (#2502).
+    _csmp_engine="$HOME/.local/bin/skills-map"
     # symlink: the engine would write its target (possibly the tracked SSOT) — never.
     { [ -f "$_csmp_engine" ] && [ ! -L "$1" ] && command -v python3 >/dev/null 2>&1; } || return 0
     if _csmp_out=$(CLAUDE_CONFIG_DIR="$(dirname "$1")" python3 -I "$_csmp_engine" project 2>&1 </dev/null); then

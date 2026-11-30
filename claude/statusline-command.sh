@@ -320,7 +320,7 @@ ttl_label="5m"
 ttl_info="${CYAN}⏱️ ${ttl_label}${RESET}"
 
 # Remaining prompt-cache lifetime (#2026), from the file the cache-watch mod
-# (claude/mods/cache-watch) writes on every cache-touching response:
+# (dEitY719/claudecode-mods, #2502) writes on every cache-touching response:
 # "<lastTouchEpochSec> <ttlSec>". Hot path — `read` builtin, printf's %(%s)T
 # and arithmetic only, no fork. Missing/corrupt file or no session => omitted.
 _cw_file="${HOME}/.cache/claude-cache-watch/${session_id}"
