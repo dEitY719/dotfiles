@@ -942,3 +942,21 @@ SH
     run cat "$CLAUDE_CALLS"
     assert_output --partial 'plugin install understand-anything@understand-anything'
 }
+
+@test "restore rejects malformed plugin installation records" {
+    _fake_claude
+    _store understand-anything --
+    echo '{"plugins":{"broken":"invalid"}}' >"$STORE/installed_plugins.json"
+    run "$PLUGDIR/restore.sh"
+    assert_failure 1
+    [ ! -s "$CLAUDE_CALLS" ]
+}
+
+@test "restore clears a local disabled override after installing" {
+    _fake_claude
+    _store understand-anything --
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/.claude-personal/settings.local.json"
+    run "$PLUGDIR/restore.sh"
+    assert_success
+    jq -e '.enabledPlugins["understand-anything@understand-anything"] == true' "$TEST_TEMP_HOME/.claude-personal/settings.local.json"
+}
