@@ -11,6 +11,7 @@ import importlib.util
 import json
 import os
 import shutil
+import socket
 import stat
 import subprocess
 import sys
@@ -380,20 +381,31 @@ def test_store_merge_dedupes_and_skips_scanned_window(e: Env) -> None:
     assert rows["baz"]["uses"] == 1
 
 
-def test_store_from_dev_stdin_as_the_mods_pane_passes_it(e: Env) -> None:
-    # The mods pane (#2465) hands its $.store records over stdin, not a file.
+def test_store_from_socket_stdin_as_the_mods_pane_passes_it(e: Env) -> None:
     rec = {"skill": "baz", "source": "userSettings", "ts": (time.time() + 60) * 1000}
-    r = subprocess.run(
-        [sys.executable, "-I", str(ENGINE), "list", "--json", "--refresh", "--with-store", "/dev/stdin"],
-        input=json.dumps([rec]),
-        capture_output=True,
-        text=True,
-        env=e.env(),
-        cwd=e.tmp,
-        check=False,
-    )
-    assert r.returncode == 0, r.stderr
-    assert {s["name"]: s for s in json.loads(r.stdout)["skills"]}["baz"]["uses"] == 1
+    writer, reader = socket.socketpair()
+    with writer, reader:
+        writer.sendall(json.dumps([rec]).encode())
+        writer.shutdown(socket.SHUT_WR)
+        r = subprocess.run(
+            [sys.executable, "-I", str(ENGINE), "list", "--json", "--refresh", "--with-store", "-"],
+            stdin=reader,
+            capture_output=True,
+            text=True,
+            env=e.env(),
+            cwd=e.tmp,
+            check=False,
+        )
+        assert r.returncode == 0, r.stderr
+        assert {s["name"]: s for s in json.loads(r.stdout)["skills"]}["baz"]["uses"] == 1
+
+
+def test_invalid_store_warns(e: Env) -> None:
+    store = e.tmp / "bad-store.json"
+    store.write_text("{}")
+    r = e.run("list", "--json", "--with-store", str(store))
+    assert r.returncode == 0
+    assert "unreadable: transcript counts only" in r.stderr
 
 
 def test_frontmatter_skips_comments_and_folds_blocks() -> None:

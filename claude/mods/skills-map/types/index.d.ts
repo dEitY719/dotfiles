@@ -16,6 +16,7 @@ export type SkillsView = {
   tokens: { current: number; recommended: number }
   recommend: string
   error: string
+  warning: string
 }
 
 // The pane's search text, view mode and plugin drill-down (#2471); never saved.
