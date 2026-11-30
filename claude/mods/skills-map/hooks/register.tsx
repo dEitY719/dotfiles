@@ -462,8 +462,13 @@ export const register: Register = on => {
                   <Box key={`confirm:${g.name}`} flexDirection="column" paddingLeft={2}>
                     <Text>{`Turn off "${g.name}"? ${count(whole.skills, 'skill')} ${whole.skills === 1 ? 'leaves' : 'leave'} the / menu. ${count(whole.uses, 'use')} in 30d.`}</Text>
                     <Box flexDirection="row">
-                      <Button key={`confirm-off:${g.name}`} label="Confirm off" onPress={act(['plugin', g.name, 'off', '--yes'])} />
-                      <Button key={`cancel:${g.name}`} label="Cancel" dimColor onPress={flip(`off:${g.name}`)} />
+                      <Button key={`confirm-off:${g.name}`} label="Confirm off" plain onPress={act(['plugin', g.name, 'off', '--yes'])}>
+                        <Text weight="bold" inverse color="error">{' Confirm off '}</Text>
+                      </Button>
+                      <Text>{'  '}</Text>
+                      <Button key={`cancel:${g.name}`} label="Cancel" plain onPress={flip(`off:${g.name}`)}>
+                        <Text weight="bold" inverse color="suggestion">{' Cancel '}</Text>
+                      </Button>
                     </Box>
                   </Box>
                 ) : null,
