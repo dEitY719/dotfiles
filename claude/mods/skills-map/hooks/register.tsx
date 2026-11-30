@@ -214,6 +214,9 @@ export function report(v: SkillsView, columns: number): string {
 // skill.prompt does a read-modify-write on the store; chaining keeps two
 // near-simultaneous prompts (subagents) from dropping a record.
 let pending: Promise<unknown> = Promise.resolve()
+// #2487: rows with an engine write in flight; their buttons do nothing and show BUSY until it settles.
+const busy = new Set<string>()
+const BUSY = ' ...'
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -264,20 +267,46 @@ export const register: Register = on => {
     const set = (patch: Partial<PaneFilter>) => () => update($, filter, x => ({ ...x, open: '', ...patch }))
     const search = (q: string) => update($, filter, x => ({ ...x, q, open: x.q === q ? x.open : '' }))
     const flip = (open: string) => () => update($, filter, x => ({ ...x, open: x.open === open ? '' : open }))
-    const reload = async () => {
+    // settle runs just before the redraw, so a busy marker clears with the confirmed view.
+    const reload = async (settle = () => {}) => {
       const next = await load($)
       const at = new Map(v.skills.map((x, i) => [x.name, i]))
       // Rows known before keep their slot; a new one (NaN gap) falls back to byUse.
       next.skills.sort((a, b) => (at.get(a.name) ?? Infinity) - (at.get(b.name) ?? Infinity) || byUse(a, b))
+      settle()
       await update($, view, () => next)
     }
-    const act = (args: string[]) => async () => {
-      await $.ui.toast(output(await engine($, args)))
-      await update($, filter, x => ({ ...x, open: '' }))
-      await reload()
+    // #2487: the engine write takes ~2s, so the new state is drawn first (to: a row's new state, or
+    // undefined to keep it) and the engine only confirms it; a failure restores the old states.
+    const act = (args: string[], row: string, to: (s: SkillRow) => string | undefined) => async () => {
+      if (busy.has(row)) return
+      busy.add(row)
+      try {
+        const was = new Map((await read($, view)).skills.map(s => [s.name, s.state]))
+        await update($, view, x => ({ ...x, skills: x.skills.map(s => ({ ...s, state: to(s) ?? s.state })) }))
+        await update($, filter, x => ({ ...x, open: '' }))
+        const r = await engine($, args)
+        if (r.exitCode !== 0) {
+          busy.delete(row)
+          await update($, view, x => ({ ...x, skills: x.skills.map(s => ({ ...s, state: was.get(s.name) ?? s.state })) }))
+          await $.ui.toast(`skills-map failed, reverted: ${output(r)}`)
+          return
+        }
+        await $.ui.toast(output(r))
+        await reload(() => busy.delete(row))
+      } finally {
+        busy.delete(row)
+      }
     }
+    const noop = () => undefined
+    const hold = (row: string, onPress: () => unknown) => (busy.has(row) ? noop : onPress)
+    const mark = (row: string) => (busy.has(row) ? <Text key={`busy:${row}`} dimColor>{BUSY}</Text> : null)
     // R-8 (flat skills): one set per listed flat skill (the search narrows it, as it does the row); a pinned one is skipped for user-only/off, as the engine refuses it.
     const setFlat = (state: string) => async () => {
+      if (busy.has(FLAT)) return
+      busy.add(FLAT)
+      // A redraw so the row shows BUSY while the sets run.
+      await update($, view, x => ({ ...x }))
       let done = 0
       let skipped = 0
       let failed = 0
@@ -289,7 +318,7 @@ export const register: Register = on => {
       }
       // No engine bulk verb: a failure leaves the others applied; the toast names it and the reload shows the truth.
       await $.ui.toast(`${done} set, ${skipped} skipped (pinned)${failed ? `, ${failed} failed` : ''}`)
-      await reload()
+      await reload(() => busy.delete(FLAT)).finally(() => busy.delete(FLAT))
     }
     // R-1/R-2/R-8: the selected choice is a bold inverse tab (state color when it has one), the others dim.
     const choice = (key: string, cur: boolean, label: string, onPress: () => unknown) =>
@@ -302,7 +331,6 @@ export const register: Register = on => {
           <Text dimColor>{` ${label} `}</Text>
         </Button>
       )
-    const noop = () => undefined
     // The fold toggle (no button chrome): a gray inverse " ▾ " pill closed, a bold suggestion-colored inverse " ▴ " pill open.
     const fold = (key: string, open: boolean, onPress: () => unknown) =>
       open ? (
@@ -432,15 +460,16 @@ export const register: Register = on => {
                   {fold(`pin:${g.name}`, f.open === `pin:${g.name}`, flip(`pin:${g.name}`))}
                   <Text>{'  '}</Text>
                   {g.name === FLAT
-                    ? STATES.map(st => choice(`flat:${st}`, cur === st, st, setFlat(st)))
+                    ? STATES.map(st => choice(`flat:${st}`, cur === st, st, hold(FLAT, setFlat(st))))
                     : [
-                        choice(`on:${g.name}`, cur === 'on', 'on', cur === 'on' ? () => undefined : act(['plugin', g.name, 'on'])),
+                        choice(`on:${g.name}`, cur === 'on', 'on', cur === 'on' ? noop : hold(`plugin:${g.name}`, act(['plugin', g.name, 'on'], `plugin:${g.name}`, s => (group(s) === g.name ? 'on' : undefined)))),
                         locked ? (
                           <Text key={`locked:${g.name}`} color="warning" dimColor> off (locked)</Text>
                         ) : (
-                          choice(`off:${g.name}`, cur === 'off', 'off', cur === 'off' ? () => undefined : flip(`off:${g.name}`))
+                          choice(`off:${g.name}`, cur === 'off', 'off', cur === 'off' ? noop : hold(`plugin:${g.name}`, flip(`off:${g.name}`)))
                         ),
                       ]}
+                  {mark(g.name === FLAT ? FLAT : `plugin:${g.name}`)}
                 </Box>,
                 f.open === `pin:${g.name}` ? (
                   <Box key={`pinned:${g.name}`} borderStyle="round" flexDirection="column">
@@ -462,7 +491,7 @@ export const register: Register = on => {
                   <Box key={`confirm:${g.name}`} flexDirection="column" paddingLeft={2}>
                     <Text>{`Turn off "${g.name}"? ${count(whole.skills, 'skill')} ${whole.skills === 1 ? 'leaves' : 'leave'} the / menu. ${count(whole.uses, 'use')} in 30d.`}</Text>
                     <Box flexDirection="row">
-                      <Button key={`confirm-off:${g.name}`} label="Confirm off" plain onPress={act(['plugin', g.name, 'off', '--yes'])}>
+                      <Button key={`confirm-off:${g.name}`} label="Confirm off" plain onPress={act(['plugin', g.name, 'off', '--yes'], `plugin:${g.name}`, s => (group(s) === g.name ? 'off' : undefined))}>
                         <Text weight="bold" inverse color="error">{' Confirm off '}</Text>
                       </Button>
                       <Text>{'  '}</Text>
@@ -490,7 +519,10 @@ export const register: Register = on => {
                 {s.pinned_by.length ? [fold(`pin:${s.name}`, f.open === `pin:${s.name}`, flip(`pin:${s.name}`)), <Text key={`gap:${s.name}`}>{'  '}</Text>] : null}
                 {s.source.startsWith('plugin:')
                   ? <Text><Text dimColor>  plugin </Text><Text color={BADGE[show(s.state)]}>{`[${show(s.state)}]`}</Text></Text>
-                  : STATES.map(st => choice(`${s.name}:${st}`, st === show(s.state), st, act(['set', s.name, st])))}
+                  : [
+                      ...STATES.map(st => choice(`${s.name}:${st}`, st === show(s.state), st, hold(`set:${s.name}`, act(['set', s.name, st], `set:${s.name}`, x => (x.name === s.name ? st : undefined))))),
+                      mark(`set:${s.name}`),
+                    ]}
               </Box>,
               f.open === `pin:${s.name}` ? (
                 <Box key={`pinned:${s.name}`} borderStyle="round" flexDirection="column">
