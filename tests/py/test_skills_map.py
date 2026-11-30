@@ -76,9 +76,11 @@ class Env:
         self.claude = tmp / "claude"
         self.claude.write_text(FAKE_CLAUDE.format(py=sys.executable, db=str(self.db)))
         self.claude.chmod(self.claude.stat().st_mode | stat.S_IEXEC)
-        (self.cfg / "settings.json").write_text('{"model": "opus"}\n')
+        # projection target: Claude Code reads <cfg>/settings.json, not settings.local.json (#2488)
+        self.target = self.cfg / "settings.json"
+        self.target.write_text('{"env": {"A": "1"}, "permissions": {"allow": ["x"]}}\n')
         self.local = self.cfg / "settings.local.json"
-        self.local.write_text('{"env": {"A": "1"}, "permissions": {"allow": ["x"]}}\n')
+        self.local.write_text('{"model": "opus"}\n')
         proj = self.cfg / "projects/p"
         proj.mkdir(parents=True)
         recs = [
@@ -164,21 +166,21 @@ def test_usage_counts_by_event_time(e: Env) -> None:
     assert "without a readable timestamp" in r.stderr
 
 
-def test_set_writes_local_settings_preserving_keys(e: Env) -> None:
+def test_set_writes_settings_json_preserving_keys(e: Env) -> None:
     r = e.run("set", "foo", "user-only")
     assert r.returncode == 0, r.stderr
-    obj = json.loads(e.local.read_text())
+    obj = json.loads(e.target.read_text())
     assert obj["skillOverrides"] == {"foo": "user-invocable-only"}
     assert obj["env"] == {"A": "1"} and obj["permissions"] == {"allow": ["x"]}
-    assert (e.cfg / "settings.local.json.skills-map.bak").exists()
-    assert json.loads((e.cfg / "settings.json").read_text()) == {"model": "opus"}
+    assert (e.cfg / "settings.json.skills-map.bak").exists()
+    assert json.loads(e.local.read_text()) == {"model": "opus"}  # never written
 
 
 def test_broken_json_is_never_written(e: Env) -> None:
-    e.local.write_text("{broken")
+    e.target.write_text("{broken")
     r = e.run("set", "foo", "user-only")
     assert r.returncode == 1
-    assert e.local.read_text() == "{broken"
+    assert e.target.read_text() == "{broken"
 
 
 def test_pinned_skill_refuses_demotion_unless_forced(e: Env) -> None:
@@ -198,10 +200,10 @@ def test_plugin_referenced_by_another_plugin_refuses_off(e: Env) -> None:
 
 
 def test_settings_and_backup_keep_private_mode(e: Env) -> None:
-    e.local.chmod(0o600)
+    e.target.chmod(0o600)
     assert e.run("set", "foo", "name-only").returncode == 0
-    assert stat.S_IMODE(e.local.stat().st_mode) == 0o600
-    assert stat.S_IMODE((e.cfg / "settings.local.json.skills-map.bak").stat().st_mode) == 0o600
+    assert stat.S_IMODE(e.target.stat().st_mode) == 0o600
+    assert stat.S_IMODE((e.cfg / "settings.json.skills-map.bak").stat().st_mode) == 0o600
 
 
 def test_user_only_skill_still_pins_its_callees(e: Env) -> None:
@@ -228,10 +230,10 @@ def test_plugin_off_with_usage_needs_yes_when_non_interactive(e: Env) -> None:
 def test_recommend_is_read_only_and_never_off(e: Env) -> None:
     e.listing()  # first run creates the state file (import)
     state = next((e.tmp / "xdg-config/skills-map").glob("state-*.json"))
-    before = digest(e.local, state)
+    before = digest(e.target, state)
     r = e.run("recommend", "--top", "2")
     assert r.returncode == 0, r.stderr
-    assert digest(e.local, state) == before
+    assert digest(e.target, state) == before
     assert "-> off" not in r.stdout
     assert "foo: on -> on" not in r.stdout
     assert "baz: on -> user-only" in r.stdout
@@ -242,7 +244,7 @@ def test_apply_needs_yes_then_writes(e: Env) -> None:
     assert e.run("apply").returncode == 1
     r = e.run("apply", "--yes")
     assert r.returncode == 0, r.stderr
-    ov = json.loads(e.local.read_text())["skillOverrides"]
+    ov = json.loads(e.target.read_text())["skillOverrides"]
     assert ov["baz"] == "user-invocable-only" and ov["beta"] == "name-only"
     assert "foo" not in ov  # already on
 
@@ -258,9 +260,9 @@ def test_unknown_skill_suggests_names(e: Env) -> None:
 
 
 def test_first_run_imports_and_drift_converges(e: Env) -> None:
-    e.local.write_text('{"skillOverrides": {"bar": "name-only"}}\n')
+    e.target.write_text('{"skillOverrides": {"bar": "name-only"}}\n')
     assert e.listing()["bar"]["state"] == "name-only"
-    assert json.loads(e.local.read_text()) == {"skillOverrides": {"bar": "name-only"}}
+    assert json.loads(e.target.read_text()) == {"skillOverrides": {"bar": "name-only"}}
     assert e.run("status").stdout.strip() == "no drift"
     # partial write: state changed, projection not (crash between the two writes)
     state = next((e.tmp / "xdg-config/skills-map").glob("state-*.json"))
@@ -270,15 +272,43 @@ def test_first_run_imports_and_drift_converges(e: Env) -> None:
     assert "skillOverrides.baz" in e.run("status").stdout
     assert e.run("sync").returncode == 0
     assert e.run("status").stdout.strip() == "no drift"
-    assert json.loads(e.local.read_text())["skillOverrides"]["baz"] == "user-invocable-only"
+    assert json.loads(e.target.read_text())["skillOverrides"]["baz"] == "user-invocable-only"
 
 
-def test_deleted_settings_file_is_drift_and_sync_recreates(e: Env) -> None:
+def test_wiped_projection_is_drift_and_sync_recreates(e: Env) -> None:
     assert e.run("set", "foo", "name-only").returncode == 0
-    e.local.unlink()
+    e.target.write_text('{"env": {"A": "1"}}\n')  # setup.sh SSOT copy drops skillOverrides
     assert "skillOverrides.foo" in e.run("status").stdout
     assert e.run("sync").returncode == 0
-    assert json.loads(e.local.read_text())["skillOverrides"] == {"foo": "name-only"}
+    assert json.loads(e.target.read_text())["skillOverrides"] == {"foo": "name-only"}
+
+
+def test_projection_target_is_settings_json(e: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    for k, v in e.env().items():
+        monkeypatch.setenv(k, v)
+    sm = load_engine()
+    assert sm.settings_path().name == "settings.json"
+    monkeypatch.setenv("SKILLS_MAP_SETTINGS", "settings.local.json")
+    assert sm.settings_path().name == "settings.local.json"
+
+
+def test_project_rebuilds_wiped_projection_from_state(e: Env) -> None:
+    assert e.run("project").returncode == 0  # no state yet: no-op, nothing created
+    assert not list((e.tmp / "xdg-config").glob("**/state-*.json"))
+    assert e.run("set", "foo", "off").returncode == 0
+    e.target.write_text('{"env": {"A": "1"}}\n')
+    r = e.run("project")
+    assert r.returncode == 0 and "projected 1" in r.stdout, r.stderr
+    assert json.loads(e.target.read_text()) == {"env": {"A": "1"}, "skillOverrides": {"foo": "off"}}
+    r = e.run("project")
+    assert r.returncode == 0 and r.stdout == ""  # up to date: silent, no rewrite
+
+
+def test_first_run_imports_legacy_local_overrides(e: Env) -> None:
+    e.local.write_text('{"skillOverrides": {"bar": "name-only"}}\n')
+    assert e.listing()["bar"]["state"] == "name-only"
+    assert e.run("sync").returncode == 0
+    assert json.loads(e.target.read_text())["skillOverrides"] == {"bar": "name-only"}
 
 
 def test_no_transcripts_refuses_recommend(e: Env) -> None:
@@ -295,7 +325,7 @@ def test_empty_transcript_dir_is_no_evidence(e: Env) -> None:
         f.unlink()
     r = e.run("apply", "--yes")
     assert r.returncode == 1 and "no usage evidence" in r.stderr
-    assert "skillOverrides" not in json.loads(e.local.read_text())
+    assert "skillOverrides" not in json.loads(e.target.read_text())
 
 
 def test_same_plugin_name_from_two_marketplaces_stays_distinct(e: Env) -> None:
@@ -386,7 +416,7 @@ def test_concurrent_writer_wins_with_exit_3(e: Env, monkeypatch: pytest.MonkeyPa
         sm.write_overrides({"foo": "name-only"})
     assert exc.value.code == 3
     assert n["i"] == 3  # first try + 2 retries
-    assert json.loads(e.local.read_text()) == {"model": "changed-3"}
+    assert json.loads(e.target.read_text()) == {"model": "changed-3"}
 
 
 # --- account resolution without CLAUDE_CONFIG_DIR (#2467) -----------------------

@@ -350,6 +350,34 @@ JSON
     [ "$output" = "$ssot_hooks" ]
 }
 
+# skills-map (#2488): gateway-cli can rewrite the internal live file without
+# .skillOverrides; the hook re-projects it from the per-PC state file.
+_skills_map_fixture() {
+    mkdir -p "$ISO_CLAUDE/mods/skills-map/bin"
+    cp "${_BATS_REAL_DOTFILES_ROOT}/claude/mods/skills-map/bin/skills_map.py" "$ISO_CLAUDE/mods/skills-map/bin/"
+    cp "$SSOT" "$LIVE_DIR/settings.json"
+    _h=$(python3 -c 'import hashlib,os,sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12])' "$LIVE_DIR")
+    mkdir -p "$XDG_CONFIG_HOME/skills-map"
+    printf '{"version": 1, "overrides": {"grill-me": "off"}, "plugins": {}}\n' >"$XDG_CONFIG_HOME/skills-map/state-$_h.json"
+}
+
+@test "settings-drift: internal mode re-projects skills-map skillOverrides from state (#2488)" {
+    command -v python3 >/dev/null 2>&1 || skip "python3 not available"
+    printf 'internal' >"$HOME/.dotfiles-setup-mode"
+    _skills_map_fixture
+    _run_hook
+    assert_success
+    [ "$(jq -r '.skillOverrides["grill-me"]' "$LIVE_DIR/settings.json")" = "off" ]
+}
+
+@test "settings-drift: non-internal mode leaves skillOverrides to setup.sh (#2488)" {
+    command -v python3 >/dev/null 2>&1 || skip "python3 not available"
+    _skills_map_fixture
+    _run_hook
+    assert_success
+    [ "$(jq -r 'has("skillOverrides")' "$LIVE_DIR/settings.json")" = "false" ]
+}
+
 @test "settings-drift: non-internal mode + drift → advisory only, live NOT mutated" {
     printf 'external' >"$HOME/.dotfiles-setup-mode"
     cat >"$LIVE_DIR/settings.json" <<'JSON'

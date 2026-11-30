@@ -336,6 +336,25 @@ LOCAL
         "$HOME/.claude-personal/settings.json")" = "true" ]
 }
 
+@test "bash: _claude_ensure_settings_copy re-projects skills-map skillOverrides from state (#2488)" {
+    mkdir -p "$HOME/.claude-personal"
+    cp "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
+    # state key = sha256(resolved cfg dir)[:12], as skills_map.py cfg_hash()
+    _h=$(python3 -c 'import hashlib,os,sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12])' "$HOME/.claude-personal")
+    mkdir -p "$XDG_CONFIG_HOME/skills-map"
+    printf '{"version": 1, "overrides": {"grill-me": "off"}, "plugins": {}}\n' \
+        > "$XDG_CONFIG_HOME/skills-map/state-$_h.json"
+
+    run_in_bash "_claude_ensure_settings_copy '${DOTFILES_ROOT}/claude/settings.json' '$HOME/.claude-personal/settings.json'"
+    assert_success
+    assert_output --partial "skills-map: projected 1"
+
+    [ "$(jq -r '.skillOverrides["grill-me"]' "$HOME/.claude-personal/settings.json")" = "off" ]
+    # SSOT keys still present; the tracked SSOT itself never carries skillOverrides
+    [ "$(jq -r '.enabledPlugins["superpowers@claude-plugins-official"]' "$HOME/.claude-personal/settings.json")" = "true" ]
+    [ "$(jq -r 'has("skillOverrides")' "${DOTFILES_ROOT}/claude/settings.json")" = "false" ]
+}
+
 @test "bash: _claude_ensure_settings_copy stays byte-identical to SSOT when no local-only plugins (#1070)" {
     mkdir -p "$HOME/.claude-personal"
     # No extra entries → the merge is a no-op and the copy is exact (keeps
