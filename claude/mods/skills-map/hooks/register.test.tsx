@@ -819,3 +819,66 @@ test('#2500 a running single flat set blocks apply', async ($, on) => {
   await one
   await ui.unmount()
 })
+
+test('#2500 changes() reads only the diff lines of real recommend output', () => {
+  const out = [
+    '# per-turn listing ~19794 -> ~14135 tokens; 3 change(s)',
+    '  agent-factory-api-af01: on -> user-only',
+    '  gh:pr: name-only -> on',
+    '  tidy: user-only -> off',
+    "# plugins with 0 uses in 30d ('skills-map plugin <name> off'): gh",
+  ].join('\n')
+  expect([...changes(out)]).toEqual([['agent-factory-api-af01', 'user-only'], ['gh:pr', 'on'], ['tidy', 'off']])
+  expect(changes('# per-turn listing ~40 -> ~40 tokens; 0 change(s)\n  (no changes)').size).toBe(0)
+  expect(changes('').size).toBe(0)
+})
+
+test('#2500 Confirm recomputes first; a changed recommendation is shown for a second Confirm, not applied', async ($, on) => {
+  const plug = { rec: REC }
+  const { runs, ui } = await pane($, on, PLUGS, plug)
+  await helpOpen(ui)
+  await ui.press({ key: 'apply' })
+  plug.rec = '# per-turn listing ~160 -> ~140 tokens; 1 change(s)\n  tidy: on -> off'
+  await ui.press({ key: 'confirm-apply' })
+  expect(runs.some(r => r.argv[3] === 'recommend' && r.argv.includes('--refresh'))).toBe(true)
+  expect(applyRuns(runs)).toEqual([])
+  expect(JSON.stringify(runs.toasts.at(-1))).toContain('the recommendation changed (2 -> 1 changes)')
+  expect((await ui.find({ key: 'confirm-apply' }))?.text).toBe(' Confirm apply 1 ')
+  await ui.press({ key: 'confirm-apply' })
+  expect(applyRuns(runs).length).toBe(1)
+  expect(await style(ui, 'tidy:off')).toEqual(SEL)
+  expect(await style(ui, 'commit:on')).toEqual(SEL)
+  await ui.unmount()
+})
+
+test('#2500 a running plugin write blocks apply, and the toast says why', async ($, on) => {
+  const { open, started, plug } = gated('tools')
+  const { runs, ui } = await pane($, on, PLUGS, plug)
+  await helpOpen(ui)
+  await ui.press({ key: 'mode:plugins' })
+  await ui.press({ key: 'off:tools' })
+  const off = ui.press({ key: 'confirm-off:tools' })
+  await started
+  await ui.press({ key: 'apply' })
+  await ui.press({ key: 'confirm-apply' })
+  expect(applyRuns(runs)).toEqual([])
+  expect(JSON.stringify(runs.toasts.at(-1))).toContain('another change is still running')
+  open()
+  await off
+  await ui.unmount()
+})
+
+test('#2500 a running apply blocks plugin rows', async ($, on) => {
+  const { open, started, plug } = gated('apply')
+  const { runs, ui } = await pane($, on, PLUGS, plug)
+  await helpOpen(ui)
+  await ui.press({ key: 'apply' })
+  const press = ui.press({ key: 'confirm-apply' })
+  await started
+  await ui.press({ key: 'mode:plugins' })
+  await ui.press({ key: 'on:old' })
+  expect(plugRuns(runs)).toEqual([])
+  open()
+  await press
+  await ui.unmount()
+})

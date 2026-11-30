@@ -390,9 +390,28 @@ export const register: Register = on => {
     const more = head.length > 1 && !f.more
     const packed = more ? head.slice(0, 1) : pack(zero, width)
     const hidden = zero.length - head[0]?.length
-    // #2500: apply runs with the live records, as the shown recommend did, so it applies what is listed.
+    // #2500: apply recomputes its recommendation (--refresh, live records), so Confirm first recomputes it the same
+    // way and applies only when it still matches the listed one; a changed one is shown for a second Confirm.
     const recs = changes(v.recommend)
-    const apply = act(['apply', '--yes'], APPLY, s => recs.get(s.name), true)
+    const apply = async () => {
+      if (busy.size) return $.ui.toast('skills-map: another change is still running; try again when it settles')
+      busy.set(APPLY, () => undefined)
+      let fresh: Run
+      try {
+        await update($, view, x => ({ ...x }))
+        fresh = await engine($, ['recommend', '--refresh'], true)
+      } finally {
+        busy.delete(APPLY)
+      }
+      if (fresh.exitCode !== 0) return $.ui.toast(`skills-map failed: ${output(fresh)}`)
+      const now = changes(output(fresh))
+      if (now.size !== recs.size || [...now].some(([n, st]) => recs.get(n) !== st)) {
+        await update($, view, x => ({ ...x, recommend: output(fresh) }))
+        return $.ui.toast(`skills-map: the recommendation changed (${recs.size} -> ${now.size} changes); review it and confirm again`)
+      }
+      // shortcut: a usage record landing between this check and apply's own recompute (seconds) can still differ; reload shows the truth.
+      return act(['apply', '--yes'], APPLY, s => recs.get(s.name), true)()
+    }
     const pill = (key: string, label: string, color: 'success' | 'suggestion', onPress: () => unknown) => (
       <Button key={key} label={label.trim()} plain onPress={onPress}>
         <Text weight="bold" inverse color={color}>{label}</Text>
