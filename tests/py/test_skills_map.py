@@ -168,6 +168,7 @@ def test_usage_counts_by_event_time(e: Env) -> None:
 
 def test_set_writes_settings_json_preserving_keys(e: Env) -> None:
     r = e.run("set", "foo", "user-only")
+    assert "(applies now)" in r.stdout
     assert r.returncode == 0, r.stderr
     obj = json.loads(e.target.read_text())
     assert obj["skillOverrides"] == {"foo": "user-invocable-only"}
@@ -244,6 +245,7 @@ def test_apply_needs_yes_then_writes(e: Env) -> None:
     assert e.run("apply").returncode == 1
     r = e.run("apply", "--yes")
     assert r.returncode == 0, r.stderr
+    assert "applied (applies now)" in r.stdout
     ov = json.loads(e.target.read_text())["skillOverrides"]
     assert ov["baz"] == "user-invocable-only" and ov["beta"] == "name-only"
     assert "foo" not in ov  # already on
