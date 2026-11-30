@@ -937,6 +937,8 @@ def main(argv: list[str] | None = None) -> int:
             a = ap.parse_args(["list"])
     try:
         resolve_account(write=a.cmd in ("set", "plugin", "apply", "sync", "project"))
+        if a.cmd == "project" and not state_path().exists():
+            return 0  # never used: skip locked(), which would mkdir ~/.config/skills-map on every SessionStart
         if a.cmd in ("set", "plugin", "apply", "sync", "project"):  # whole state read-modify-write under one lock
             with locked():
                 return int(a.fn(a))
