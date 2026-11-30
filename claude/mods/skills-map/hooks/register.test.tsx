@@ -30,7 +30,8 @@ const PANE = {
 // Wires the engine beneath the plugin: command registry, panes, and a fake
 // bin/skills_map.py answering by verb. Every argv and stdin is recorded.
 // plug (#2487): the fake engine's 'plugin|set <name>' verbs call started(name) and wait for gates[name]; 'plugin' then fails with that stderr.
-type Plug = { gates?: Record<string, Promise<unknown>>; fail?: string; started?: (name: string) => void }
+// #2500: rec replaces the recommend output; 'apply' calls started('apply'), waits for gates.apply, fails with applyFail, else applies rec's diff lines.
+type Plug = { gates?: Record<string, Promise<unknown>>; fail?: string; started?: (name: string) => void; rec?: string; applyFail?: string }
 function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof LIST.tokens } = LIST, plug: Plug = {}) {
   const runs: { argv: readonly string[]; stdin?: string }[] & { toasts: unknown[] } = Object.assign([], { toasts: [] })
   const skills = list.skills.map(s => ({ ...s }))
@@ -50,6 +51,15 @@ function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof L
       plug.started?.(e.argv[4])
       await plug.gates?.[e.argv[4]]
     }
+    if (verb === 'apply') {
+      plug.started?.('apply')
+      await plug.gates?.apply
+      if (plug.applyFail) return { value: { exitCode: 1, stdout: '', stderr: plug.applyFail, isStdoutTruncated: false, isStderrTruncated: false } }
+      const head = plug.rec!.split('\n')[0]
+      for (const [, name, to] of plug.rec!.matchAll(/^ {2}(\S+): \S+ -> (\S+)$/gm)) skills.find(s => s.name === name)!.state = to
+      plug.rec = '# per-turn listing ~40 -> ~40 tokens; 0 change(s)\n  (no changes)'
+      return { value: { exitCode: 0, stdout: `${head}\n  x: on -> off\napplied (now)`, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     if (verb === 'plugin') {
       if (plug.fail) return { value: { exitCode: 1, stdout: '', stderr: plug.fail, isStdoutTruncated: false, isStderrTruncated: false } }
       for (const s of skills) if (s.source === `plugin:${e.argv[4]}`) s.state = e.argv[5]
@@ -57,7 +67,7 @@ function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof L
     // set flips the fake engine's state, so the next list reflects the toggle.
     // and bumps its uses, as a skill run elsewhere would between two loads.
     if (verb === 'set') Object.assign(skills.find(s => s.name === e.argv[4])!, { state: e.argv[5], uses: 99 })
-    const stdout = verb === 'list' ? JSON.stringify({ ...list, skills }) : verb === 'recommend' ? "# per-turn listing ~60 -> ~40 tokens\n# plugins with 0 uses in 30d ('skills-map plugin <name> off'): gh" : 'commit: off (applies now)'
+    const stdout = verb === 'list' ? JSON.stringify({ ...list, skills }) : verb === 'recommend' ? plug.rec ?? "# per-turn listing ~60 -> ~40 tokens\n# plugins with 0 uses in 30d ('skills-map plugin <name> off'): gh" : 'commit: off (applies now)'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   return runs
@@ -684,4 +694,129 @@ test('#2487 a running (flat skills) bulk set blocks the single flat skill rows',
   await bulk
   expect(runs.filter(r => r.argv[3] === 'set').map(r => r.argv.slice(4)).some(a => a[1] === 'name-only')).toBe(false)
   await ui.unmount()
+})
+
+// #2500: the Recommended bulk apply pill.
+const REC = '# per-turn listing ~160 -> ~120 tokens; 2 change(s)\n  commit: on -> user-only\n  tidy: on -> name-only'
+const helpOpen = async (ui: any) => ui.press({ key: 'help' })
+const applyRuns = (runs: any[]) => runs.filter(r => r.argv[3] === 'apply')
+
+test('#2500 no apply pill when recommend lists no changes', async ($, on) => {
+  const { ui } = await pane($, on, PLUGS)
+  await helpOpen(ui)
+  expect(await ui.find({ key: 'apply' })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('#2500 apply N shows beside Recommended when recommend lists changes', async ($, on) => {
+  const two = await pane($, on, PLUGS, { rec: REC })
+  await helpOpen(two.ui)
+  const b = await two.ui.find({ key: 'apply' })
+  expect(b.text).toBe(' apply 2 ')
+  expect(b.children.some((c: any) => c?.props?.weight === 'bold' && c?.props?.inverse === true && c?.props?.color === 'success')).toBe(true)
+  expect(b.text).not.toMatch(/[[\]]/)
+  await two.ui.unmount()
+})
+
+test('#2500 apply asks first; Cancel writes nothing; Confirm runs apply --yes once with the live records', async ($, on) => {
+  const runs = world(on, true, PLUGS, { rec: REC })
+  mock.store(on)
+  mock.clock(on, { now: 1_700_000_000_000 })
+  await $.skill.prompt({ skill: 'commit', text: 't', frontmatter: {}, source: 'userSettings' } as any)
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await helpOpen(ui)
+  await ui.press({ key: 'apply' })
+  expect((await ui.find({ key: 'confirm-apply' }))?.text).toBe(' Confirm apply 2 ')
+  expect((await ui.find({ key: 'cancel-apply' }))?.text).toBe(' Cancel ')
+  await ui.press({ key: 'cancel-apply' })
+  expect(await ui.find({ key: 'confirm-apply' })).toBeUndefined()
+  expect(applyRuns(runs)).toEqual([])
+  await ui.press({ key: 'apply' })
+  await ui.press({ key: 'confirm-apply' })
+  expect(applyRuns(runs).map(r => r.argv.slice(3))).toEqual([['apply', '--yes', '--with-store', '-']])
+  expect(JSON.parse(applyRuns(runs)[0].stdin).map((x: any) => x.skill)).toEqual(['commit'])
+  expect(JSON.stringify(runs.toasts.at(-1))).toContain('2 change(s)')
+  expect(JSON.stringify(runs.toasts.at(-1))).not.toContain('x: on -> off')
+  // the confirming reload: Recommended has no changes, so the pill is gone
+  expect(await ui.find({ key: 'apply' })).toBeUndefined()
+  expect(await texts(ui)).toContain('# per-turn listing ~40 -> ~40 tokens; 0 change(s)\n  (no changes)')
+  expect(await style(ui, 'commit:user-only')).toEqual(SEL)
+  expect(await style(ui, 'tidy:name-only')).toEqual(SEL)
+  await ui.unmount()
+})
+
+test('#2500 apply draws the new states at once and shows BUSY while the engine runs', async ($, on) => {
+  let open!: () => void
+  let began!: () => void
+  const gate = new Promise<void>(r => (open = r))
+  const started = new Promise<void>(r => (began = r))
+  const { runs, ui } = await pane($, on, PLUGS, { rec: REC, gates: { apply: gate }, started: (n: string) => n === 'apply' && began() })
+  await helpOpen(ui)
+  await ui.press({ key: 'apply' })
+  const press = ui.press({ key: 'confirm-apply' })
+  await started
+  expect(await style(ui, 'commit:user-only')).toEqual(SEL)
+  expect(await style(ui, 'tidy:name-only')).toEqual(SEL)
+  expect(await style(ui, 'review:on')).toEqual(SEL)
+  expect(await ui.find({ key: 'apply' })).toBeUndefined()
+  const busy = await ui.find({ type: 'Text', text: ' apply 2 ' })
+  expect(busy?.props.inverse && busy?.props.dimColor).toBe(true)
+  expect(await texts(ui)).toContain(' ...')
+  // apply in flight: a single flat row and the flat bulk set are ignored
+  await ui.press({ key: 'review:off' })
+  await ui.press({ key: 'mode:plugins' })
+  await ui.press({ key: 'flat:off' })
+  expect(runs.filter(r => r.argv[3] === 'set')).toEqual([])
+  open()
+  await press
+  expect(await texts(ui)).not.toContain(' ...')
+  await ui.unmount()
+})
+
+test('#2500 an apply failure restores the old states and toasts the reason', async ($, on) => {
+  const { runs, ui } = await pane($, on, PLUGS, { rec: REC, applyFail: 'state save failed' })
+  await helpOpen(ui)
+  await ui.press({ key: 'apply' })
+  await ui.press({ key: 'confirm-apply' })
+  expect(await style(ui, 'commit:on')).toEqual(SEL)
+  expect(await style(ui, 'tidy:on')).toEqual(SEL)
+  expect(JSON.stringify(runs.toasts.at(-1))).toContain('skills-map failed, reverted: state save failed')
+  expect((await ui.find({ key: 'apply' }))?.text).toBe(' apply 2 ')
+  await ui.unmount()
+})
+
+test('#2500 a running flat bulk set blocks apply', async ($, on) => {
+  let open!: () => void
+  let began!: () => void
+  const gate = new Promise<void>(r => (open = r))
+  const started = new Promise<void>(r => (began = r))
+  const { runs, ui } = await pane($, on, PLUGS, { rec: REC, gates: { commit: gate }, started: (n: string) => n === 'commit' && began() })
+  await helpOpen(ui)
+  await ui.press({ key: 'mode:plugins' })
+  const bulk = ui.press({ key: 'flat:off' })
+  await started
+  await ui.press({ key: 'apply' })
+  await ui.press({ key: 'confirm-apply' })
+  expect(applyRuns(runs)).toEqual([])
+  open()
+  await bulk
+  await ui.unmount()
+})
+
+test('#2500 a running single flat set blocks apply', async ($, on) => {
+  let open2!: () => void
+  let began2!: () => void
+  const gate2 = new Promise<void>(r => (open2 = r))
+  const started2 = new Promise<void>(r => (began2 = r))
+  const w = await pane($, on, PLUGS, { rec: REC, gates: { tidy: gate2 }, started: (n: string) => n === 'tidy' && began2() })
+  await helpOpen(w.ui)
+  const one = w.ui.press({ key: 'tidy:off' })
+  await started2
+  await w.ui.press({ key: 'apply' })
+  await w.ui.press({ key: 'confirm-apply' })
+  expect(applyRuns(w.runs)).toEqual([])
+  open2()
+  await one
+  await w.ui.unmount()
 })

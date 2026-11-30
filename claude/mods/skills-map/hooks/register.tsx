@@ -220,6 +220,11 @@ let pending: Promise<unknown> = Promise.resolve()
 // nothing and show BUSY until it settles.
 const busy = new Map<string, (s: SkillRow) => string | undefined>()
 const BUSY = ' ...'
+// #2500: the Recommended bulk apply's busy row; it writes every recommended skill.
+const APPLY = 'apply'
+// recommend's diff lines ("  <name>: <cur> -> <new>", display names), as name -> new state.
+export const changes = (rec: string) =>
+  new Map([...rec.matchAll(/^ {2}(\S+): \S+ -> (\S+)$/gm)].map(m => [m[1], m[2]] as [string, string]))
 
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
@@ -287,16 +292,17 @@ export const register: Register = on => {
     }
     // #2487: the engine write takes ~2s, so the new state is drawn first (to: a row's new state, or
     // undefined to keep it) and the engine only confirms it; a failure restores the old states.
-    const act = (args: string[], row: string, to: (s: SkillRow) => string | undefined) => async () => {
-      // set: rows are flat skills, so a running (flat skills) bulk set blocks them too.
-      if (busy.has(row) || (row.startsWith('set:') && busy.has(FLAT))) return
+    const act = (args: string[], row: string, to: (s: SkillRow) => string | undefined, withStore = false) => async () => {
+      // set: rows are flat skills, so a running (flat skills) bulk set or apply blocks them too; apply waits for both.
+      const sets = [...busy.keys()].some(k => k.startsWith('set:'))
+      if (busy.has(row) || (row.startsWith('set:') && (busy.has(FLAT) || busy.has(APPLY))) || (row === APPLY && (busy.has(FLAT) || sets))) return
       busy.set(row, to)
       try {
         // Only rows this write redraws are remembered, so a revert never undoes another row's in-flight change.
         const was = new Map((await read($, view)).skills.filter(s => to(s) !== undefined).map(s => [s.name, s.state]))
         await update($, view, x => ({ ...x, skills: x.skills.map(s => ({ ...s, state: to(s) ?? s.state })) }))
         await update($, filter, x => ({ ...x, open: '' }))
-        const r = await engine($, args)
+        const r = await engine($, args, withStore)
         if (r.exitCode !== 0) {
           busy.delete(row)
           await update($, view, x => ({ ...x, skills: x.skills.map(s => ({ ...s, state: was.get(s.name) ?? s.state })) }))
@@ -305,7 +311,8 @@ export const register: Register = on => {
           await reload()
           return
         }
-        await $.ui.toast(output(r))
+        // apply echoes every change line; its toast keeps the count and the result only.
+        await $.ui.toast(row === APPLY ? output(r).split('\n').filter(l => /change\(s\)|^applied/.test(l)).join('  ') : output(r))
         await reload(() => busy.delete(row))
       } finally {
         busy.delete(row)
@@ -319,7 +326,7 @@ export const register: Register = on => {
     const mark = (row: string) => (busy.has(row) ? <Text key={`busy:${row}`} dimColor>{BUSY}</Text> : null)
     // R-8 (flat skills): one set per listed flat skill (the search narrows it, as it does the row); a pinned one is skipped for user-only/off, as the engine refuses it.
     const setFlat = (state: string) => async () => {
-      if (busy.has(FLAT)) return
+      if (busy.has(FLAT) || busy.has(APPLY)) return
       busy.set(FLAT, () => undefined)
       try {
         // A redraw so the row shows BUSY while the sets run.
@@ -381,6 +388,14 @@ export const register: Register = on => {
     const more = head.length > 1 && !f.more
     const packed = more ? head.slice(0, 1) : pack(zero, width)
     const hidden = zero.length - head[0]?.length
+    // #2500: apply runs with the live records, as the shown recommend did, so it applies what is listed.
+    const recs = changes(v.recommend)
+    const apply = act(['apply', '--yes'], APPLY, s => recs.get(s.name), true)
+    const pill = (key: string, label: string, color: 'success' | 'suggestion', onPress: () => unknown) => (
+      <Button key={key} label={label.trim()} plain onPress={onPress}>
+        <Text weight="bold" inverse color={color}>{label}</Text>
+      </Button>
+    )
     const recommend = v.recommend
       .split('\n')
       .filter(l => !l.startsWith('# plugins with 0 uses'))
@@ -436,7 +451,21 @@ export const register: Register = on => {
             {STATE_HELP.map(line => (
               <Text key={`help:${line.split(' ')[0]}`}>{line}</Text>
             ))}
-            <Text weight="bold" color="suggestion">Recommended</Text>
+            <Box key="rec-head" flexDirection="row">
+              <Text weight="bold" color="suggestion">Recommended</Text>
+              {recs.size ? <Text>{'  '}</Text> : null}
+              {!recs.size
+                ? null
+                : busy.has(APPLY)
+                  ? [<Text key="apply:busy" inverse dimColor>{` apply ${recs.size} `}</Text>, mark(APPLY)]
+                  : f.open === APPLY
+                    ? [
+                        pill('confirm-apply', ` Confirm apply ${recs.size} `, 'success', apply),
+                        <Text key="apply:gap">{'  '}</Text>,
+                        pill('cancel-apply', ' Cancel ', 'suggestion', flip(APPLY)),
+                      ]
+                    : pill('apply', ` apply ${recs.size} `, 'success', flip(APPLY))}
+            </Box>
             <Text dimColor>{recommend || '(none)'}</Text>
           </Box>
         ) : null}
