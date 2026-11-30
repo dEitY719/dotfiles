@@ -416,10 +416,12 @@ _load_store() {
 		return 1
 	fi
 	f="$STORE_DIR/installed_plugins.json"
-	if [ -e "$f" ] && ! STORE_PLS=$(jq -er '(.plugins // {}) | if type == "object" then to_entries[] | select(any(.value[]?; .scope == "user")) | .key else error("not an object") end' "$f" 2>/dev/null); then
-		if jq -se 'length == 1 and (.[0].plugins | type == "object")' "$f" >/dev/null 2>&1; then return 0; fi
-		ux_error "플러그인 저장소 파일을 읽을 수 없음: $f — 복원하지 않음"
-		return 1
+	if [ -e "$f" ]; then
+		if ! jq -se 'length == 1 and (.[0].plugins | type == "object" and all(.[]; type == "array" and all(.[]; type == "object")))' "$f" >/dev/null 2>&1; then
+			ux_error "플러그인 저장소 파일을 읽을 수 없음: $f — 복원하지 않음"
+			return 1
+		fi
+		STORE_PLS=$(jq -r '.plugins | to_entries[] | select(any(.value[]; .scope == "user")) | .key' "$f")
 	fi
 	return 0
 }
@@ -591,6 +593,9 @@ EOF
 		elif [ "$DRY_RUN" -eq 1 ] || _claude_run out _install_plugin "$plugin"; then
 			ux_success "  install: ${plugin}"
 			PL_INSTALLED=$((PL_INSTALLED + 1))
+			if [ "$DRY_RUN" -eq 0 ] && ! _enable_local_override "$plugin"; then
+				_fail_transient "enable local override ${plugin} — 계속 진행" "$plugin"
+			fi
 		elif [ "$(_failure_kind "$out")" = permanent ]; then
 			repo=$(printf '%s' "$mp_json" | jq -r --arg k "${plugin##*@}" '.[$k] // empty')
 			if [ "$label" != "사내 전용" ]; then
