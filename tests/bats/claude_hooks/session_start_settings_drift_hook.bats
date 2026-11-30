@@ -228,7 +228,7 @@ JSON
 
     ctx=$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')
     [[ "$ctx" == *"auto-corrected"* ]]
-    [[ "$ctx" == *"CLAUDE_CODE_PLUGIN_DIRS (retired, removed)"* ]]
+    [[ "$ctx" == *"CLAUDE_CODE_PLUGIN_DIRS (retired mods entries removed)"* ]]
 
     run jq -r '.env | has("CLAUDE_CODE_PLUGIN_DIRS")' "$LIVE_DIR/settings.json"
     [ "$output" = "false" ]
@@ -242,6 +242,15 @@ JSON
     _run_hook
     assert_success
     [ -z "$output" ]
+    run jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS' "$LIVE_DIR/settings.json"
+    [ "$output" = "/opt/my-plugins/foo" ]
+}
+
+@test "settings-drift: internal mode + retired mods entry mixed with a user path → only the retired entry removed (#2502)" {
+    printf 'internal' >"$HOME/.dotfiles-setup-mode"
+    jq '.env.CLAUDE_CODE_PLUGIN_DIRS = "~/dotfiles/old/mods/cache-watch:/opt/my-plugins/foo:~/dotfiles/old/mods/skills-map"' "$SSOT" >"$LIVE_DIR/settings.json"
+    _run_hook
+    assert_success
     run jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS' "$LIVE_DIR/settings.json"
     [ "$output" = "/opt/my-plugins/foo" ]
 }
