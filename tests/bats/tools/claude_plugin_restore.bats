@@ -110,7 +110,7 @@ JSON
     mkdir -p "$TEST_TEMP_HOME/shared"
     export CLAUDE_SHARED_PLUGINS_DIR="$TEST_TEMP_HOME/shared"
     echo '{"understand-anything": {}}' >"$CLAUDE_SHARED_PLUGINS_DIR/known_marketplaces.json"
-    echo '{"plugins": {"understand-anything@understand-anything": []}}' >"$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
+    echo '{"plugins": {"understand-anything@understand-anything": [{"scope":"user"}]}}' >"$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
     mkdir -p "$TEST_TEMP_HOME/.claude-personal"
     echo '{"enabledPlugins":{"understand-anything@understand-anything":true}}' >"$TEST_TEMP_HOME/.claude-personal/settings.json"
     run "$PLUGDIR/restore.sh" --check
@@ -799,7 +799,7 @@ _company_https() {
     echo '{"private": "team/private"}' > "$PLUGDIR/company/marketplaces.json"
     echo '{"plugins": ["secret@private"]}' > "$PLUGDIR/company/plugins.json"
     echo '{"understand-anything": {}}' > "$CLAUDE_SHARED_PLUGINS_DIR/known_marketplaces.json"
-    echo '{"plugins": {"understand-anything@understand-anything": []}}' > "$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
+    echo '{"plugins": {"understand-anything@understand-anything": [{"scope":"user"}]}}' > "$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
     run "$PLUGDIR/restore.sh" --check
     assert_failure 1
     assert_output --partial 'WARN: marketplace not installed: private'
@@ -884,7 +884,7 @@ _company_https() {
     export CLAUDE_SHARED_PLUGINS_DIR="$TEST_TEMP_HOME/shared"
     echo '{}' > "$PLUGDIR/plugins.local.json"
     echo '{"understand-anything": {}}' > "$CLAUDE_SHARED_PLUGINS_DIR/known_marketplaces.json"
-    echo '{"plugins": {"understand-anything@understand-anything": []}}' > "$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
+    echo '{"plugins": {"understand-anything@understand-anything": [{"scope":"user"}]}}' > "$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
     run "$PLUGDIR/restore.sh" --check
     assert_success
 }
@@ -896,7 +896,7 @@ _company_https() {
     mkdir -p "$CLAUDE_SHARED_PLUGINS_DIR" "$TEST_TEMP_HOME/.claude-work" "$TEST_TEMP_HOME/.claude-work1"
     _store understand-anything -- understand-anything@understand-anything
     cp "$STORE"/*.json "$CLAUDE_SHARED_PLUGINS_DIR/"
-    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/.claude-work/settings.json"
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/.claude-work/settings.local.json"
     cat >"$FAKEBIN/claude" <<'SH'
 #!/bin/bash
 printf '%s %s\n' "$CLAUDE_CONFIG_DIR" "$*" >>"$CLAUDE_CALLS"
@@ -930,4 +930,15 @@ SH
     run "$PLUGDIR/restore.sh"
     assert_failure 1
     [ ! -s "$CLAUDE_CALLS" ]
+}
+
+@test "restore installs a manifest plugin present only at project scope" {
+    _fake_claude
+    _store understand-anything --
+    echo '{"plugins":{"understand-anything@understand-anything":[{"scope":"project"}]}}' >"$STORE/installed_plugins.json"
+    run "$PLUGDIR/restore.sh"
+    assert_success
+    assert_output --partial 'Plugins installed: 1'
+    run cat "$CLAUDE_CALLS"
+    assert_output --partial 'plugin install understand-anything@understand-anything'
 }
