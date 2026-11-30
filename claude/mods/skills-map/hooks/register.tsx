@@ -9,7 +9,7 @@ import type { PaneFilter, SkillRow, SkillsView } from '../types'
 const PANE = 'skills-map'
 const STATES = ['on', 'name-only', 'user-only', 'off'] as const
 const VERBS = new Set(['list', 'set', 'plugin', 'recommend', 'apply', 'status', 'sync'])
-const NOTE = 'Flat skill changes apply in the running session; plugin timing may vary.'
+const NOTE = 'Flat skill changes in settings.json apply in the running session; plugin timing may vary.'
 const MAX_RECORDS = 500
 const EMPTY: SkillsView = { skills: [], tokens: { current: 0, recommended: 0 }, recommend: '', error: '' }
 const view = atom({ plugin: 'skills-map', key: 'view' } as const, EMPTY, { shape: 'view-1' })
@@ -422,7 +422,7 @@ export const register: Register = on => {
           <Text dimColor>{'\u2591'.repeat(BAR - tr.filled)}</Text>
           {tr.ofNow ? `   ${tr.ofNow}` : ''}
         </Text>
-        {tr.changed ? <Text dimColor>Flat skill changes apply in the running session; plugin timing may vary.</Text> : null}
+        {tr.changed ? <Text dimColor>{NOTE}</Text> : null}
         {f.help ? (
           <Box key="help-box" borderStyle="round" flexDirection="column">
             <Text weight="bold">What do the states mean?</Text>
