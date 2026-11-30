@@ -29,7 +29,8 @@ const PANE = {
 
 // Wires the engine beneath the plugin: command registry, panes, and a fake
 // bin/skills_map.py answering by verb. Every argv and stdin is recorded.
-function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof LIST.tokens } = LIST) {
+// plug: the fake engine's 'plugin' verb waits for gate, then fails with that stderr (#2487).
+function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof LIST.tokens } = LIST, plug: { gate?: Promise<unknown>; fail?: string } = {}) {
   const runs: { argv: readonly string[]; stdin?: string }[] & { toasts: unknown[] } = Object.assign([], { toasts: [] })
   const skills = list.skills.map(s => ({ ...s }))
   on('command.register', () => ({ value: { command: 'skills-map' } }))
@@ -41,9 +42,13 @@ function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof L
   })
   on('session.start', (_$: any, e: any) => ({ cwd: e.cwd }))
   on('skill.prompt', (_$: any, e: any) => ({ text: e.text }))
-  on('process.run', (_$: any, e: any) => {
+  on('process.run', async (_$: any, e: any) => {
     runs.push({ argv: e.argv, stdin: e.init?.stdin })
     const verb = e.argv[3]
+    if (verb === 'plugin') {
+      await plug.gate
+      if (plug.fail) return { value: { exitCode: 1, stdout: '', stderr: plug.fail, isStdoutTruncated: false, isStderrTruncated: false } }
+    }
     // set flips the fake engine's state, so the next list reflects the toggle.
     // and bumps its uses, as a skill run elsewhere would between two loads.
     if (verb === 'set') Object.assign(skills.find(s => s.name === e.argv[4])!, { state: e.argv[5], uses: 99 })
@@ -127,8 +132,8 @@ test('the pane lists skills and a toggle runs the engine set', async ($, on) => 
   await ui.unmount()
 })
 
-async function pane($: any, on: any, list: { skills: any[]; tokens: typeof LIST.tokens } = MANY) {
-  const runs = world(on, true, list)
+async function pane($: any, on: any, list: { skills: any[]; tokens: typeof LIST.tokens } = MANY, plug = {}) {
+  const runs = world(on, true, list, plug)
   mock.store(on)
   await run($)
   return { runs, ui: await $.ui.mount({ ...PANE, surface: 'terminal' }) }
@@ -580,5 +585,44 @@ test('R-8 (flat skills) sets every flat skill, skipping pinned ones for user-onl
   expect(runs.filter(r => r.argv[3] === 'set').map(r => r.argv.slice(4))).toEqual([['commit', 'user-only'], ['tidy', 'user-only']])
   expect(JSON.stringify(runs.toasts.at(-1))).toContain('2 set, 1 skipped (pinned)')
   for (const st of ['on', 'name-only', 'user-only', 'off']) expect(await style(ui, `flat:${st}`)).toEqual(OFF)
+  await ui.unmount()
+})
+
+test('#2487 plugin off draws at once, blocks the row while the engine runs, then confirms', async ($, on) => {
+  let open!: () => void
+  const gate = new Promise<void>(r => (open = r))
+  const { runs, ui } = await pane($, on, PLUGS, { gate })
+  await ui.press({ key: 'mode:plugins' })
+  await ui.press({ key: 'off:tools' })
+  const press = ui.press({ key: 'confirm-off:tools' })
+  await new Promise(r => setTimeout(r, 20))
+  // Engine still running: the off pill is already selected and the row shows the busy marker.
+  expect(await style(ui, 'off:tools')).toEqual(SEL)
+  expect(await style(ui, 'on:tools')).toEqual(OFF)
+  const busyText = async () => (await texts(ui)).includes(' ...')
+  expect(await busyText()).toBe(true)
+  expect(await ui.find({ key: 'confirm:tools' })).toBeUndefined()
+  await ui.press({ key: 'on:tools' })
+  expect(plugRuns(runs)).toEqual([['plugin', 'tools', 'off', '--yes']])
+  open()
+  await press
+  expect(await busyText()).toBe(false)
+  expect(runs.at(-1)?.argv[3]).not.toBe('plugin') // the confirming reload ran after it
+  await ui.unmount()
+})
+
+test('#2487 an engine failure restores the old state and toasts the reason', async ($, on) => {
+  const { runs, ui } = await pane($, on, PLUGS, { fail: 'policy blocks tools' })
+  await ui.press({ key: 'mode:plugins' })
+  const loads = runs.filter(r => r.argv[3] === 'list').length
+  await ui.press({ key: 'off:tools' })
+  await ui.press({ key: 'confirm-off:tools' })
+  expect(await style(ui, 'on:tools')).toEqual(SEL)
+  expect(await style(ui, 'off:tools')).toEqual(OFF)
+  expect(await texts(ui)).not.toContain(' ...')
+  expect(JSON.stringify(runs.toasts.at(-1))).toContain('skills-map failed, reverted: policy blocks tools')
+  expect(runs.filter(r => r.argv[3] === 'list').length).toBe(loads)
+  await ui.press({ key: 'on:old' })
+  expect(await style(ui, 'off:old')).toEqual(SEL)
   await ui.unmount()
 })
