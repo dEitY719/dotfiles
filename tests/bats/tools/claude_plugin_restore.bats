@@ -111,6 +111,8 @@ JSON
     export CLAUDE_SHARED_PLUGINS_DIR="$TEST_TEMP_HOME/shared"
     echo '{"understand-anything": {}}' >"$CLAUDE_SHARED_PLUGINS_DIR/known_marketplaces.json"
     echo '{"plugins": {"understand-anything@understand-anything": []}}' >"$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
+    mkdir -p "$TEST_TEMP_HOME/.claude-personal"
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":true}}' >"$TEST_TEMP_HOME/.claude-personal/settings.json"
     run "$PLUGDIR/restore.sh" --check
     assert_success
     assert_output --partial 'drift 없음'
@@ -546,6 +548,7 @@ SH
     unset CLAUDE_SHARED_PLUGINS_DIR CLAUDE_DEFAULT_ACCOUNT
     STORE="$TEST_TEMP_HOME/.claude-personal/plugins"
     mkdir -p "$STORE"
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":true}}' >"$TEST_TEMP_HOME/.claude-personal/settings.json"
 }
 
 # _store <marketplace keys...> -- <plugin ids...>
@@ -789,6 +792,8 @@ _company_https() {
 
 @test "restore --check includes active company manifests and honors tombstones" {
     echo internal > "$TEST_TEMP_HOME/.dotfiles-setup-mode"
+    mkdir -p "$TEST_TEMP_HOME/.claude"
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":true}}' >"$TEST_TEMP_HOME/.claude/settings.json"
     mkdir -p "$PLUGDIR/company/.git" "$TEST_TEMP_HOME/shared"
     export CLAUDE_SHARED_PLUGINS_DIR="$TEST_TEMP_HOME/shared"
     echo '{"private": "team/private"}' > "$PLUGDIR/company/marketplaces.json"
@@ -874,11 +879,55 @@ _company_https() {
 }
 
 @test "restore check accepts an empty optional plugin overlay" {
-    mkdir -p "$TEST_TEMP_HOME/shared"
+    mkdir -p "$TEST_TEMP_HOME/shared" "$TEST_TEMP_HOME/.claude-personal"
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":true}}' >"$TEST_TEMP_HOME/.claude-personal/settings.json"
     export CLAUDE_SHARED_PLUGINS_DIR="$TEST_TEMP_HOME/shared"
     echo '{}' > "$PLUGDIR/plugins.local.json"
     echo '{"understand-anything": {}}' > "$CLAUDE_SHARED_PLUGINS_DIR/known_marketplaces.json"
     echo '{"plugins": {"understand-anything@understand-anything": []}}' > "$CLAUDE_SHARED_PLUGINS_DIR/installed_plugins.json"
     run "$PLUGDIR/restore.sh" --check
     assert_success
+}
+
+@test "restore enables installed manifest plugins per account and is idempotent" {
+    _fake_claude
+    export CLAUDE_ENABLED_ACCOUNTS="personal work work1"
+    export CLAUDE_SHARED_PLUGINS_DIR="$TEST_TEMP_HOME/shared"
+    mkdir -p "$CLAUDE_SHARED_PLUGINS_DIR" "$TEST_TEMP_HOME/.claude-work" "$TEST_TEMP_HOME/.claude-work1"
+    _store understand-anything -- understand-anything@understand-anything
+    cp "$STORE"/*.json "$CLAUDE_SHARED_PLUGINS_DIR/"
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/.claude-work/settings.json"
+    cat >"$FAKEBIN/claude" <<'SH'
+#!/bin/bash
+printf '%s %s\n' "$CLAUDE_CONFIG_DIR" "$*" >>"$CLAUDE_CALLS"
+if [ "$1 $2" = "plugin enable" ]; then
+    f="$CLAUDE_CONFIG_DIR/settings.json"
+    [ -f "$f" ] || printf '{}\n' >"$f"
+    jq --arg id "$3" '.enabledPlugins[$id] = true' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+fi
+SH
+    chmod +x "$FAKEBIN/claude"
+    run "$PLUGDIR/restore.sh" --all-accounts --check
+    assert_failure 1
+    assert_output --partial 'WARN: plugin disabled: understand-anything@understand-anything'
+    run "$PLUGDIR/restore.sh" --all-accounts
+    assert_success
+    assert_output --partial 'Enabled: 2'
+    [ "$(wc -l <"$CLAUDE_CALLS")" -eq 2 ]
+    run "$PLUGDIR/restore.sh" --all-accounts
+    assert_success
+    assert_output --partial 'Enabled: 0'
+    [ "$(wc -l <"$CLAUDE_CALLS")" -eq 2 ]
+    run "$PLUGDIR/restore.sh" --all-accounts --check
+    assert_success
+    refute_output --partial 'WARN:'
+}
+
+@test "restore refuses malformed account settings before calling claude" {
+    _fake_claude
+    _store understand-anything -- understand-anything@understand-anything
+    echo '{bad json' >"$TEST_TEMP_HOME/.claude-personal/settings.json"
+    run "$PLUGDIR/restore.sh"
+    assert_failure 1
+    [ ! -s "$CLAUDE_CALLS" ]
 }
