@@ -282,7 +282,8 @@ export const register: Register = on => {
       if (busy.has(row)) return
       busy.add(row)
       try {
-        const was = new Map((await read($, view)).skills.map(s => [s.name, s.state]))
+        // Only rows this write redraws are remembered, so a revert never undoes another row's in-flight change.
+        const was = new Map((await read($, view)).skills.filter(s => to(s) !== undefined).map(s => [s.name, s.state]))
         await update($, view, x => ({ ...x, skills: x.skills.map(s => ({ ...s, state: to(s) ?? s.state })) }))
         await update($, filter, x => ({ ...x, open: '' }))
         const r = await engine($, args)
@@ -305,20 +306,24 @@ export const register: Register = on => {
     const setFlat = (state: string) => async () => {
       if (busy.has(FLAT)) return
       busy.add(FLAT)
-      // A redraw so the row shows BUSY while the sets run.
-      await update($, view, x => ({ ...x }))
-      let done = 0
-      let skipped = 0
-      let failed = 0
-      const hide = state === 'user-only' || state === 'off'
-      for (const s of rows.filter(x => group(x) === FLAT)) {
-        if (hide && s.pinned_by.length) skipped += 1
-        else if ((await engine($, ['set', s.name, state])).exitCode !== 0) failed += 1
-        else done += 1
+      try {
+        // A redraw so the row shows BUSY while the sets run.
+        await update($, view, x => ({ ...x }))
+        let done = 0
+        let skipped = 0
+        let failed = 0
+        const hide = state === 'user-only' || state === 'off'
+        for (const s of rows.filter(x => group(x) === FLAT)) {
+          if (hide && s.pinned_by.length) skipped += 1
+          else if ((await engine($, ['set', s.name, state])).exitCode !== 0) failed += 1
+          else done += 1
+        }
+        // No engine bulk verb: a failure leaves the others applied; the toast names it and the reload shows the truth.
+        await $.ui.toast(`${done} set, ${skipped} skipped (pinned)${failed ? `, ${failed} failed` : ''}`)
+        await reload(() => busy.delete(FLAT))
+      } finally {
+        busy.delete(FLAT)
       }
-      // No engine bulk verb: a failure leaves the others applied; the toast names it and the reload shows the truth.
-      await $.ui.toast(`${done} set, ${skipped} skipped (pinned)${failed ? `, ${failed} failed` : ''}`)
-      await reload(() => busy.delete(FLAT)).finally(() => busy.delete(FLAT))
     }
     // R-1/R-2/R-8: the selected choice is a bold inverse tab (state color when it has one), the others dim.
     const choice = (key: string, cur: boolean, label: string, onPress: () => unknown) =>
