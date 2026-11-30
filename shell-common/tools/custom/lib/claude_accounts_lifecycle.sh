@@ -216,10 +216,27 @@ _claude_ensure_settings_copy() {
         chmod 600 "$_cesc_tgt"
         ux_success "  installed settings.json (real file): $_cesc_tgt"
     fi
+    [ "$_cesc_ret" -ne 0 ] || _claude_skills_map_project "$_cesc_tgt"
 
     [ -n "$_cesc_srctmp" ] && rm -f "$_cesc_srctmp"
     [ -n "$_cesc_merged" ] && rm -f "$_cesc_merged"
     return $_cesc_ret
+}
+
+# _claude_skills_map_project <settings.json> — SSOT 복사가 지운 skillOverrides 를
+# skills-map state(~/.config/skills-map/state-<hash>.json, 원본)에서 다시 투영 (#2488).
+# Claude Code 는 계정 dir 의 settings.local.json 을 읽지 않아 투영 대상이 settings.json 이다.
+# jq 로 키를 보존하지 않는 이유: state 가 SSOT 이고 settings.json 은 투영일 뿐이다.
+# state 가 없으면(skills-map 미사용) 엔진이 조용히 no-op. soft-fail.
+_claude_skills_map_project() {
+    _csmp_engine="${DOTFILES_ROOT:-$HOME/dotfiles}/claude/mods/skills-map/bin/skills_map.py"
+    { [ -f "$_csmp_engine" ] && command -v python3 >/dev/null 2>&1; } || return 0
+    if _csmp_out=$(CLAUDE_CONFIG_DIR="$(dirname "$1")" python3 -I "$_csmp_engine" project 2>&1 </dev/null); then
+        [ -z "$_csmp_out" ] || ux_info "  skills-map: $_csmp_out"
+    else
+        ux_warning "  skills-map project failed — skillOverrides not restored: $_csmp_out"
+    fi
+    return 0
 }
 
 # _claude_install_herdr_hook <config-dir> — herdr 상태 훅 스크립트를 계정 디렉터리에 설치.

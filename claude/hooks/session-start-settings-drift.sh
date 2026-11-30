@@ -34,7 +34,9 @@
 # is left alone: gateway-cli's (apiKeyHelper, credential keys,
 # cleanupPeriodDays, env, model, availableModels), Claude
 # Code's own (enabledPlugins, extraKnownMarketplaces), and anything a user or
-# a future tool adds. dotfiles claims no other key in the live file.
+# a future tool adds. dotfiles claims no other key in the live file — except
+# `.skillOverrides`, which skills-map's own engine (not jq) re-projects from
+# its per-PC state file on internal PCs (#2488, see the block below).
 # (Not literally byte-for-byte: jq re-serializes the whole document on write,
 # so whitespace/key-order and — in the unlikely event a value is a very large
 # integer or a high-precision float — numeric formatting can change. No
@@ -98,6 +100,33 @@ LIVE="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 [ -f "$SSOT" ] || exit 0
 [ -f "$LIVE" ] || exit 0
 
+# --- Mode detection via the reader SSOT (#1810) ------------------------------
+# Same resolution order as session-start-pc-context.sh: this hook's real
+# location first, then the shell-common conventions. No lib → mode stays ""
+# and the hook degrades to advisory-only.
+_mode=""
+_self=$(readlink -f "$0" 2>/dev/null) || _self="$0"
+for _sc in "${_self%/*}/../../shell-common" "${SHELL_COMMON:-}" "${DOTFILES_ROOT:-}/shell-common" "$HOME/dotfiles/shell-common"; do
+	if [ -r "$_sc/util/setup_mode_read.sh" ]; then
+		# shellcheck disable=SC1091
+		. "$_sc/util/setup_mode_read.sh"
+		_mode=$(_dotfiles_setup_mode)
+		break
+	fi
+done
+
+# --- skills-map projection (#2488) -------------------------------------------
+# gateway-cli owns the internal live settings.json and can rewrite it without
+# the `.skillOverrides` skills-map projects there (Claude Code does not read
+# the account dir's settings.local.json). Rebuild it from the per-PC state file
+# (~/.config/skills-map/state-<hash>.json, the SSOT); the engine is a silent
+# no-op when nothing changed or skills-map was never used. Takes effect next
+# session. Same no-symlink rule as the heal path below; failures are ignored.
+_skills_map="$_hook_dir/../mods/skills-map/bin/skills_map.py"
+if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ] && [ -f "$_skills_map" ] && command -v python3 >/dev/null 2>&1; then
+	CLAUDE_CONFIG_DIR="${LIVE%/*}" python3 -I "$_skills_map" project >/dev/null 2>&1 </dev/null || :
+fi
+
 # `.hooks` compares with `// {}` (an absent block and an empty one are the same
 # thing); `.statusLine` compares with `// null` so "SSOT does not define it"
 # stays distinguishable from "SSOT defines it as {}" — the heal path needs that
@@ -126,21 +155,6 @@ _drift_keys=""
 [ "$_drift_hooks" -eq 1 ] && _drift_keys=".hooks"
 [ "$_drift_statusline" -eq 1 ] && _drift_keys="${_drift_keys:+${_drift_keys}, }.statusLine"
 [ "$_drift_plugdirs" -eq 1 ] && _drift_keys="${_drift_keys:+${_drift_keys}, }.env.CLAUDE_CODE_PLUGIN_DIRS"
-
-# --- Mode detection via the reader SSOT (#1810) ------------------------------
-# Same resolution order as session-start-pc-context.sh: this hook's real
-# location first, then the shell-common conventions. No lib → mode stays ""
-# and the hook degrades to advisory-only.
-_mode=""
-_self=$(readlink -f "$0" 2>/dev/null) || _self="$0"
-for _sc in "${_self%/*}/../../shell-common" "${SHELL_COMMON:-}" "${DOTFILES_ROOT:-}/shell-common" "$HOME/dotfiles/shell-common"; do
-	if [ -r "$_sc/util/setup_mode_read.sh" ]; then
-		# shellcheck disable=SC1091
-		. "$_sc/util/setup_mode_read.sh"
-		_mode=$(_dotfiles_setup_mode)
-		break
-	fi
-done
 
 # --- Internal mode: auto-heal the two dotfiles-owned keys in place ---------
 _healed=0

@@ -11,8 +11,10 @@ else ~/.claude with a one-line stderr warning. The pick lasts this run only:
   usage      <cfg>/projects/**/*.jsonl, windowed by record timestamp
   state      $XDG_CONFIG_HOME/skills-map/state-<hash>.json  (SSOT, default ~/.config)
   cache      $XDG_CACHE_HOME/skills-map/usage-<hash>.json   (default ~/.cache)
-  projection <cfg>/settings.local.json .skillOverrides (SKILLS_MAP_SETTINGS
-             overrides the file name, e.g. settings.json)
+  projection <cfg>/settings.json .skillOverrides (SKILLS_MAP_SETTINGS overrides
+             the file name). Claude Code does not read <cfg>/settings.local.json (#2488);
+             setup.sh and the internal SessionStart hook rebuild the projection
+             from state with 'project' after they rewrite settings.json.
 
 Exit codes: 0 ok, 1 refused/failed, 2 usage error, 3 write conflict.
 """
@@ -170,7 +172,7 @@ def cache_path() -> Path:
 
 
 def settings_path() -> Path:
-    return cfg_dir() / os.environ.get("SKILLS_MAP_SETTINGS", "settings.local.json")
+    return cfg_dir() / os.environ.get("SKILLS_MAP_SETTINGS", "settings.json")
 
 
 # --- inventory ---------------------------------------------------------------
@@ -562,6 +564,10 @@ def _load_state(plugins: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
     except Refused:
         obj = {}
     ov = obj.get("skillOverrides")
+    legacy = cfg_dir() / "settings.local.json"  # pre-#2488 projection target, never read by Claude Code
+    if not ov and "SKILLS_MAP_SETTINGS" not in os.environ and legacy.is_file():
+        with contextlib.suppress(Refused):
+            ov = read_settings(legacy)[1].get("skillOverrides")
     st = {
         "version": 1,
         "overrides": {k: v for k, v in (ov if isinstance(ov, dict) else {}).items() if v in STATES},
@@ -828,6 +834,19 @@ def cmd_sync(a: argparse.Namespace) -> int:
     return 0 if not left else 1
 
 
+def cmd_project(a: argparse.Namespace) -> int:
+    """State -> settings projection only: no inventory, no plugin calls (setup.sh, SessionStart hook)."""
+    if not state_path().exists():
+        return 0  # skills-map never used on this account: nothing to project
+    want = load_state(None)["overrides"]
+    _, obj = read_settings(real_settings())
+    if (obj.get("skillOverrides") or {}) == want:
+        return 0  # silent no-op: runs every setup/session
+    write_overrides(want)
+    print(f"projected {len(want)} skillOverrides into {settings_path()}")
+    return 0
+
+
 def cmd_tui(a: argparse.Namespace) -> int:
     if not shutil.which("fzf"):
         print(table(World()))
@@ -901,6 +920,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     p.set_defaults(fn=cmd_status)
     sub.add_parser("sync", help="rewrite settings/plugins from state (state wins)").set_defaults(fn=cmd_sync)
+    sub.add_parser("project", help="rewrite settings skillOverrides from state only").set_defaults(fn=cmd_project)
     p = sub.add_parser("_info")
     p.add_argument("name")
     p.set_defaults(fn=cmd_info)
@@ -916,8 +936,8 @@ def main(argv: list[str] | None = None) -> int:
         else:
             a = ap.parse_args(["list"])
     try:
-        resolve_account(write=a.cmd in ("set", "plugin", "apply", "sync"))
-        if a.cmd in ("set", "plugin", "apply", "sync"):  # whole state read-modify-write under one lock
+        resolve_account(write=a.cmd in ("set", "plugin", "apply", "sync", "project"))
+        if a.cmd in ("set", "plugin", "apply", "sync", "project"):  # whole state read-modify-write under one lock
             with locked():
                 return int(a.fn(a))
         return int(a.fn(a))
