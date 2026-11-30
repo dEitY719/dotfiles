@@ -123,9 +123,9 @@ def split_repo_targets(
     """Derive the split-out repo set from the registration SSOT (NF-2).
 
     A marketplace qualifies when it is owned by `owner` and its repo name ends
-    in `-skills` or `-mods` (dEitY719/claudecode-mods, #2502). `kepano/obsidian-skills` matches the suffix but not the
-    owner, so it is not one of ours; `dEitY719/dotfiles` is ours but is not a
-    split-out repo.
+    in `-skills` or `-mods` (dEitY719/claudecode-mods, #2502).
+    `kepano/obsidian-skills` matches the suffix but not the owner, so it is not
+    one of ours; `dEitY719/dotfiles` is ours but is not a split-out repo.
 
     `plugins` is empty when nothing in `plugins.json` installs the marketplace —
     a registration gap worth reporting rather than skipping.
