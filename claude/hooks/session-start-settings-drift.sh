@@ -141,8 +141,11 @@ live_statusline=$(jq -S -c '.statusLine // null' "$LIVE" 2>/dev/null) || exit 0
 # `.env.CLAUDE_CODE_PLUGIN_DIRS` (#2502): retired — the SSOT no longer ships
 # it. Only a live value naming the old in-repo mods dirs (mods/cache-watch or
 # mods/skills-map) counts as a leftover; a user-set value pointing elsewhere is
-# left alone. gateway-cli owns the rest of `.env`; only this key is deleted.
-live_plugdirs=$(jq -c '(.env.CLAUDE_CODE_PLUGIN_DIRS // null) | if type == "string" and test("/mods/(cache-watch|skills-map)") then . else null end' "$LIVE" 2>/dev/null) || exit 0
+# left alone. The colon-separated value is filtered per entry: only the retired
+# entries go, other paths stay, and the key is deleted only once it is empty.
+# gateway-cli owns the rest of `.env`; nothing else in it is touched.
+_retired_re='/mods/(cache-watch|skills-map)/?$'
+live_plugdirs=$(jq -c --arg re "$_retired_re" '(.env.CLAUDE_CODE_PLUGIN_DIRS // null) | if type == "string" and (split(":") | any(test($re))) then . else null end' "$LIVE" 2>/dev/null) || exit 0
 
 _drift_hooks=0
 _drift_statusline=0
@@ -186,8 +189,9 @@ if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ]; then
 	fi
 
 	if [ "$_drift_plugdirs" -eq 1 ]; then
-		_prog="${_prog:+${_prog} | }del(.env.CLAUDE_CODE_PLUGIN_DIRS)"
-		_healed_keys="${_healed_keys:+${_healed_keys}, }.env.CLAUDE_CODE_PLUGIN_DIRS (retired, removed)"
+		# shellcheck disable=SC2016  # $retired_re is a jq --arg, not a shell var
+		_prog="${_prog:+${_prog} | }"'.env.CLAUDE_CODE_PLUGIN_DIRS |= (split(":") | map(select(test($retired_re) | not)) | join(":")) | if .env.CLAUDE_CODE_PLUGIN_DIRS == "" then del(.env.CLAUDE_CODE_PLUGIN_DIRS) else . end'
+		_healed_keys="${_healed_keys:+${_healed_keys}, }.env.CLAUDE_CODE_PLUGIN_DIRS (retired mods entries removed)"
 	fi
 
 	if [ -n "$_prog" ]; then
@@ -202,6 +206,7 @@ if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ]; then
 			_tmp=$(mktemp "${LIVE}.XXXXXX" 2>/dev/null) &&
 			jq --argjson ssot_hooks "$ssot_hooks" \
 				--argjson ssot_statusline "$ssot_statusline" \
+				--arg retired_re "$_retired_re" \
 				"$_prog" "$LIVE" >"$_tmp" 2>/dev/null &&
 			[ -s "$_tmp" ] &&
 			chmod 0600 "$_tmp" 2>/dev/null &&

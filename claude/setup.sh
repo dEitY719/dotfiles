@@ -716,6 +716,16 @@ _phase_verify() {
         log_error_and_exit "\$HOME/.claude/settings.json 실파일 생성 실패"
     fi
 
+    # mods (cache-watch·skills-map, #2502) 는 claudecode-mods 마켓 플러그인이다 — setup 은 플러그인을
+    # 설치하지 않으므로(claude/plugin/restore.sh 몫) 미설치·CLI 링크 부재를 한 줄씩 알린다 (soft).
+    if command -v jq >/dev/null 2>&1 &&
+        ! jq -e '.plugins | has("skills-map@claudecode-mods") and has("cache-watch@claudecode-mods")' \
+            "$HOME/.claude-shared/plugins/installed_plugins.json" >/dev/null 2>&1; then
+        log_warning "claudecode-mods 플러그인 미설치 — claude/plugin/restore.sh 실행 (skills-map·cache-watch, #2502)"
+    fi
+    [ -e "$HOME/.local/bin/skills-map" ] ||
+        log_dim "skills-map CLI 링크 없음 — claude/plugin/git-clone-skills.sh 로 claudecode-mods clone 후 ./setup.sh 재실행 (#2502)"
+
     # OpenCode / Codex / Gemini / agy / Hermes entry-level 합성은
     # scripts/setup-skills-ssot.sh 가 책임짐 (#791, #1376, #1731) — 플러그인 기반이
     # 아닌 이 harness 들만 flat 합성을 쓴다 (Claude Code 는 플러그인 전용). agy 는 Gemini 런타임을
