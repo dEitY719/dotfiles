@@ -57,7 +57,7 @@ function world(on: any, placed: boolean, list: { skills: any[]; tokens: typeof L
     // set flips the fake engine's state, so the next list reflects the toggle.
     // and bumps its uses, as a skill run elsewhere would between two loads.
     if (verb === 'set') Object.assign(skills.find(s => s.name === e.argv[4])!, { state: e.argv[5], uses: 99 })
-    const stdout = verb === 'list' ? JSON.stringify({ ...list, skills }) : verb === 'recommend' ? "# per-turn listing ~60 -> ~40 tokens\n# plugins with 0 uses in 30d ('skills-map plugin <name> off'): gh" : 'commit: off (takes effect in a new session)'
+    const stdout = verb === 'list' ? JSON.stringify({ ...list, skills }) : verb === 'recommend' ? "# per-turn listing ~60 -> ~40 tokens\n# plugins with 0 uses in 30d ('skills-map plugin <name> off'): gh" : 'commit: off (applies now)'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
   return runs
@@ -113,7 +113,7 @@ test('/skills-map set passes through to the engine, display-only', async ($, on)
   const r = await run($, 'set commit off')
   expect(runs.map(x => x.argv.slice(3))).toEqual([['set', 'commit', 'off']])
   expect(runs[0]?.stdin).toBe('') // never an inherited TTY for confirm()
-  expect(r).toEqual({ text: 'commit: off (takes effect in a new session)', isTextDisplayOnly: true })
+  expect(r).toEqual({ text: 'commit: off (applies now)', isTextDisplayOnly: true })
 })
 
 test('an unknown verb is refused without running the engine', async ($, on) => {
@@ -352,20 +352,20 @@ test('R-4 trend: down, up, equal and zero; commas and one decimal', () => {
   expect(trend(0, 500)).toMatchObject({ change: '\u25b2 500  adds context every turn', color: 'error', filled: 20, ofNow: '', changed: true })
 })
 
-test('R-4 the pane draws the summary, the bar and the yellow note only on a change', async ($, on) => {
+test('R-4 the pane draws the summary, the bar and the timing note only on a change', async ($, on) => {
   const { ui } = await pane($, on)
   expect(await ui.find({ type: 'Text', text: /^\u25bc 85 \(-68\.0%\) {2}saves context every turn$/ })).toMatchObject({ props: { color: 'suggestion' } })
   expect((await ui.find({ type: 'Text', text: /^\u2588+$/ }))?.text.length).toBe(7)
   expect((await ui.find({ type: 'Text', text: /^\u2591+$/ }))?.text.length).toBe(13)
-  expect(await ui.find({ type: 'Text', text: 'Applies from the next new session.' })).toMatchObject({ props: { color: 'warning' } })
+  expect(await ui.find({ type: 'Text', text: 'Flat skill changes apply in the running session; plugin timing may vary.' })).toMatchObject({ props: { dimColor: true } })
   expect(await texts(ui)).not.toContainEqual(expect.stringContaining('tokens ~'))
   await ui.unmount()
 })
 
-test('R-4 no change: dim, no arrow, no yellow note', async ($, on) => {
+test('R-4 no change: dim, no arrow, no timing note', async ($, on) => {
   const { ui } = await pane($, on, { ...MANY, tokens: { current: 40, recommended: 40 } })
   expect(await ui.find({ type: 'Text', text: /^no change$/ })).toMatchObject({ props: { dimColor: true } })
-  expect(await ui.find({ type: 'Text', text: /Applies from/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /Flat skill changes apply/ })).toBeUndefined()
   expect((await ui.find({ type: 'Text', text: /^\u2591+$/ }))?.text.length).toBe(20)
   await ui.unmount()
 })

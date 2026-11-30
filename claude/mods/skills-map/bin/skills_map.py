@@ -744,7 +744,7 @@ def cmd_set(a: argparse.Namespace) -> int:
     old = copy.deepcopy(w.state)
     w.state["overrides"][a.name] = state
     commit(w.state, old)
-    print(f"{a.name}: {SHOW.get(state, state)} (takes effect in a new session)")
+    print(f"{a.name}: {SHOW.get(state, state)} (applies now)")
     return 0
 
 
@@ -795,7 +795,7 @@ def cmd_recommend(a: argparse.Namespace, write: bool = False) -> int:
     old = copy.deepcopy(w.state)
     w.state["overrides"].update({n: v for n, v in rec.items() if w.by_name[n]["state"] != v})
     commit(w.state, old)
-    print("applied (takes effect in a new session)")
+    print("applied (applies now)")
     return 0
 
 
