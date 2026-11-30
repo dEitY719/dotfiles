@@ -11,8 +11,8 @@ const STATES = ['on', 'name-only', 'user-only', 'off'] as const
 const VERBS = new Set(['list', 'set', 'plugin', 'recommend', 'apply', 'status', 'sync'])
 const NOTE = 'Flat skill changes in settings.json apply in the running session; custom settings and plugin timing may vary.'
 const MAX_RECORDS = 500
-const EMPTY: SkillsView = { skills: [], tokens: { current: 0, recommended: 0 }, recommend: '', error: '' }
-const view = atom({ plugin: 'skills-map', key: 'view' } as const, EMPTY, { shape: 'view-1' })
+const EMPTY: SkillsView = { skills: [], tokens: { current: 0, recommended: 0 }, recommend: '', error: '', warning: '' }
+const view = atom({ plugin: 'skills-map', key: 'view' } as const, EMPTY, { shape: 'view-2' })
 // #2471: search text, view mode and plugin drill-down; reset on every pane open, never saved.
 // #2474: help/more/open (the one expanded [?] or off-confirm row) live here too, so a pane open folds them.
 const FILTER0: PaneFilter = { q: '', mode: 'skills', plugin: '', help: false, more: false, open: '' }
@@ -46,7 +46,7 @@ type Run = { exitCode: number; stdout: string; stderr: string }
 async function records($: any): Promise<Rec[] | undefined> {
   try {
     const v = await $.store.get('records')
-    return Array.isArray(v) ? (v as Rec[]) : []
+    return v == null ? [] : Array.isArray(v) ? (v as Rec[]) : undefined
   } catch {
     return undefined
   }
@@ -56,12 +56,13 @@ async function engine($: any, args: string[], withStore = false): Promise<Run> {
   const argv = ['python3', '-I', `${$.plugin.root}/bin/skills_map.py`, ...args]
   const recs = withStore ? await records($) : undefined
   try {
-    // /dev/stdin keeps the records off disk: no temp file to write or prune.
+    // The engine reads its existing stdin descriptor, which also works for sockets.
     if (recs && recs.length) {
-      return await $.process.run([...argv, '--with-store', '/dev/stdin'], { stdin: JSON.stringify(recs), timeoutMs: 120_000 })
+      return await $.process.run([...argv, '--with-store', '-'], { stdin: JSON.stringify(recs), timeoutMs: 120_000 })
     }
     // stdin '' keeps the engine off any inherited TTY: confirm() refuses instead of hanging.
-    return await $.process.run(argv, { stdin: '', timeoutMs: 120_000 })
+    const result = await $.process.run(argv, { stdin: '', timeoutMs: 120_000 })
+    return withStore && !recs ? { ...result, stderr: `${result.stderr}\nskills-map: live records unreadable: transcript counts only` } : result
   } catch (err) {
     return { exitCode: 1, stdout: '', stderr: String(err) }
   }
@@ -71,13 +72,14 @@ async function engine($: any, args: string[], withStore = false): Promise<Run> {
 const output = (r: Run) =>
   r.exitCode === 0 ? r.stdout.trim() : (r.stderr || r.stdout).trim() || `exit ${r.exitCode}`
 const tokensLine = (v: SkillsView) => `tokens ~${v.tokens.current} now, ~${v.tokens.recommended} recommended`
+const warning = (r: Run) => r.stderr.split('\n').filter(line => /(?:store .* unreadable|live records unreadable)/.test(line)).join('\n')
 
 async function load($: any): Promise<SkillsView> {
   const [list, rec] = await Promise.all([engine($, ['list', '--json'], true), engine($, ['recommend'], true)])
   if (list.exitCode !== 0) return { ...EMPTY, error: output(list) }
   try {
     const j = JSON.parse(list.stdout)
-    return { skills: j.skills, tokens: j.tokens, recommend: output(rec), error: '' }
+    return { skills: j.skills, tokens: j.tokens, recommend: output(rec), error: '', warning: warning(list) || warning(rec) }
   } catch {
     return { ...EMPTY, error: 'engine printed no JSON' }
   }
@@ -208,7 +210,7 @@ export function report(v: SkillsView, columns: number): string {
   const rows = v.skills.map(
     s => `${cut(s.name, w)} ${cut(show(s.state), 9)} ${String(s.uses).padStart(5)} ${String(s.tokens).padStart(7)}`,
   )
-  return [head, ...rows, '', tokensLine(v), NOTE].join('\n')
+  return [head, ...rows, '', tokensLine(v), NOTE, ...(v.warning ? [v.warning] : [])].join('\n')
 }
 
 // skill.prompt does a read-modify-write on the store; chaining keeps two
@@ -244,7 +246,8 @@ export const register: Register = on => {
     if (verb !== undefined) {
       if (!VERBS.has(verb)) return { text: `usage: /skills-map [${[...VERBS].join('|')} ...]`, isTextDisplayOnly: true }
       const r = await engine($, args, ['list', 'recommend', 'apply'].includes(verb))
-      return { text: output(r), isTextDisplayOnly: true }
+      const w = warning(r)
+      return { text: [output(r), ...(w ? [w] : [])].join('\n'), isTextDisplayOnly: true }
     }
     const v = await load($)
     await update($, view, () => ({ ...v, skills: [...v.skills].sort(byUse) }))
@@ -382,6 +385,7 @@ export const register: Register = on => {
     // Totals and the recommendation sit above the rows so a long list never pushes them out of view.
     return (
       <Box flexDirection="column">
+        {v.warning ? <Text color="warning">{v.warning}</Text> : null}
         <Box flexDirection="row">
           {(['skills', 'plugins'] as const).map(m => {
             const cur = f.mode === m

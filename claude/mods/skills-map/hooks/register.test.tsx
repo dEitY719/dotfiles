@@ -77,14 +77,14 @@ test('headless /skills-map prints a text report, display-only', async ($, on) =>
   expect(runs[0]?.argv[2]).toMatch(/\/bin\/skills_map\.py$/)
 })
 
-test('skill.prompt records reach the engine through --with-store /dev/stdin', async ($, on) => {
+test('skill.prompt records reach the engine through --with-store stdin', async ($, on) => {
   const runs = world(on, false)
   mock.store(on)
   mock.clock(on, { now: 1_700_000_000_000 })
   await $.skill.prompt({ skill: 'pr', pluginName: 'gh', text: 't', frontmatter: {}, source: 'plugin' } as any)
   await run($)
   const list = runs.find(r => r.argv[3] === 'list')!
-  expect(list.argv.slice(-2)).toEqual(['--with-store', '/dev/stdin'])
+  expect(list.argv.slice(-2)).toEqual(['--with-store', '-'])
   expect(JSON.parse(list.stdin!)).toEqual([{ skill: 'gh:pr', source: 'plugin', ts: '2023-11-14T22:13:20.000Z' }])
 })
 
@@ -104,7 +104,17 @@ test('a failing store leaves transcript counts only', async ($, on) => {
   on('store.get', () => ({ deny: 'EIO' }))
   const r = await run($)
   expect(r.text).toContain('commit')
+  expect(r.text).toContain('live records unreadable')
   expect(runs.every(x => !x.argv.includes('--with-store'))).toBe(true)
+})
+
+test('a failing store shows a warning in the pane', async ($, on) => {
+  world(on, true)
+  on('store.get', () => ({ deny: 'EIO' }))
+  await run($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /live records unreadable/ })).toBeDefined()
+  await ui.unmount()
 })
 
 test('/skills-map set passes through to the engine, display-only', async ($, on) => {

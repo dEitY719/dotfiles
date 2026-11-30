@@ -374,10 +374,12 @@ def usage(days: int, refresh: bool) -> tuple[dict[str, dict[str, Any]], float, b
     return counts, at, found
 
 
-def merge_store(counts: dict[str, dict[str, Any]], store: Path, scanned_at: float) -> None:
+def merge_store(counts: dict[str, dict[str, Any]], store: str, scanned_at: float) -> None:
     """Add live mod records ({skill, source, ts}) newer than the transcript scan, deduped by key."""
     try:
-        recs = json.loads(store.read_text())
+        recs = json.load(sys.stdin) if store == "-" else json.loads(Path(store).read_text())
+        if not isinstance(recs, list):
+            raise ValueError("store must be a list")
     except (OSError, ValueError):
         warn(f"store {store} unreadable: transcript counts only")
         return
@@ -612,7 +614,7 @@ class World:
         self.state = load_state(self.plugins)
         self.counts, self.scanned_at, self.found = usage(days, refresh)
         if store:
-            merge_store(self.counts, Path(store), self.scanned_at)
+            merge_store(self.counts, store, self.scanned_at)
         flat = {s["name"] for s in self.skills if not s["plugin"]}
         base_n: dict[str, int] = {}
         for s in self.skills:
@@ -905,7 +907,7 @@ def parser() -> argparse.ArgumentParser:
     def window(p: argparse.ArgumentParser) -> None:
         p.add_argument("--days", type=int, default=30)
         p.add_argument("--refresh", action="store_true", help="ignore the usage cache")
-        p.add_argument("--with-store", help="merge live mod records (JSON list of {skill, source, ts})")
+        p.add_argument("--with-store", help="merge live mod records from JSON file, or - for stdin")
 
     p = sub.add_parser("list", help="skills with state, usage and token cost")
     window(p)
