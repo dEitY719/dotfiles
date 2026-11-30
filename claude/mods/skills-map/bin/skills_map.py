@@ -175,6 +175,12 @@ def settings_path() -> Path:
     return cfg_dir() / os.environ.get("SKILLS_MAP_SETTINGS", "settings.json")
 
 
+def timing_note() -> str:
+    if settings_path().resolve() != (cfg_dir() / "settings.json").resolve():
+        return "written to custom settings; effect depends on the target"
+    return "applies now"
+
+
 # --- inventory ---------------------------------------------------------------
 
 
@@ -744,7 +750,7 @@ def cmd_set(a: argparse.Namespace) -> int:
     old = copy.deepcopy(w.state)
     w.state["overrides"][a.name] = state
     commit(w.state, old)
-    print(f"{a.name}: {SHOW.get(state, state)} (applies now)")
+    print(f"{a.name}: {SHOW.get(state, state)} ({timing_note()})")
     return 0
 
 
@@ -795,7 +801,7 @@ def cmd_recommend(a: argparse.Namespace, write: bool = False) -> int:
     old = copy.deepcopy(w.state)
     w.state["overrides"].update({n: v for n, v in rec.items() if w.by_name[n]["state"] != v})
     commit(w.state, old)
-    print("applied (applies now)")
+    print(f"applied ({timing_note()})")
     return 0
 
 

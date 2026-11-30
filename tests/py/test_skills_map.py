@@ -292,6 +292,16 @@ def test_projection_target_is_settings_json(e: Env, monkeypatch: pytest.MonkeyPa
     assert sm.settings_path().name == "settings.json"
     monkeypatch.setenv("SKILLS_MAP_SETTINGS", "settings.local.json")
     assert sm.settings_path().name == "settings.local.json"
+    assert "custom settings" in sm.timing_note()
+
+
+def test_custom_projection_does_not_claim_live_reload(e: Env) -> None:
+    env = {**e.env(), "SKILLS_MAP_SETTINGS": "settings.local.json"}
+    for args in (("set", "foo", "user-only"), ("apply", "--yes")):
+        r = e.run(*args, env=env)
+        assert r.returncode == 0, r.stderr
+        assert "custom settings" in r.stdout
+        assert "applies now" not in r.stdout
 
 
 def test_project_rebuilds_wiped_projection_from_state(e: Env) -> None:
