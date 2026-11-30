@@ -8,9 +8,10 @@
 # (cloned there manually once — see the design doc).
 #
 # Default is add-only (backward compatible): SSOT items missing locally are
-# added/installed, but surplus local items are left untouched. "Missing" is
+# added/installed, installed manifest plugins are enabled per account, and
+# surplus local items are left untouched. "Missing" is
 # read from the plugin store itself (known_marketplaces.json /
-# installed_plugins.json, #2344), so a re-run with nothing missing makes no
+# installed_plugins.json, #2344), so a re-run with nothing missing or disabled makes no
 # `claude` call at all and leaves the store files untouched. Any failed add or
 # install is counted and makes the script exit 1 after the Summary block.
 # Pass --sync to also PRUNE local marketplaces/plugins that are absent from
@@ -102,11 +103,11 @@ _usage() {
 Usage: restore.sh [--user <account>|--all-accounts] [--sync] [--check] [--dry-run] [--skip-without-claude] [-h|--help]
 
   (no flags)        add-only 복원 — SSOT 에 있으나 플러그인 저장소에 없는 항목만 add/install
-                    (누락이 없으면 claude 를 호출하지 않는다, 실패가 있으면 exit 1)
+                    (누락이나 비활성이 없으면 claude 를 호출하지 않는다, 실패가 있으면 exit 1)
   --user <account>  이 계정의 config dir (~/.claude-<account>) 로 복원 (public/external 모드)
   --all-accounts    CLAUDE_ENABLED_ACCOUNTS 의 모든 계정 config dir 로 복원
   --sync            양방향 sync — 위에 더해, SSOT 에 없는 잉여 로컬 항목을 remove/uninstall
-  --check           읽기 전용 drift 점검 — 누락 설치를 WARN 으로 보고
+  --check           읽기 전용 drift 점검 — 누락 설치와 비활성 플러그인을 WARN 으로 보고
   --dry-run         실제 실행 없이 계획만 출력 (add + (--sync 시) prune 계획 모두)
   --skip-without-claude
                     claude CLI 또는 계정 plugins 경로가 없으면 오류 대신 건너뜀
@@ -123,6 +124,7 @@ Usage: restore.sh [--user <account>|--all-accounts] [--sync] [--check] [--dry-ru
   - claude/plugin/{marketplaces,plugins}.json      (tracked) upstream 등록 계약
   - claude/plugin/{marketplaces,plugins}.local.json (gitignored) 이 PC 설치 상태
   복원 대상은 둘의 union 이며, --sync 의 keep-set 에도 둘 다 포함된다.
+  매니페스트의 설치된 플러그인은 계정에서 비활성이면 다시 활성화한다.
 
 잉여 정리 보호 장치:
   - source:directory 마켓플레이스(재현 불가한 머신 로컬)는 --sync 대상에서 제외
@@ -327,6 +329,7 @@ PRIV_PL_JSON=$(_merged_plugins "$PRIV/plugins.json" "$PRIV/plugins.local.json" "
 
 MP_ADDED=0
 PL_INSTALLED=0
+PL_ENABLED=0
 PRESENT=0
 FAILED=0
 PERM_FAILED=0
@@ -420,6 +423,18 @@ _load_store() {
 	return 0
 }
 
+# Load enabled state per account; malformed settings must not trigger mass writes.
+_load_enabled() {
+	local f="$CLAUDE_CONFIG_DIR/settings.json"
+	ENABLED_PLS=""
+	[ -e "$f" ] || return 0
+	if ! jq -se 'length == 1 and (.[0] | type == "object" and ((.enabledPlugins // {}) | type == "object"))' "$f" >/dev/null 2>&1; then
+		ux_error "계정 설정 파일을 읽을 수 없음: $f"
+		return 1
+	fi
+	ENABLED_PLS=$(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key' "$f")
+}
+
 # _check_tombstoned <kind> <store-list> <expected-list> <untombstoned-list> —
 # INFO line per entry the tombstone dropped from <expected> that is not installed.
 _check_tombstoned() {
@@ -435,15 +450,31 @@ _check_pass() {
 	local name drift=0 expected_mps expected_pls public_mps public_pls private_mps private_pls
 	expected_mps=$(printf '%s' "$PUB_MP_JSON" | jq -r 'keys[]' 2>/dev/null)
 	expected_pls=$(printf '%s' "$PUB_PL_JSON" | jq -r '(.plugins // [])[]' 2>/dev/null)
-	public_mps=$expected_mps; public_pls=$expected_pls
+	public_mps=$expected_mps
+	public_pls=$expected_pls
 	private_mps=$(printf '%s' "$PRIV_MP_JSON" | jq -r 'keys[]' 2>/dev/null)
 	private_pls=$(printf '%s' "$PRIV_PL_JSON" | jq -r '(.plugins // [])[]' 2>/dev/null)
 	if [ "$COMPANY_ACTIVE" -eq 1 ]; then
 		expected_mps=$(printf '%s\n%s\n' "$expected_mps" "$(printf '%s' "$PRIV_MP_JSON" | jq -r 'keys[]' 2>/dev/null)" | sed '/^$/d' | sort -u)
 		expected_pls=$(printf '%s\n%s\n' "$expected_pls" "$(printf '%s' "$PRIV_PL_JSON" | jq -r '(.plugins // [])[]' 2>/dev/null)" | sed '/^$/d' | sort -u)
 	fi
-	while IFS= read -r name; do [ -n "$name" ] || continue; _in_list "$name" "$STORE_MPS" || { printf 'WARN: marketplace not installed: %s\n' "$name"; drift=1; }; done <<<"$expected_mps"
-	while IFS= read -r name; do [ -n "$name" ] || continue; _in_list "$name" "$STORE_PLS" || { printf 'WARN: plugin not installed: %s\n' "$name"; drift=1; }; done <<<"$expected_pls"
+	while IFS= read -r name; do
+		[ -n "$name" ] || continue
+		_in_list "$name" "$STORE_MPS" || {
+			printf 'WARN: marketplace not installed: %s\n' "$name"
+			drift=1
+		}
+	done <<<"$expected_mps"
+	while IFS= read -r name; do
+		[ -n "$name" ] || continue
+		if ! _in_list "$name" "$STORE_PLS"; then
+			printf 'WARN: plugin not installed: %s\n' "$name"
+			drift=1
+		elif ! _in_list "$name" "$ENABLED_PLS"; then
+			printf 'WARN: plugin disabled: %s\n' "$name"
+			drift=1
+		fi
+	done <<<"$expected_pls"
 	# 묘비(removed.local.json)로 뺀 계약 항목 = 이 PC 에서 의도적 미설치. drift 가
 	# 아니므로 WARN 대신 INFO — 조용히 사라지지 않도록 이름은 보인다.
 	_check_tombstoned marketplace "$STORE_MPS" "$public_mps" \
@@ -524,6 +555,15 @@ EOF
 		[ -n "$plugin" ] || continue
 		if _in_list "$plugin" "$STORE_PLS"; then
 			PRESENT=$((PRESENT + 1))
+			if ! _in_list "$plugin" "$ENABLED_PLS"; then
+				if [ "$DRY_RUN" -eq 1 ] || _claude_run out claude plugin enable "$plugin" --scope user; then
+					ux_success "  enable: ${plugin}"
+					PL_ENABLED=$((PL_ENABLED + 1))
+					ENABLED_PLS="${ENABLED_PLS}"$'\n'"${plugin}"
+				else
+					_fail_transient "enable ${plugin} — 계속 진행" "$plugin"
+				fi
+			fi
 		elif _in_list "${plugin##*@}" "$failed_mps"; then
 			# Its marketplace was not added, so the install could only fail too.
 			fix=$(awk -F'\t' -v n="${plugin##*@}" '$1 == n { print $2; exit }' <<<"$perm_mps")
@@ -670,7 +710,7 @@ _run_for_config_dir() {
 		fi
 		return 0
 	fi
-	if ! _load_store; then
+	if ! _load_store || ! _load_enabled; then
 		FAILED=$((FAILED + 1))
 		return 0
 	fi
@@ -707,9 +747,11 @@ ux_section "Summary"
 if [ "$DRY_RUN" -eq 1 ]; then
 	ux_bullet "Marketplaces (would add): $MP_ADDED"
 	ux_bullet "Plugins (would install): $PL_INSTALLED"
+	ux_bullet "Enabled (would enable): $PL_ENABLED"
 else
 	ux_bullet "Marketplaces added: $MP_ADDED"
 	ux_bullet "Plugins installed: $PL_INSTALLED"
+	ux_bullet "Enabled: $PL_ENABLED"
 fi
 ux_bullet "Already present: $PRESENT"
 ux_bullet "Failed: $FAILED"
@@ -727,7 +769,7 @@ if [ "$FAILED" -gt 0 ]; then
 	exit 1
 fi
 if [ "$CHECK" -eq 1 ]; then exit "$CHECK_RC"; fi
-if [ "$DRY_RUN" -eq 0 ] && [ $((MP_ADDED + PL_INSTALLED)) -gt 0 ]; then
+if [ "$DRY_RUN" -eq 0 ] && [ $((MP_ADDED + PL_INSTALLED + PL_ENABLED)) -gt 0 ]; then
 	ux_success "완료. 새 Claude Code 세션을 시작해 스킬이 로드됐는지 확인하세요."
 else
 	ux_success "완료."

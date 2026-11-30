@@ -59,3 +59,5 @@ claude-accounts link/unlink ── tools/custom/lib/claude_accounts_skills.sh �
 3. 여러 단계를 묶어 사용자가 한 번에 부르는 것 → `scripts/update-skills.sh` 의 단계 추가
 4. 사람이 메뉴로 고르는 것 → `functions/marketplace.sh` 계열 UI
 5. 세션 시작·도구 실행에 자동으로 붙는 것 → `claude/hooks/plugin-sync*.sh` (settings.json 경로 불변)
+
+`restore.sh` 는 매니페스트에 남아 있는 설치된 플러그인을 대상 계정에서 다시 활성화한다. 의도적으로 비활성화했더라도 복원 시 활성화되며, `--check` 는 설치됐지만 비활성인 항목을 WARN 으로 보고한다.
