@@ -141,7 +141,9 @@ live_statusline=$(jq -S -c '.statusLine // null' "$LIVE" 2>/dev/null) || exit 0
 # `.env.CLAUDE_CODE_PLUGIN_DIRS` (#2502): retired — the SSOT no longer ships
 # it, so any live value is a leftover of the old in-repo mods load. gateway-cli
 # owns the rest of `.env`; only this single key is ever deleted.
-live_plugdirs=$(jq -c '.env.CLAUDE_CODE_PLUGIN_DIRS // null' "$LIVE" 2>/dev/null) || exit 0
+# Only a value naming the retired in-repo mods (`claude/mods/`) counts; a
+# user-set value pointing elsewhere is left alone.
+live_plugdirs=$(jq -c '(.env.CLAUDE_CODE_PLUGIN_DIRS // null) | if type == "string" and contains("claude/mods/") then . else null end' "$LIVE" 2>/dev/null) || exit 0
 
 _drift_hooks=0
 _drift_statusline=0
