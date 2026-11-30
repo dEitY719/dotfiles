@@ -9,7 +9,7 @@ import type { PaneFilter, SkillRow, SkillsView } from '../types'
 const PANE = 'skills-map'
 const STATES = ['on', 'name-only', 'user-only', 'off'] as const
 const VERBS = new Set(['list', 'set', 'plugin', 'recommend', 'apply', 'status', 'sync'])
-const NOTE = 'Flat skill changes in settings.json apply in the running session; plugin timing may vary.'
+const NOTE = 'Flat skill changes in settings.json apply in the running session; custom settings and plugin timing may vary.'
 const MAX_RECORDS = 500
 const EMPTY: SkillsView = { skills: [], tokens: { current: 0, recommended: 0 }, recommend: '', error: '' }
 const view = atom({ plugin: 'skills-map', key: 'view' } as const, EMPTY, { shape: 'view-1' })

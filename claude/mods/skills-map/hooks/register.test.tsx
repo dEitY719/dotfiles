@@ -357,7 +357,7 @@ test('R-4 the pane draws the summary, the bar and the timing note only on a chan
   expect(await ui.find({ type: 'Text', text: /^\u25bc 85 \(-68\.0%\) {2}saves context every turn$/ })).toMatchObject({ props: { color: 'suggestion' } })
   expect((await ui.find({ type: 'Text', text: /^\u2588+$/ }))?.text.length).toBe(7)
   expect((await ui.find({ type: 'Text', text: /^\u2591+$/ }))?.text.length).toBe(13)
-  expect(await ui.find({ type: 'Text', text: 'Flat skill changes in settings.json apply in the running session; plugin timing may vary.' })).toMatchObject({ props: { dimColor: true } })
+  expect(await ui.find({ type: 'Text', text: 'Flat skill changes in settings.json apply in the running session; custom settings and plugin timing may vary.' })).toMatchObject({ props: { dimColor: true } })
   expect(await texts(ui)).not.toContainEqual(expect.stringContaining('tokens ~'))
   await ui.unmount()
 })
