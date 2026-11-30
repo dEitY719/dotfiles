@@ -563,11 +563,7 @@ def _load_state(plugins: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
         _, obj = read_settings(real_settings())
     except Refused:
         obj = {}
-    ov = obj.get("skillOverrides")
-    legacy = cfg_dir() / "settings.local.json"  # pre-#2488 projection target, never read by Claude Code
-    if not ov and "SKILLS_MAP_SETTINGS" not in os.environ and legacy.is_file():
-        with contextlib.suppress(Refused):
-            ov = read_settings(legacy)[1].get("skillOverrides")
+    ov = obj["skillOverrides"] if "skillOverrides" in obj else legacy_overrides()
     st = {
         "version": 1,
         "overrides": {k: v for k, v in (ov if isinstance(ov, dict) else {}).items() if v in STATES},
@@ -575,6 +571,16 @@ def _load_state(plugins: dict[str, dict[str, Any]] | None) -> dict[str, Any]:
     }
     save_state(st)
     return st
+
+
+def legacy_overrides() -> Any:
+    """skillOverrides left in <cfg>/settings.local.json, the pre-#2488 target Claude Code never reads."""
+    legacy = cfg_dir() / "settings.local.json"
+    if "SKILLS_MAP_SETTINGS" in os.environ or not legacy.is_file():
+        return None
+    with contextlib.suppress(Refused):
+        return read_settings(legacy)[1].get("skillOverrides")
+    return None
 
 
 def commit(st: dict[str, Any], old: dict[str, Any]) -> None:
@@ -837,7 +843,8 @@ def cmd_sync(a: argparse.Namespace) -> int:
 def cmd_project(a: argparse.Namespace) -> int:
     """State -> settings projection only: no inventory, no plugin calls (setup.sh, SessionStart hook).
 
-    main() returns before this when no state file exists (skills-map never used)."""
+    main() returns before this when there is no state file and nothing to migrate (skills-map never used);
+    a legacy settings.local.json skillOverrides is imported into a new state and projected (#2488)."""
     want = load_state(None)["overrides"]
     _, obj = read_settings(real_settings())
     if (obj.get("skillOverrides") or {}) == want:
@@ -937,7 +944,7 @@ def main(argv: list[str] | None = None) -> int:
             a = ap.parse_args(["list"])
     try:
         resolve_account(write=a.cmd in ("set", "plugin", "apply", "sync", "project"))
-        if a.cmd == "project" and not state_path().exists():
+        if a.cmd == "project" and not state_path().exists() and not legacy_overrides():
             return 0  # never used: skip locked(), which would mkdir ~/.config/skills-map on every SessionStart
         if a.cmd in ("set", "plugin", "apply", "sync", "project"):  # whole state read-modify-write under one lock
             with locked():

@@ -370,6 +370,16 @@ _skills_map_fixture() {
     [ "$(jq -r '.skillOverrides["grill-me"]' "$LIVE_DIR/settings.json")" = "off" ]
 }
 
+@test "settings-drift: internal mode + unreadable skills-map state → hook still exits 0, live untouched (#2488)" {
+    command -v python3 >/dev/null 2>&1 || skip "python3 not available"
+    printf 'internal' >"$HOME/.dotfiles-setup-mode"
+    _skills_map_fixture
+    printf '{broken' >"$XDG_CONFIG_HOME/skills-map/state-$_h.json"
+    _run_hook
+    assert_success
+    [ "$(jq -r 'has("skillOverrides")' "$LIVE_DIR/settings.json")" = "false" ]
+}
+
 @test "settings-drift: non-internal mode leaves skillOverrides to setup.sh (#2488)" {
     command -v python3 >/dev/null 2>&1 || skip "python3 not available"
     _skills_map_fixture
