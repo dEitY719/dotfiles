@@ -217,7 +217,7 @@ JSON
 @test "settings-drift: internal mode + leftover env.CLAUDE_CODE_PLUGIN_DIRS → only that env sub-key removed (#2502)" {
     printf 'internal' >"$HOME/.dotfiles-setup-mode"
     cat >"$LIVE_DIR/settings.json" <<'JSON'
-{ "env": { "ANTHROPIC_BASE_URL": "https://gateway.internal", "CLAUDE_CODE_PLUGIN_DIRS": "~/dotfiles/claude/mods/cache-watch" },
+{ "env": { "ANTHROPIC_BASE_URL": "https://gateway.internal", "CLAUDE_CODE_PLUGIN_DIRS": "~/dotfiles/old/mods/cache-watch" },
   "hooks": { "SessionStart": [ { "hooks": [
   { "type": "command", "command": "a.sh" },
   { "type": "command", "command": "b.sh" }
@@ -236,7 +236,7 @@ JSON
     [ "$output" = "https://gateway.internal" ]
 }
 
-@test "settings-drift: internal mode + user-set CLAUDE_CODE_PLUGIN_DIRS outside claude/mods → left alone (#2502)" {
+@test "settings-drift: internal mode + user-set CLAUDE_CODE_PLUGIN_DIRS outside the retired mods → left alone (#2502)" {
     printf 'internal' >"$HOME/.dotfiles-setup-mode"
     jq '.env.CLAUDE_CODE_PLUGIN_DIRS = "/opt/my-plugins/foo"' "$SSOT" >"$LIVE_DIR/settings.json"
     _run_hook
@@ -248,14 +248,14 @@ JSON
 
 @test "settings-drift: non-internal mode + leftover env.CLAUDE_CODE_PLUGIN_DIRS → advisory, live NOT mutated (#2502)" {
     printf 'external' >"$HOME/.dotfiles-setup-mode"
-    jq '.env.CLAUDE_CODE_PLUGIN_DIRS = "~/dotfiles/claude/mods/cache-watch"' "$SSOT" >"$LIVE_DIR/settings.json"
+    jq '.env.CLAUDE_CODE_PLUGIN_DIRS = "~/dotfiles/old/mods/cache-watch"' "$SSOT" >"$LIVE_DIR/settings.json"
     _run_hook
     assert_success
     ctx=$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')
     [[ "$ctx" == *"CLAUDE_CODE_PLUGIN_DIRS"* ]]
     [[ "$ctx" == *"./setup.sh"* ]]
     run jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS' "$LIVE_DIR/settings.json"
-    [ "$output" = "~/dotfiles/claude/mods/cache-watch" ]
+    [ "$output" = "~/dotfiles/old/mods/cache-watch" ]
 }
 
 @test "settings-drift: internal mode + .statusLine drift but SSOT defines none → only .hooks healed, message doesn't overclaim" {
