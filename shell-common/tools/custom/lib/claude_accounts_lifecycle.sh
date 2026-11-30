@@ -230,7 +230,8 @@ _claude_ensure_settings_copy() {
 # state 가 없으면(skills-map 미사용) 엔진이 조용히 no-op. soft-fail.
 _claude_skills_map_project() {
     _csmp_engine="${DOTFILES_ROOT:-$HOME/dotfiles}/claude/mods/skills-map/bin/skills_map.py"
-    { [ -f "$_csmp_engine" ] && command -v python3 >/dev/null 2>&1; } || return 0
+    # symlink: the engine would write its target (possibly the tracked SSOT) — never.
+    { [ -f "$_csmp_engine" ] && [ ! -L "$1" ] && command -v python3 >/dev/null 2>&1; } || return 0
     if _csmp_out=$(CLAUDE_CONFIG_DIR="$(dirname "$1")" python3 -I "$_csmp_engine" project 2>&1 </dev/null); then
         [ -z "$_csmp_out" ] || ux_info "  skills-map: $_csmp_out"
     else

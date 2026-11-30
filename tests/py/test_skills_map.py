@@ -311,6 +311,19 @@ def test_first_run_imports_legacy_local_overrides(e: Env) -> None:
     assert json.loads(e.target.read_text())["skillOverrides"] == {"bar": "name-only"}
 
 
+def test_project_migrates_legacy_local_overrides_without_state(e: Env) -> None:
+    e.local.write_text('{"skillOverrides": {"bar": "name-only"}}\n')  # upgrade: only setup.sh ran
+    r = e.run("project")
+    assert r.returncode == 0 and "projected 1" in r.stdout, r.stderr
+    assert json.loads(e.target.read_text())["skillOverrides"] == {"bar": "name-only"}
+
+
+def test_empty_settings_overrides_do_not_revive_legacy(e: Env) -> None:
+    e.target.write_text('{"skillOverrides": {}}\n')
+    e.local.write_text('{"skillOverrides": {"bar": "name-only"}}\n')
+    assert e.listing()["bar"]["state"] == "on"
+
+
 def test_no_transcripts_refuses_recommend(e: Env) -> None:
     for f in (e.cfg / "projects/p").iterdir():
         f.unlink()
