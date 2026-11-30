@@ -299,6 +299,9 @@ export const register: Register = on => {
         busy.delete(row)
       }
     }
+    // A plugin write redraws every row of that plugin.
+    const plugin = (name: string, st: string, ...extra: string[]) =>
+      act(['plugin', name, st, ...extra], `plugin:${name}`, s => (group(s) === name ? st : undefined))
     const noop = () => undefined
     const hold = (row: string, onPress: () => unknown) => (busy.has(row) ? noop : onPress)
     const mark = (row: string) => (busy.has(row) ? <Text key={`busy:${row}`} dimColor>{BUSY}</Text> : null)
@@ -467,7 +470,7 @@ export const register: Register = on => {
                   {g.name === FLAT
                     ? STATES.map(st => choice(`flat:${st}`, cur === st, st, hold(FLAT, setFlat(st))))
                     : [
-                        choice(`on:${g.name}`, cur === 'on', 'on', cur === 'on' ? noop : hold(`plugin:${g.name}`, act(['plugin', g.name, 'on'], `plugin:${g.name}`, s => (group(s) === g.name ? 'on' : undefined)))),
+                        choice(`on:${g.name}`, cur === 'on', 'on', cur === 'on' ? noop : hold(`plugin:${g.name}`, plugin(g.name, 'on'))),
                         locked ? (
                           <Text key={`locked:${g.name}`} color="warning" dimColor> off (locked)</Text>
                         ) : (
@@ -496,7 +499,7 @@ export const register: Register = on => {
                   <Box key={`confirm:${g.name}`} flexDirection="column" paddingLeft={2}>
                     <Text>{`Turn off "${g.name}"? ${count(whole.skills, 'skill')} ${whole.skills === 1 ? 'leaves' : 'leave'} the / menu. ${count(whole.uses, 'use')} in 30d.`}</Text>
                     <Box flexDirection="row">
-                      <Button key={`confirm-off:${g.name}`} label="Confirm off" plain onPress={act(['plugin', g.name, 'off', '--yes'], `plugin:${g.name}`, s => (group(s) === g.name ? 'off' : undefined))}>
+                      <Button key={`confirm-off:${g.name}`} label="Confirm off" plain onPress={plugin(g.name, 'off', '--yes')}>
                         <Text weight="bold" inverse color="error">{' Confirm off '}</Text>
                       </Button>
                       <Text>{'  '}</Text>
