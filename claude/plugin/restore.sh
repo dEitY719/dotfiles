@@ -444,6 +444,10 @@ _load_enabled() {
 _enable_local_override() {
 	local f="$CLAUDE_CONFIG_DIR/settings.local.json" tmp
 	[ -f "$f" ] || return 0
+	# Atomic replacement must target the linked file, not replace the symlink.
+	if [ -L "$f" ]; then
+		f=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$f") || return 1
+	fi
 	jq -e --arg id "$1" '(.enabledPlugins // {}) | has($id)' "$f" >/dev/null || return 0
 	tmp=$(mktemp "${f}.XXXXXX") || return 1
 	if cp -p "$f" "$tmp" && jq --arg id "$1" '.enabledPlugins[$id] = true' "$f" >"$tmp" && mv "$tmp" "$f"; then

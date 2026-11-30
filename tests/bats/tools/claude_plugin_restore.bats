@@ -960,3 +960,14 @@ SH
     assert_success
     jq -e '.enabledPlugins["understand-anything@understand-anything"] == true' "$TEST_TEMP_HOME/.claude-personal/settings.local.json"
 }
+
+@test "restore preserves a symlinked local settings override" {
+    _fake_claude
+    _store understand-anything -- understand-anything@understand-anything
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/local-settings.json"
+    ln -s "$TEST_TEMP_HOME/local-settings.json" "$TEST_TEMP_HOME/.claude-personal/settings.local.json"
+    run "$PLUGDIR/restore.sh"
+    assert_success
+    [ -L "$TEST_TEMP_HOME/.claude-personal/settings.local.json" ]
+    jq -e '.enabledPlugins["understand-anything@understand-anything"] == true' "$TEST_TEMP_HOME/local-settings.json"
+}
