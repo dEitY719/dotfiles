@@ -117,6 +117,13 @@ test('a failing store shows a warning in the pane', async ($, on) => {
   await ui.unmount()
 })
 
+test('a failing store is visible in JSON output without breaking JSON', async ($, on) => {
+  world(on, false)
+  on('store.get', () => ({ deny: 'EIO' }))
+  const r = await run($, 'list --json')
+  expect(JSON.parse(r.text).warning).toContain('live records unreadable')
+})
+
 test('/skills-map set passes through to the engine, display-only', async ($, on) => {
   const runs = world(on, false)
   mock.store(on)
