@@ -87,6 +87,8 @@ gh-flow-skills|dEitY719/gh-flow-skills|gh-flow
 claudecode-skills|dEitY719/claudecode-skills|claudecode
 video-skills|dEitY719/video-skills|video
 herdr-skills|dEitY719/herdr-skills|herdr
+claudecode-mods|dEitY719/claudecode-mods|skills-map
+claudecode-mods|dEitY719/claudecode-mods|cache-watch
 TABLE
 }
 

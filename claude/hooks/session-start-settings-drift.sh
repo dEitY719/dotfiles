@@ -26,10 +26,11 @@
 # it is invisible without this hook. Hence: internal mode patches the two
 # dotfiles-owned keys back in place, every session, automatically.
 #
-# Scope of the write is deliberately tiny — ONLY `.hooks`, `.statusLine` and
-# the single sub-key `.env.CLAUDE_CODE_PLUGIN_DIRS` (#2029, dotfiles mods
-# load: cache-watch + skills-map, colon-separated, #2465; internal PCs get
-# no other path for it) are assigned, via jq, into the existing document.
+# Scope of the write is deliberately tiny — ONLY `.hooks` and `.statusLine`
+# are assigned, via jq, into the existing document, plus the retired sub-key
+# `.env.CLAUDE_CODE_PLUGIN_DIRS` is deleted (#2502: dotfiles used to seed it
+# for its in-repo mods, #2029/#2465; the mods now install from the
+# claudecode-mods marketplace, so a leftover value points at deleted dirs).
 # Every other key's VALUE
 # is left alone: gateway-cli's (apiKeyHelper, credential keys,
 # cleanupPeriodDays, env, model, availableModels), Claude
@@ -122,7 +123,9 @@ done
 # (~/.config/skills-map/state-<hash>.json, the SSOT); the engine is a silent
 # no-op when nothing changed or skills-map was never used. Takes effect next
 # session. Same no-symlink rule as the heal path below; failures are ignored.
-_skills_map="$_hook_dir/../mods/skills-map/bin/skills_map.py"
+# The engine is the dEitY719/claudecode-mods working copy behind the
+# shell-common/config/symlinks.conf PATH link (#2502); no link -> silent skip.
+_skills_map="$HOME/.local/bin/skills-map"
 if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ] && [ -f "$_skills_map" ] && command -v python3 >/dev/null 2>&1; then
 	CLAUDE_CONFIG_DIR="${LIVE%/*}" python3 -I "$_skills_map" project >/dev/null 2>&1 </dev/null || :
 fi
@@ -135,16 +138,15 @@ ssot_hooks=$(jq -S -c '.hooks // {}' "$SSOT" 2>/dev/null) || exit 0
 live_hooks=$(jq -S -c '.hooks // {}' "$LIVE" 2>/dev/null) || exit 0
 ssot_statusline=$(jq -S -c '.statusLine // null' "$SSOT" 2>/dev/null) || exit 0
 live_statusline=$(jq -S -c '.statusLine // null' "$LIVE" 2>/dev/null) || exit 0
-# `.env.CLAUDE_CODE_PLUGIN_DIRS` (mods load, #2029/#2465): the one env
-# sub-key dotfiles owns. gateway-cli owns the rest of `.env`, so only this
-# single key is compared/healed, never the `.env` object.
-ssot_plugdirs=$(jq -c '.env.CLAUDE_CODE_PLUGIN_DIRS // null' "$SSOT" 2>/dev/null) || exit 0
+# `.env.CLAUDE_CODE_PLUGIN_DIRS` (#2502): retired — the SSOT no longer ships
+# it, so any live value is a leftover of the old in-repo mods load. gateway-cli
+# owns the rest of `.env`; only this single key is ever deleted.
 live_plugdirs=$(jq -c '.env.CLAUDE_CODE_PLUGIN_DIRS // null' "$LIVE" 2>/dev/null) || exit 0
 
 _drift_hooks=0
 _drift_statusline=0
 _drift_plugdirs=0
-[ "$ssot_plugdirs" = "$live_plugdirs" ] || _drift_plugdirs=1
+[ "$live_plugdirs" = "null" ] || _drift_plugdirs=1
 [ "$ssot_hooks" = "$live_hooks" ] || _drift_hooks=1
 [ "$ssot_statusline" = "$live_statusline" ] || _drift_statusline=1
 
@@ -182,9 +184,9 @@ if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ]; then
 		_healed_statusline=1
 	fi
 
-	if [ "$_drift_plugdirs" -eq 1 ] && [ "$ssot_plugdirs" != "null" ]; then
-		_prog="${_prog:+${_prog} | }.env.CLAUDE_CODE_PLUGIN_DIRS = \$ssot_plugdirs"
-		_healed_keys="${_healed_keys:+${_healed_keys}, }.env.CLAUDE_CODE_PLUGIN_DIRS"
+	if [ "$_drift_plugdirs" -eq 1 ]; then
+		_prog="${_prog:+${_prog} | }del(.env.CLAUDE_CODE_PLUGIN_DIRS)"
+		_healed_keys="${_healed_keys:+${_healed_keys}, }.env.CLAUDE_CODE_PLUGIN_DIRS (retired, removed)"
 	fi
 
 	if [ -n "$_prog" ]; then
@@ -199,7 +201,6 @@ if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ]; then
 			_tmp=$(mktemp "${LIVE}.XXXXXX" 2>/dev/null) &&
 			jq --argjson ssot_hooks "$ssot_hooks" \
 				--argjson ssot_statusline "$ssot_statusline" \
-				--argjson ssot_plugdirs "$ssot_plugdirs" \
 				"$_prog" "$LIVE" >"$_tmp" 2>/dev/null &&
 			[ -s "$_tmp" ] &&
 			chmod 0600 "$_tmp" 2>/dev/null &&

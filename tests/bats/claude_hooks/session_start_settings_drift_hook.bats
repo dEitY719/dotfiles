@@ -214,17 +214,10 @@ JSON
     [ -f "$HOME/.claude-backups/settings.json.pre-drift-heal.backup" ]
 }
 
-@test "settings-drift: internal mode + env.CLAUDE_CODE_PLUGIN_DIRS missing → only that env sub-key healed (#2029)" {
+@test "settings-drift: internal mode + leftover env.CLAUDE_CODE_PLUGIN_DIRS → only that env sub-key removed (#2502)" {
     printf 'internal' >"$HOME/.dotfiles-setup-mode"
-    cat >"$SSOT" <<'JSON'
-{ "hooks": { "SessionStart": [ { "hooks": [
-  { "type": "command", "command": "a.sh" },
-  { "type": "command", "command": "b.sh" }
-] } ] },
-  "env": { "CLAUDE_CODE_PLUGIN_DIRS": "~/dotfiles/claude/mods/cache-watch", "ENABLE_PROMPT_CACHING_1H": "1" } }
-JSON
     cat >"$LIVE_DIR/settings.json" <<'JSON'
-{ "env": { "ANTHROPIC_BASE_URL": "https://gateway.internal" },
+{ "env": { "ANTHROPIC_BASE_URL": "https://gateway.internal", "CLAUDE_CODE_PLUGIN_DIRS": "~/dotfiles/old/cache-watch" },
   "hooks": { "SessionStart": [ { "hooks": [
   { "type": "command", "command": "a.sh" },
   { "type": "command", "command": "b.sh" }
@@ -235,36 +228,24 @@ JSON
 
     ctx=$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')
     [[ "$ctx" == *"auto-corrected"* ]]
-    [[ "$ctx" == *"CLAUDE_CODE_PLUGIN_DIRS"* ]]
+    [[ "$ctx" == *"CLAUDE_CODE_PLUGIN_DIRS (retired, removed)"* ]]
 
-    run jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS' "$LIVE_DIR/settings.json"
-    [ "$output" = "~/dotfiles/claude/mods/cache-watch" ]
+    run jq -r '.env | has("CLAUDE_CODE_PLUGIN_DIRS")' "$LIVE_DIR/settings.json"
+    [ "$output" = "false" ]
     run jq -r '.env.ANTHROPIC_BASE_URL' "$LIVE_DIR/settings.json"
     [ "$output" = "https://gateway.internal" ]
-    # Other SSOT env keys are NOT claimed.
-    run jq -r '.env.ENABLE_PROMPT_CACHING_1H // "absent"' "$LIVE_DIR/settings.json"
-    [ "$output" = "absent" ]
 }
 
-@test "settings-drift: internal mode + stale single-mod CLAUDE_CODE_PLUGIN_DIRS → healed to the multi-mod SSOT value (#2465)" {
-    printf 'internal' >"$HOME/.dotfiles-setup-mode"
-    cat >"$SSOT" <<'JSON'
-{ "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "a.sh" } ] } ] },
-  "env": { "CLAUDE_CODE_PLUGIN_DIRS": "~/dotfiles/claude/mods/cache-watch:~/dotfiles/claude/mods/skills-map" } }
-JSON
-    cat >"$LIVE_DIR/settings.json" <<'JSON'
-{ "env": { "ANTHROPIC_BASE_URL": "https://gateway.internal", "CLAUDE_CODE_PLUGIN_DIRS": "~/dotfiles/claude/mods/cache-watch" },
-  "hooks": { "SessionStart": [ { "hooks": [ { "type": "command", "command": "a.sh" } ] } ] } }
-JSON
+@test "settings-drift: non-internal mode + leftover env.CLAUDE_CODE_PLUGIN_DIRS → advisory, live NOT mutated (#2502)" {
+    printf 'external' >"$HOME/.dotfiles-setup-mode"
+    jq '.env.CLAUDE_CODE_PLUGIN_DIRS = "~/dotfiles/old/cache-watch"' "$SSOT" >"$LIVE_DIR/settings.json"
     _run_hook
     assert_success
-
     ctx=$(printf '%s' "$output" | jq -r '.hookSpecificOutput.additionalContext')
     [[ "$ctx" == *"CLAUDE_CODE_PLUGIN_DIRS"* ]]
+    [[ "$ctx" == *"./setup.sh"* ]]
     run jq -r '.env.CLAUDE_CODE_PLUGIN_DIRS' "$LIVE_DIR/settings.json"
-    [ "$output" = "~/dotfiles/claude/mods/cache-watch:~/dotfiles/claude/mods/skills-map" ]
-    run jq -r '.env.ANTHROPIC_BASE_URL' "$LIVE_DIR/settings.json"
-    [ "$output" = "https://gateway.internal" ]
+    [ "$output" = "~/dotfiles/old/cache-watch" ]
 }
 
 @test "settings-drift: internal mode + .statusLine drift but SSOT defines none → only .hooks healed, message doesn't overclaim" {
@@ -352,32 +333,46 @@ JSON
 
 # skills-map (#2488): gateway-cli can rewrite the internal live file without
 # .skillOverrides; the hook re-projects it from the per-PC state file.
+# The engine itself is tested in dEitY719/claudecode-mods (#2502); here a stub
+# at the PATH link records each call, so only "dotfiles calls it" is verified.
 _skills_map_fixture() {
-    mkdir -p "$ISO_CLAUDE/mods/skills-map/bin"
-    cp "${_BATS_REAL_DOTFILES_ROOT}/claude/mods/skills-map/bin/skills_map.py" "$ISO_CLAUDE/mods/skills-map/bin/"
+    mkdir -p "$HOME/.local/bin"
+    cat >"$HOME/.local/bin/skills-map" <<'PY'
+import os, sys
+with open(os.path.expanduser("~/skills-map-calls"), "a") as f:
+    f.write(" ".join(sys.argv[1:]) + " cfg=" + os.environ.get("CLAUDE_CONFIG_DIR", "") + "\n")
+print("projected 1")
+sys.exit(int(os.environ.get("SKILLS_MAP_STUB_RC", "0")))
+PY
     cp "$SSOT" "$LIVE_DIR/settings.json"
-    _h=$(python3 -c 'import hashlib,os,sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12])' "$LIVE_DIR")
-    mkdir -p "$XDG_CONFIG_HOME/skills-map"
-    printf '{"version": 1, "overrides": {"grill-me": "off"}, "plugins": {}}\n' >"$XDG_CONFIG_HOME/skills-map/state-$_h.json"
 }
 
-@test "settings-drift: internal mode re-projects skills-map skillOverrides from state (#2488)" {
+@test "settings-drift: internal mode calls skills-map project for the live config dir (#2488)" {
     command -v python3 >/dev/null 2>&1 || skip "python3 not available"
     printf 'internal' >"$HOME/.dotfiles-setup-mode"
     _skills_map_fixture
     _run_hook
     assert_success
-    [ "$(jq -r '.skillOverrides["grill-me"]' "$LIVE_DIR/settings.json")" = "off" ]
+    [ "$(cat "$HOME/skills-map-calls")" = "project cfg=$LIVE_DIR" ]
 }
 
-@test "settings-drift: internal mode + unreadable skills-map state → hook still exits 0, live untouched (#2488)" {
+@test "settings-drift: internal mode + failing skills-map engine → hook still exits 0, live untouched (#2488)" {
     command -v python3 >/dev/null 2>&1 || skip "python3 not available"
     printf 'internal' >"$HOME/.dotfiles-setup-mode"
     _skills_map_fixture
-    printf '{broken' >"$XDG_CONFIG_HOME/skills-map/state-$_h.json"
+    export SKILLS_MAP_STUB_RC=1
     _run_hook
     assert_success
-    [ "$(jq -r 'has("skillOverrides")' "$LIVE_DIR/settings.json")" = "false" ]
+    [ -f "$HOME/skills-map-calls" ]
+    cmp -s "$SSOT" "$LIVE_DIR/settings.json"
+}
+
+@test "settings-drift: internal mode + no skills-map link → silent skip (#2502)" {
+    printf 'internal' >"$HOME/.dotfiles-setup-mode"
+    cp "$SSOT" "$LIVE_DIR/settings.json"
+    _run_hook
+    assert_success
+    [ -z "$output" ]
 }
 
 @test "settings-drift: non-internal mode leaves skillOverrides to setup.sh (#2488)" {
@@ -385,7 +380,7 @@ _skills_map_fixture() {
     _skills_map_fixture
     _run_hook
     assert_success
-    [ "$(jq -r 'has("skillOverrides")' "$LIVE_DIR/settings.json")" = "false" ]
+    [ ! -e "$HOME/skills-map-calls" ]
 }
 
 @test "settings-drift: non-internal mode + drift → advisory only, live NOT mutated" {

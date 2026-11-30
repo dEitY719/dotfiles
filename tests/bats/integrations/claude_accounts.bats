@@ -339,17 +339,18 @@ LOCAL
 @test "bash: _claude_ensure_settings_copy re-projects skills-map skillOverrides from state (#2488)" {
     mkdir -p "$HOME/.claude-personal"
     cp "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
-    # state key = sha256(resolved cfg dir)[:12], as skills_map.py cfg_hash()
-    _h=$(python3 -c 'import hashlib,os,sys; print(hashlib.sha256(os.path.realpath(sys.argv[1]).encode()).hexdigest()[:12])' "$HOME/.claude-personal")
-    mkdir -p "$XDG_CONFIG_HOME/skills-map"
-    printf '{"version": 1, "overrides": {"grill-me": "off"}, "plugins": {}}\n' \
-        > "$XDG_CONFIG_HOME/skills-map/state-$_h.json"
+    # Stub engine at the PATH link (#2502): the real engine is tested in
+    # dEitY719/claudecode-mods; this only checks dotfiles calls `project`.
+    mkdir -p "$HOME/.local/bin"
+    printf '%s\n' 'import os, sys' \
+        'open(os.path.expanduser("~/skills-map-calls"), "a").write(" ".join(sys.argv[1:]) + " cfg=" + os.environ["CLAUDE_CONFIG_DIR"] + "\n")' \
+        'print("projected 1")' > "$HOME/.local/bin/skills-map"
 
     run_in_bash "_claude_ensure_settings_copy '${DOTFILES_ROOT}/claude/settings.json' '$HOME/.claude-personal/settings.json'"
     assert_success
     assert_output --partial "skills-map: projected 1"
 
-    [ "$(jq -r '.skillOverrides["grill-me"]' "$HOME/.claude-personal/settings.json")" = "off" ]
+    [ "$(cat "$HOME/skills-map-calls")" = "project cfg=$HOME/.claude-personal" ]
     # SSOT keys still present; the tracked SSOT itself never carries skillOverrides
     [ "$(jq -r '.enabledPlugins["superpowers@claude-plugins-official"]' "$HOME/.claude-personal/settings.json")" = "true" ]
     [ "$(jq -r 'has("skillOverrides")' "${DOTFILES_ROOT}/claude/settings.json")" = "false" ]

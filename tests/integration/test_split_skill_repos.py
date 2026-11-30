@@ -392,7 +392,9 @@ class TestShippedRegistration:
         marketplaces, plugins = registration
 
         targets = split_repo_targets(marketplaces, plugins, owner="dEitY719")
-        expected = {k for k, v in marketplaces.items() if v.startswith("dEitY719/") and v.endswith("-skills")}
+        expected = {
+            k for k, v in marketplaces.items() if v.startswith("dEitY719/") and v.endswith(("-skills", "-mods"))
+        }
 
         assert {t.marketplace for t in targets} == expected
         assert expected, "no split-out marketplaces registered — did the SSOT move?"

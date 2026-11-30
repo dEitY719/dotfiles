@@ -123,7 +123,7 @@ def split_repo_targets(
     """Derive the split-out repo set from the registration SSOT (NF-2).
 
     A marketplace qualifies when it is owned by `owner` and its repo name ends
-    in `-skills`. `kepano/obsidian-skills` matches the suffix but not the
+    in `-skills` or `-mods` (dEitY719/claudecode-mods, #2502). `kepano/obsidian-skills` matches the suffix but not the
     owner, so it is not one of ours; `dEitY719/dotfiles` is ours but is not a
     split-out repo.
 
@@ -139,7 +139,7 @@ def split_repo_targets(
     targets = []
     for marketplace, repo in sorted(marketplaces.items()):
         repo_owner, _, repo_name = repo.partition("/")
-        if repo_owner != owner or not repo_name.endswith("-skills"):
+        if repo_owner != owner or not repo_name.endswith(("-skills", "-mods")):
             continue
         targets.append(Target(marketplace, repo, tuple(sorted(by_marketplace.get(marketplace, ())))))
     return targets
