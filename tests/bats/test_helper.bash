@@ -78,6 +78,8 @@ setup_isolated_home() {
     # A caller's exported GH_HOST (gh-flow sessions pin github.com) overrides
     # the host the code under test would resolve from the setup mode (#2469).
     unset GH_HOST
+    # Per-PC fetch tuning (#2512) would change retry counts and timeouts.
+    unset GIT_PULL_SKILLS_FETCH_TIMEOUT GIT_PULL_SKILLS_FETCH_ATTEMPTS GIT_PULL_SKILLS_FETCH_BACKOFF
     # The developer's real ~/.opencode/bin on PATH makes ai_cli_manage.sh see
     # a second opencode install once HOME is isolated (#2469).
     PATH=":$PATH:"

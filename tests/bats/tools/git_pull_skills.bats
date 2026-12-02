@@ -426,3 +426,53 @@ _fake_git() {
     assert_output --partial "bravo: up-to-date (main)"
     assert_output --partial "Failed: 1"
 }
+
+@test "git-pull-skills.sh rejects non-numeric fetch tuning instead of retrying forever" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    mkdir -p "$SKILLS"
+    local var
+    for var in TIMEOUT ATTEMPTS BACKOFF; do
+        run env "GIT_PULL_SKILLS_FETCH_${var}=abc" bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
+        assert_failure 2
+        assert_output --partial "GIT_PULL_SKILLS_FETCH_${var}"
+    done
+}
+
+@test "git-pull-skills.sh fetch error skips git's boilerplate and ssh never prompts" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    _fake_git 'echo "ssh=$GIT_SSH_COMMAND" >>"$FAKE_LOG"
+printf "host: Permission denied (publickey).\nfatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.\n" >&2; exit 128'
+    unset GIT_SSH_COMMAND
+    GIT_PULL_SKILLS_FETCH_ATTEMPTS=1 PATH="$FAKE_PATH" \
+        run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS" --jobs 1
+    assert_failure 1
+    assert_output --partial "alpha: git fetch origin failed: host: Permission denied (publickey)."
+    grep -qF "ssh=ssh -o BatchMode=yes" "$FAKE_LOG"
+}
+
+@test "git-pull-skills.sh merges, not rebases, a diverged repo while upstream is down" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    local repo="$SKILLS/alpha" other="${TEST_TEMP_HOME}/other" before
+    git clone -q "${TEST_TEMP_HOME}/remotes/alpha.git" "$other"
+    git -C "$other" -c user.name=T -c user.email=t@example.com commit -q --allow-empty -m remote
+    git -C "$other" push -q origin main
+    git -C "$repo" commit -q --allow-empty -m local
+    before="$(git -C "$repo" rev-parse HEAD)"
+    git -C "$repo" remote add upstream "${TEST_TEMP_HOME}/missing-upstream.git"
+    run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
+    assert_success
+    assert_output --partial "alpha: updated via merge (origin/main)"
+    git -C "$repo" merge-base --is-ancestor "$before" HEAD
+}
+
+@test "git-pull-skills.sh treats untracked files as dirty even with showUntrackedFiles=no" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    git -C "$SKILLS/alpha" config status.showUntrackedFiles no
+    echo keep >"$SKILLS/alpha/untracked.txt"
+    run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
+    assert_success
+    assert_output --partial "alpha: dirty working tree"
+}
