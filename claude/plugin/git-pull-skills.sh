@@ -39,6 +39,10 @@ Options:
                         hidden directories such as .claude are skipped)
   --jobs <N>            Repositories processed in parallel (default: \$DOTFILES_SKILLS_JOBS or 4; 1 = sequential)
   -h, --help, help      Show this help message
+
+Fetch tuning (env): GIT_PULL_SKILLS_FETCH_TIMEOUT (seconds per attempt, default 30),
+GIT_PULL_SKILLS_FETCH_ATTEMPTS (default 3), GIT_PULL_SKILLS_FETCH_BACKOFF (seconds, default 2;
+waits N, 2N, ... between attempts). An upstream-only fetch failure is a warning, not a failure.
 USAGE
 }
 
@@ -108,6 +112,40 @@ SKIPPED_DIRTY=0
 SKIPPED_BRANCH=0
 SKIPPED_NOT_GIT=0
 FAILED=0
+SKIPPED_UPSTREAM=0
+
+# Fetch hardening (#2512): a proxied link to github.com drops fetches now and
+# then, so retry with backoff, cap each attempt, and never wait on a prompt.
+FETCH_TIMEOUT="${GIT_PULL_SKILLS_FETCH_TIMEOUT:-30}"
+FETCH_ATTEMPTS="${GIT_PULL_SKILLS_FETCH_ATTEMPTS:-3}"
+FETCH_BACKOFF="${GIT_PULL_SKILLS_FETCH_BACKOFF:-2}"
+TIMEOUT_CMD=""
+if command -v timeout >/dev/null 2>&1; then
+	TIMEOUT_CMD=timeout
+elif command -v gtimeout >/dev/null 2>&1; then
+	TIMEOUT_CMD=gtimeout
+fi
+
+# _fetch <dir> <remote> — git fetch with retry (backoff N, 2N, ...) and a
+# per-attempt timeout. On final failure FETCH_ERR holds the last stderr line.
+_fetch() {
+	local dir="$1" remote="$2" attempt=1 rc err
+	FETCH_ERR=""
+	while :; do
+		err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD:+$TIMEOUT_CMD "$FETCH_TIMEOUT"} \
+			git -C "$dir" fetch "$remote" 2>&1 >/dev/null)"
+		rc=$?
+		[ "$rc" -eq 0 ] && return 0
+		if [ "$rc" -eq 124 ] && [ -n "$TIMEOUT_CMD" ]; then
+			FETCH_ERR="timed out after ${FETCH_TIMEOUT}s"
+		else
+			FETCH_ERR="$(printf '%s\n' "$err" | sed '/^[[:space:]]*$/d' | tail -n 1)"
+		fi
+		[ "$attempt" -ge "$FETCH_ATTEMPTS" ] && return 1
+		sleep $((FETCH_BACKOFF * attempt))
+		attempt=$((attempt + 1))
+	done
+}
 
 # --- job pool (#2198) -------------------------------------------------------
 # Same block in git-pull-skills.sh and update-plugins.sh: each script must stay
@@ -238,19 +276,20 @@ _process_repo() {
 		has_upstream=true
 	fi
 
-	if $has_upstream; then
-		# Fetch origin and upstream (without refspec to update tracking refs)
-		if ! git -C "$repo_dir" fetch origin >/dev/null 2>&1; then
-			ux_error "$repo_name: git fetch origin failed"
-			_count FAILED
-			return 0
-		fi
-		if ! git -C "$repo_dir" fetch upstream >/dev/null 2>&1; then
-			ux_error "$repo_name: git fetch upstream failed"
-			_count FAILED
-			return 0
-		fi
+	# Fetch origin (and upstream; without refspec to update tracking refs).
+	if ! _fetch "$repo_dir" origin; then
+		ux_error "$repo_name: git fetch origin failed: $FETCH_ERR"
+		_count FAILED
+		return 0
+	fi
+	# An upstream-only failure is a warning: sync against origin alone (#2512).
+	if $has_upstream && ! _fetch "$repo_dir" upstream; then
+		ux_warning "$repo_name: git fetch upstream failed, upstream merge skipped: $FETCH_ERR"
+		_count SKIPPED_UPSTREAM
+		has_upstream=false
+	fi
 
+	if $has_upstream; then
 		start_sha="$(git -C "$repo_dir" rev-parse HEAD 2>/dev/null)"
 
 		# Check if local has incorporated both origin and upstream, and origin is at HEAD
@@ -295,13 +334,6 @@ _process_repo() {
 			ux_error "$repo_name: git push origin failed"
 			_count FAILED
 		fi
-		return 0
-	fi
-
-	# Fetch origin
-	if ! git -C "$repo_dir" fetch origin >/dev/null 2>&1; then
-		ux_error "$repo_name: git fetch origin failed"
-		_count FAILED
 		return 0
 	fi
 
@@ -371,7 +403,7 @@ while IFS= read -r repo_dir; do
 done < <(find "$TARGET_DIR" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | LC_ALL=C sort)
 TOTAL=${#REPO_DIRS[@]}
 
-POOL_COUNTERS="UPDATED UP_TO_DATE SKIPPED_DIRTY SKIPPED_BRANCH SKIPPED_NOT_GIT FAILED"
+POOL_COUNTERS="UPDATED UP_TO_DATE SKIPPED_DIRTY SKIPPED_BRANCH SKIPPED_NOT_GIT SKIPPED_UPSTREAM FAILED"
 # Parallel jobs have their output buffered, so a credential or passphrase
 # prompt would hang unseen: fail that fetch instead (#2198 review).
 if [ "$JOBS" -gt 1 ]; then
@@ -391,6 +423,9 @@ ux_bullet "Up to date: $UP_TO_DATE"
 ux_bullet "Skipped (dirty): $SKIPPED_DIRTY"
 ux_bullet "Skipped (non-main / detached): $SKIPPED_BRANCH"
 ux_bullet "Skipped (not git): $SKIPPED_NOT_GIT"
+if [ "$SKIPPED_UPSTREAM" -gt 0 ]; then
+	ux_warning "Upstream fetch failed (origin-only sync): $SKIPPED_UPSTREAM"
+fi
 if [ "$FAILED" -gt 0 ]; then
 	ux_bullet "Failed: $FAILED"
 	exit 1

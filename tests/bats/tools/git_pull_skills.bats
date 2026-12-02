@@ -8,6 +8,8 @@ SCRIPT_UNDER_TEST="${DOTFILES_ROOT}/claude/plugin/git-pull-skills.sh"
 
 setup() {
     setup_isolated_home
+    # No real sleeps between fetch retries in tests (#2512).
+    export GIT_PULL_SKILLS_FETCH_BACKOFF=0
 }
 
 teardown() {
@@ -353,5 +355,74 @@ _mk_mixed_skills() {
     PATH="${TEST_TEMP_HOME}/bin:$PATH" run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
     assert_failure 1
     assert_output --partial "alpha: job exited without a result"
+    assert_output --partial "Failed: 1"
+}
+
+
+# --- #2512: fetch retry, stderr, upstream downgrade, timeout ------------------
+
+# _fake_git <body> — git shim on PATH: <body> runs for `fetch`, anything else
+# goes to the real git. $FAKE_LOG gets one line per fetch call.
+_fake_git() {
+    local bin="${TEST_TEMP_HOME}/bin"
+    mkdir -p "$bin"
+    export FAKE_LOG="${TEST_TEMP_HOME}/fetch.log" REAL_GIT
+    REAL_GIT="$(command -v git)"
+    {
+        printf '#!/bin/bash\ncase " $* " in *" fetch "*)\necho "$*" >>"$FAKE_LOG"\n'
+        printf '%s\n' "$1"
+        printf ';; esac\nexec "$REAL_GIT" "$@"\n'
+    } >"$bin/git"
+    chmod +x "$bin/git"
+    FAKE_PATH="$bin:$PATH"
+}
+
+@test "git-pull-skills.sh retries a transient fetch failure and does not count it" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    _fake_git '[ "$(wc -l <"$FAKE_LOG")" -gt 1 ] || { echo "fatal: proxy hiccup" >&2; exit 128; }'
+    PATH="$FAKE_PATH" run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
+    assert_success
+    assert_output --partial "Up to date: 1"
+    refute_output --partial "Failed"
+    [ "$(wc -l <"$FAKE_LOG")" -eq 2 ]
+}
+
+@test "git-pull-skills.sh reports the last stderr line after all fetch attempts fail" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    _fake_git 'printf "fatal: first\nfatal: proxy refused\n\n" >&2; exit 128'
+    PATH="$FAKE_PATH" run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
+    assert_failure 1
+    assert_output --partial "alpha: git fetch origin failed: fatal: proxy refused"
+    assert_output --partial "Failed: 1"
+    [ "$(wc -l <"$FAKE_LOG")" -eq 3 ]
+}
+
+@test "git-pull-skills.sh downgrades an upstream-only fetch failure to a warning" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    git -C "$SKILLS/alpha" remote add upstream "${TEST_TEMP_HOME}/missing-upstream.git"
+    run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS" --jobs 2
+    assert_success
+    assert_output --partial "alpha: git fetch upstream failed, upstream merge skipped:"
+    assert_output --partial "alpha: up-to-date (main)"
+    assert_output --partial "Upstream fetch failed (origin-only sync): 1"
+    refute_output --partial "Failed:"
+}
+
+@test "git-pull-skills.sh times out a hung fetch and keeps going" {
+    command -v timeout >/dev/null || skip "timeout(1) not installed"
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    _mk_clone bravo
+    _fake_git 'case " $* " in *"/alpha "*) sleep 20 ;; esac'
+    SECONDS=0
+    GIT_PULL_SKILLS_FETCH_TIMEOUT=1 GIT_PULL_SKILLS_FETCH_ATTEMPTS=1 PATH="$FAKE_PATH" \
+        run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS" --jobs 2
+    [ "$SECONDS" -lt 15 ]
+    assert_failure 1
+    assert_output --partial "alpha: git fetch origin failed: timed out after 1s"
+    assert_output --partial "bravo: up-to-date (main)"
     assert_output --partial "Failed: 1"
 }
