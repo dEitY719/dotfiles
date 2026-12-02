@@ -42,7 +42,8 @@ Options:
 
 Fetch tuning (env): GIT_PULL_SKILLS_FETCH_TIMEOUT (seconds per attempt, default 30),
 GIT_PULL_SKILLS_FETCH_ATTEMPTS (default 3), GIT_PULL_SKILLS_FETCH_BACKOFF (seconds, default 2;
-waits N, 2N, ... between attempts). An upstream-only fetch failure is a warning, not a failure.
+waits N, 2N, ... between attempts; the timeout needs timeout(1) or gtimeout). An upstream-only
+fetch failure is a warning, not a failure.
 USAGE
 }
 
@@ -134,23 +135,35 @@ if command -v timeout >/dev/null 2>&1; then
 	TIMEOUT_CMD=timeout
 elif command -v gtimeout >/dev/null 2>&1; then
 	TIMEOUT_CMD=gtimeout
+else
+	ux_warning "timeout(1) not found (macOS: brew install coreutils) — fetches run without a time limit"
 fi
+
+# _batch_ssh <dir> — the ssh command that never prompts (a prompt under
+# timeout(1) or in a buffered job hangs unseen), or nothing when the user set
+# their own: core.sshCommand, GIT_SSH or GIT_SSH_COMMAND win (PR #2513 review).
+_batch_ssh() {
+	[ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
+		! git -C "$1" config --get core.sshCommand >/dev/null 2>&1 &&
+		printf '%s\n' "ssh -o BatchMode=yes"
+	return 0
+}
 
 # _fetch <dir> <remote> — git fetch with retry (backoff N, 2N, ...) and a
 # per-attempt timeout. On final failure FETCH_ERR holds the last stderr line
 # that is not git's generic "could not read from remote" boilerplate.
-# ssh runs in BatchMode: under timeout(1) it cannot read the tty anyway.
 _fetch() {
-	local dir="$1" remote="$2" attempt=1 rc err
+	local dir="$1" remote="$2" attempt=1 rc err ssh_cmd
+	ssh_cmd="$(_batch_ssh "$dir")"
 	FETCH_ERR=""
 	while :; do
-		err="$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}" \
-			${TIMEOUT_CMD:+$TIMEOUT_CMD "$FETCH_TIMEOUT"} \
+		err="$(GIT_TERMINAL_PROMPT=0 env ${ssh_cmd:+"GIT_SSH_COMMAND=$ssh_cmd"} \
+			${TIMEOUT_CMD:+$TIMEOUT_CMD -k 5 "$FETCH_TIMEOUT"} \
 			git -C "$dir" fetch "$remote" 2>&1 >/dev/null)"
 		rc=$?
 		[ "$rc" -eq 0 ] && return 0
 		if [ "$rc" -eq 124 ] && [ -n "$TIMEOUT_CMD" ]; then
-			FETCH_ERR="timed out after ${FETCH_TIMEOUT}s"
+			FETCH_ERR="timed out after ${FETCH_TIMEOUT}s (GIT_PULL_SKILLS_FETCH_TIMEOUT)"
 		else
 			FETCH_ERR="$(printf '%s\n' "$err" | sed -e '/^[[:space:]]*$/d' \
 				-e '/^fatal: Could not read from remote repository\.$/d' \
@@ -247,7 +260,7 @@ trap 'rm -rf "$POOL_DIR"' EXIT
 # safe to run concurrently (#2198).
 _process_repo() {
 	local repo_dir="$1" repo_name branch status_porcelain has_upstream start_sha
-	local remote_ref local_sha remote_sha base_sha upstream_down=false
+	local remote_ref local_sha remote_sha base_sha upstream_down=false ssh_cmd
 	repo_name="$(basename "$repo_dir")"
 
 	# 1. Check if git repo
@@ -346,7 +359,8 @@ _process_repo() {
 		fi
 
 		# Push to origin
-		if git -C "$repo_dir" push origin "$branch" >/dev/null 2>&1; then
+		ssh_cmd="$(_batch_ssh "$repo_dir")"
+		if env ${ssh_cmd:+"GIT_SSH_COMMAND=$ssh_cmd"} git -C "$repo_dir" push origin "$branch" >/dev/null 2>&1; then
 			ux_success "$repo_name: synced and pushed to origin ($branch)"
 			_count UPDATED
 		else
@@ -393,7 +407,7 @@ _process_repo() {
 		if [ "$base_sha" = "$local_sha" ]; then
 			ux_info "$repo_name: updates available from $remote_ref (dry-run)"
 		else
-			ux_warning "$repo_name: diverged from $remote_ref (dry-run, rebase required)"
+			ux_warning "$repo_name: diverged from $remote_ref (dry-run, $($upstream_down && echo merge || echo rebase) required)"
 		fi
 		_count UPDATED
 		return 0
@@ -415,7 +429,7 @@ _process_repo() {
 		# Abort a half-done rebase or merge to keep the repo clean
 		git -C "$repo_dir" rebase --abort >/dev/null 2>&1 || true
 		git -C "$repo_dir" merge --abort >/dev/null 2>&1 || true
-		ux_error "$repo_name: update failed (conflict or rebase error)"
+		ux_error "$repo_name: update failed (conflict or $($upstream_down && echo merge || echo rebase) error)"
 		_count FAILED
 	fi
 }
@@ -429,11 +443,10 @@ done < <(find "$TARGET_DIR" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | LC_AL
 TOTAL=${#REPO_DIRS[@]}
 
 POOL_COUNTERS="UPDATED UP_TO_DATE SKIPPED_DIRTY SKIPPED_BRANCH SKIPPED_NOT_GIT SKIPPED_UPSTREAM FAILED"
-# Parallel jobs have their output buffered, so a credential or passphrase
-# prompt would hang unseen: fail that fetch instead (#2198 review).
+# Parallel jobs have their output buffered, so a credential prompt would hang
+# unseen: fail that fetch instead (#2198 review). ssh prompts: _batch_ssh.
 if [ "$JOBS" -gt 1 ]; then
 	export GIT_TERMINAL_PROMPT=0
-	export GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}"
 fi
 _run_pool _process_repo ${REPO_DIRS[@]+"${REPO_DIRS[@]}"}
 
