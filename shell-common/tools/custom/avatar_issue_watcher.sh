@@ -4191,7 +4191,7 @@ _iw_targeted_run() {
     { : >"${_errf}"; } 2>/dev/null || _errf="/dev/null"
     _rc=0
     _json=$(GH_HOST="${_host}" gh issue view "${_number}" --repo "${_repo}" \
-        --json number,state,labels </dev/null 2>"${_errf}") || _rc=$?
+        --json number,state,labels,url </dev/null 2>"${_errf}") || _rc=$?
     _cause=$(head -n 1 "${_errf}" 2>/dev/null)
     [ "${_errf}" = "/dev/null" ] || rm -f "${_errf}"
     _state=""
@@ -4205,6 +4205,13 @@ _iw_targeted_run() {
         esac
         return 1
     fi
+    # `gh issue view` answers for a pull request number too.
+    case "$(printf '%s' "${_json}" | jq -r '.url // empty' 2>/dev/null)" in
+    */pull/"${_number}")
+        ux_error "잘못된 이슈 번호입니다: ${_repo}#${_number} — 이슈가 아니라 PR 번호입니다."
+        return 1
+        ;;
+    esac
     if [ "${_state}" != "OPEN" ]; then
         ux_error "${_repo}#${_number} is ${_state} — only an OPEN issue is dispatched."
         return 1

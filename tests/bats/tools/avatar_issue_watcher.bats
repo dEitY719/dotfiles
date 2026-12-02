@@ -299,6 +299,7 @@ _issues_with_labels() {
 #   GH_CLOSED_ISSUES      issue numbers `issue view` reports CLOSED for
 #   GH_ISSUE_VIEW_FAIL=1  `issue view` errors (worktree is left in place)
 #   GH_ISSUE_VIEW_MISSING=1  `issue view` fails as gh does for an unknown number
+#   GH_ISSUE_IS_PR=1      the JSON read answers with a pull request's URL
 #   GH_ISSUE_LABELS       label names (space-separated) on the issue a
 #                         targeted run reads with `issue view --json ...`
 _install_gh_stub() {
@@ -348,15 +349,18 @@ case "$1 $2" in
     for _c in ${GH_CLOSED_ISSUES:-}; do
         [ "${_c}" != "$3" ] || _state=CLOSED
     done
-    # The targeted run's read (`--json number,state,labels`): the issue as
+    # The JSON reads (`--json number,state,labels[,url]`): the issue as
     # JSON, labelled with GH_ISSUE_LABELS (space-separated names).
     case " $* " in
-    *" number,state,labels "*)
+    *" number,state,labels "* | *" number,state,labels,url "*)
         _labels=""
         for _l in ${GH_ISSUE_LABELS:-}; do
             _labels="${_labels:+${_labels},}{\"name\":\"${_l}\"}"
         done
-        printf '{"number":%s,"state":"%s","labels":[%s]}\n' "$3" "${_state}" "${_labels}"
+        _kind=issues
+        [ "${GH_ISSUE_IS_PR:-0}" != "1" ] || _kind=pull
+        printf '{"number":%s,"state":"%s","labels":[%s],"url":"https://github.com/acme/dotfiles/%s/%s"}\n' \
+            "$3" "${_state}" "${_labels}" "${_kind}" "$3"
         exit 0
         ;;
     esac
@@ -5159,6 +5163,13 @@ _iw_parse_issue_ref \"\$1\"" _ "$1"
     assert_failure
     assert_output --partial "잘못된 이슈 번호입니다: acme/dotfiles#12 — github.com 에 해당 번호의 이슈가 없습니다."
     refute_output --partial "GraphQL"
+}
+
+@test "avatar_issue_watcher: a targeted pull request number is refused" {
+    _run_tick "GH_ISSUE_IS_PR=1" -- --dry-run "acme/dotfiles#12"
+    assert_failure
+    assert_output --partial "이슈가 아니라 PR 번호입니다"
+    refute_output --partial "would dispatch"
 }
 
 @test "avatar_issue_watcher: an excluded label refuses a targeted run, --force overrides" {
