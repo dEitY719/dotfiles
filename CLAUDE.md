@@ -12,6 +12,8 @@ Claude Code-only guidance. Shared project rules (Golden Rules, Context Map, grap
 
 # Lint / test tasks
 mise tasks          # SSOT for lint / fix / test / lint-docs — read mise.toml, not this file
+mise run lint       # Before every commit
+mise run pr-gate    # Full test suite; gates PR creation
 
 # Tests (non-obvious invocations only)
 ./tests/test        # Runner invoked directly (mise run test wraps it in `uv run`)
@@ -31,6 +33,8 @@ This repo is a modular dotfiles system. Shell config is split into three layers:
 - **`zsh/`** — Zsh-specific entry point (`main.zsh`), env, apps
 - **`shell-common/`** — POSIX-compatible shared code, sourced by both loaders
 
+Entry points: `setup.sh` (install), `bash/main.bash` / `zsh/main.zsh` (loaders; load order Env -> UX -> Alias -> App), `mise.toml` (tasks).
+
 ### shell-common/ Directory Placement
 
 See `shell-common/AGENTS.md` → "Decision Tree" and "Quick Reference Table" for the full placement guide.
@@ -49,13 +53,15 @@ Output rule: `AGENTS.md` Golden Rules. Source: `shell-common/tools/ux_lib/ux_lib
 
 `git/` manages a 2-tier hook system. Config SSOT is `git/config/hook-config.sh`. Debug with `GIT_HOOKS_DEBUG=1 git commit -m "msg"`. Hook tests are bats suites under `tests/bats/git/` (`test_hooks_*.bats`, `test_pre_push_hook.bats`, `test_prepare_commit_msg.bats`), run by `./tests/test`; standalone: `./tests/bats/lib/bats-core/bin/bats tests/bats/git`.
 
-`git/hooks/pre-push` Layer 0 runs no tests by default (#2054) — opt in with `PRE_PUSH_TEST=1` (`mise run test-smoke`, <60s) or `PRE_PUSH_FULL_TEST=1` (full suite). The full suite gates PR creation instead: `_gh_pr_lint_run` (`shell-common/lib/gh_pr_lint.sh`, called by `gh-pr:create`) runs `mise run pr-gate` after lint when the repo defines that task (bypass `GH_PR_TEST_BYPASS=1`), and `mise run test` also runs non-blocking in CI (`test.yml`; SSOT `docs/.ssot/local-test-policy.md`). It also runs a protected-branch check (`master`, `release/*` — `main` is intentionally NOT protected so `git sync` can push it directly, #2033) plus an upstream leak guard (SSOT: `git/config/pre-push-rules.sh`). Upstream sync standard is `git sync`; `gcp scan` is the fallback only when history diverges widely again. The leak guard is inert until you export `UPSTREAM_REMOTES_ERE` and `LEAK_PATTERNS_ERE`; see `git/AGENTS.md` for the activation snippet and escape hatches.
+`git/hooks/pre-push` Layer 0 runs no tests by default (#2054). Opt in with `PRE_PUSH_TEST=1` (`mise run test-smoke`, <60s) or `PRE_PUSH_FULL_TEST=1`. The full suite gates PR creation: `gh-pr:create` runs `mise run pr-gate` (bypass `GH_PR_TEST_BYPASS=1`); CI also runs it non-blocking. SSOT `docs/.ssot/local-test-policy.md`.
+
+Protected branches: `master`, `release/*` (`main` is NOT protected so `git sync` can push it, #2033). The upstream leak guard (`git/config/pre-push-rules.sh`) is inert until `UPSTREAM_REMOTES_ERE` and `LEAK_PATTERNS_ERE` are exported; activation snippet and escape hatches: `git/AGENTS.md`. Upstream sync: `git sync` (fallback `gcp scan` only when history diverges widely).
 
 ### Claude Code Integration
 
 `claude/statusline-command.sh` and `claude/docs/` are symlinked into each account's Claude config dir; `claude/settings.json` is copied as a real file (not symlinked) so `/model` writes don't dirty the tracked SSOT. Full symlink-vs-copy scheme and rationale: `claude/docs/config-files.md`.
 
-**Skills no longer live in this repo (#1680)** — the 73 skills moved to 15 standalone marketplace repos, registered in `claude/plugin/{marketplaces,plugins}.json`. The only skill source is now the workspace: repos cloned side by side under `${WORKSPACE_ROOT:-~/para/project/skills}/<repo>/skills/<skill>/SKILL.md`. `shell-common/lib/skill_sources.sh` (`_skill_workspace_root` / `_skill_workspace_dirs`) is the enumeration SSOT; `scripts/setup-skills-ssot.sh` entry-level symlink-composes them into Codex / OpenCode / Gemini / agy (its own `~/.gemini/config/skills` root — it does **not** inherit Gemini's, #1731) / Hermes, while Claude Code loads the same repos **only as plugins** (`claude/plugin/plugins.json`) — `claude/setup.sh` no longer flat-composes them into `~/.claude*/skills` (that would duplicate every skill as an un-namespaced command) and `_claude_prune_workspace_skills` removes leftover workspace links.
+**Skills no longer live in this repo (#1680)** — they live in 15 marketplace repos (`claude/plugin/{marketplaces,plugins}.json`), cloned under `${WORKSPACE_ROOT:-~/para/project/skills}/<repo>/skills/<skill>/SKILL.md`. Enumeration SSOT: `shell-common/lib/skill_sources.sh`. `scripts/setup-skills-ssot.sh` symlink-composes them into Codex / OpenCode / Gemini / agy (own `~/.gemini/config/skills` root, #1731) / Hermes. Claude Code loads them **only as plugins**; `claude/setup.sh` must not flat-compose them into `~/.claude*/skills` (duplicates every skill as an un-namespaced command). Distribution and "skill not visible" diagnosis: `docs/.ssot/skills-distribution.md`.
 
 **Personal overrides (model, env vars)** — `claude/settings.local.json` is gitignored (#924). Create `settings.local.json` in your active Claude config directory for machine-specific settings:
 
