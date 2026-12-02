@@ -11,7 +11,7 @@ Claude Code-only guidance. Shared project rules (Golden Rules, Context Map, grap
 ./setup.sh          # Symlinks + environment config
 
 # Lint / test tasks
-mise tasks          # SSOT for lint / fix / test / lint-docs — read mise.toml, not this file
+mise tasks          # Full task list; definitions SSOT is mise.toml (everyday gates below)
 mise run lint       # Before every commit
 mise run pr-gate    # Full test suite; gates PR creation
 
