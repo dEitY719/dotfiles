@@ -41,7 +41,7 @@ GitHub repo ──claude plugin marketplace update + claude plugin update──>
 | 단계 | 스크립트 | 갱신 대상 |
 |------|----------|-----------|
 | 1/6 | `claude/plugin/git-clone-skills.sh` | 없는 작업 사본 clone (선택: gitignored `claude/plugin/skills-workspace.local.json` 의 `{"<repo>": "<folder>"}` 로 폴더명 변경, #2241. 폴더를 하드코딩한 `scripts/measure-skill-descriptions.sh` (`authoring-skills`) 는 매핑을 따르지 않는다. 추가 clone 대상: gitignored `claude/plugin/skills-workspace-repos.local.json` 의 `{"<name>": "<owner>/<repo>"}` 를 tracked manifest 와 합집합으로 읽고 owner 필터를 거치지 않는다, #2244 — 훅이 쓰고 restore.sh 가 marketplace 로 등록하는 `marketplaces.local.json` 은 읽지 않는다) |
-| 2/6 | `claude/plugin/git-pull-skills.sh` | 작업 사본 `git pull --ff-only` |
+| 2/6 | `claude/plugin/git-pull-skills.sh` | 작업 사본 갱신 — fetch(재시도·timeout, #2512) 후 ff-only, 안 되면 rebase (upstream fetch 실패 시 origin 만 merge, 경고) |
 | 3/6 | `claude/setup.sh` | 계정 디렉토리 링크, 남은 평면 스킬 링크 정리 (스킬 자체는 플러그인으로 로드) |
 | 4/6 | `claude/plugin/update-plugins.sh` | **플러그인 저장소** — marketplace clone 갱신 + 플러그인 version 갱신. 미등록인 마켓플레이스는 digest 의 `미등록 skip N` |
 | 5/6 | `claude/plugin/restore.sh --check` | **읽기 전용 drift 점검** — 매니페스트에 있지만 설치되지 않은 marketplace/plugin, 등록·묘비 결정이 없는 workspace marketplace를 `WARN:`으로 보고한다. 설치·파일 변경·`claude` 호출은 하지 않으며 drift면 exit 1(요약에서는 경고)이다. |

@@ -475,3 +475,27 @@ printf "host: Permission denied (publickey).\nfatal: Could not read from remote 
     assert_success
     assert_output --partial "alpha: dirty working tree"
 }
+
+@test "git-pull-skills.sh rejects 0 for fetch timeout/attempts but allows backoff 0" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    mkdir -p "$SKILLS"
+    local var
+    for var in TIMEOUT ATTEMPTS; do
+        run env "GIT_PULL_SKILLS_FETCH_${var}=0" bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
+        assert_failure 2
+        assert_output --partial "GIT_PULL_SKILLS_FETCH_${var}"
+    done
+    GIT_PULL_SKILLS_FETCH_BACKOFF=0 run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS"
+    assert_success
+}
+
+@test "git-pull-skills.sh keeps a repo's own core.sshCommand for fetch" {
+    SKILLS="${TEST_TEMP_HOME}/skills"
+    _mk_clone alpha
+    git -C "$SKILLS/alpha" config core.sshCommand "ssh -i my-key"
+    _fake_git 'echo "ssh=${GIT_SSH_COMMAND-unset}" >>"$FAKE_LOG"'
+    unset GIT_SSH_COMMAND GIT_SSH
+    PATH="$FAKE_PATH" run bash "$SCRIPT_UNDER_TEST" --target "$SKILLS" --jobs 2
+    assert_success
+    grep -qF "ssh=unset" "$FAKE_LOG"
+}
