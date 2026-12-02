@@ -3963,7 +3963,7 @@ _iw_usage() {
     ux_bullet_sub "https://<host>/<owner>/<repo>/issues/<N>, <owner>/<repo>#<N>, #<N> or <N>"
     ux_bullet_sub "  (#<N> and <N>: the current checkout's origin repo)"
     ux_bullet_sub "repo: its watch-list entry, else the current checkout; neither -> watch add first"
-    ux_bullet_sub "no search: reads that issue with gh issue view; not OPEN or unreadable -> exit 1"
+    ux_bullet_sub "no search: reads that issue with gh issue view; not OPEN, a PR number or unreadable -> exit 1"
     ux_bullet_sub "an excluded label refuses (exit 1) unless --force"
     ux_bullet_sub "running tab, open PR, open blocker, caps, gate and lock apply as in a tick"
     ux_bullet_sub "  skip: 'Not dispatched: <issue> — <reason>' warning, exit ${_IW_RC_NOT_DISPATCHED}"
@@ -4136,7 +4136,7 @@ _iw_not_dispatched() {
 # whether the caps are starving the backlog.
 _iw_targeted_run() {
     local _url_host="$1" _repo="$2" _number="$3" _force="$4" _cwd_entry="$5"
-    local _path _host _errf _json _cause _state _hit _candidates _live _rc _confirmed=""
+    local _path _host _errf _errtext _json _cause _state _hit _candidates _live _rc _confirmed=""
 
     # The watch list wins; the current checkout is the fallback. Appended to the
     # cached list (never replacing it) so the casualty retry below still sees
@@ -4193,11 +4193,13 @@ _iw_targeted_run() {
     _json=$(GH_HOST="${_host}" gh issue view "${_number}" --repo "${_repo}" \
         --json number,state,labels,url </dev/null 2>"${_errf}") || _rc=$?
     _cause=$(head -n 1 "${_errf}" 2>/dev/null)
+    # The whole stderr is matched: a gh notice may precede the GraphQL line.
+    _errtext=$(cat "${_errf}" 2>/dev/null)
     [ "${_errf}" = "/dev/null" ] || rm -f "${_errf}"
     _state=""
     [ "${_rc}" -ne 0 ] || _state=$(printf '%s' "${_json}" | jq -r '.state // empty' 2>/dev/null)
     if [ -z "${_state}" ]; then
-        case "${_cause}" in
+        case "${_errtext}" in
         *"Could not resolve to an issue or pull request"*)
             ux_error "잘못된 이슈 번호입니다: ${_repo}#${_number} — ${_host} 에 해당 번호의 이슈가 없습니다."
             ;;

@@ -342,6 +342,8 @@ case "$1 $2" in
     # closed before it collects that issue's worktree.
     [ "${GH_ISSUE_VIEW_FAIL:-0}" = "1" ] && exit 1
     if [ "${GH_ISSUE_VIEW_MISSING:-0}" = "1" ]; then
+        # A notice line first: the watcher must not rely on line 1 (PR #2509).
+        printf 'A new release of gh is available\n' >&2
         printf 'GraphQL: Could not resolve to an issue or pull request with the number of %s. (repository.issue)\n' "$3" >&2
         exit 1
     fi
