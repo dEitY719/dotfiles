@@ -358,7 +358,6 @@ _mk_mixed_skills() {
     assert_output --partial "Failed: 1"
 }
 
-
 # --- #2512: fetch retry, stderr, upstream downgrade, timeout ------------------
 
 # _fake_git <body> — git shim on PATH: <body> runs for `fetch`, anything else
