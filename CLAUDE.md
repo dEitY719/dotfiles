@@ -12,6 +12,8 @@ Claude Code-only guidance. Shared project rules (Golden Rules, Context Map, grap
 
 # Lint / test tasks
 mise tasks          # SSOT for lint / fix / test / lint-docs — read mise.toml, not this file
+mise run lint       # Before every commit
+mise run pr-gate    # Full test suite; gates PR creation
 
 # Tests (non-obvious invocations only)
 ./tests/test        # Runner invoked directly (mise run test wraps it in `uv run`)
