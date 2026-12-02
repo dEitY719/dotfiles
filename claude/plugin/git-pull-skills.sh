@@ -119,6 +119,16 @@ SKIPPED_UPSTREAM=0
 FETCH_TIMEOUT="${GIT_PULL_SKILLS_FETCH_TIMEOUT:-30}"
 FETCH_ATTEMPTS="${GIT_PULL_SKILLS_FETCH_ATTEMPTS:-3}"
 FETCH_BACKOFF="${GIT_PULL_SKILLS_FETCH_BACKOFF:-2}"
+# A non-number would make the attempt test error out and retry forever.
+for var in FETCH_TIMEOUT FETCH_ATTEMPTS FETCH_BACKOFF; do
+	[ "$var" = FETCH_BACKOFF ] && [ "${!var}" = 0 ] && continue
+	case "${!var}" in
+	'' | *[!0-9]* | 0*)
+		ux_error "GIT_PULL_SKILLS_$var must be a positive integer (backoff may be 0), got '${!var}'."
+		exit 2
+		;;
+	esac
+done
 TIMEOUT_CMD=""
 if command -v timeout >/dev/null 2>&1; then
 	TIMEOUT_CMD=timeout
@@ -127,19 +137,26 @@ elif command -v gtimeout >/dev/null 2>&1; then
 fi
 
 # _fetch <dir> <remote> — git fetch with retry (backoff N, 2N, ...) and a
-# per-attempt timeout. On final failure FETCH_ERR holds the last stderr line.
+# per-attempt timeout. On final failure FETCH_ERR holds the last stderr line
+# that is not git's generic "could not read from remote" boilerplate.
+# ssh runs in BatchMode: under timeout(1) it cannot read the tty anyway.
 _fetch() {
 	local dir="$1" remote="$2" attempt=1 rc err
 	FETCH_ERR=""
 	while :; do
-		err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD:+$TIMEOUT_CMD "$FETCH_TIMEOUT"} \
+		err="$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes}" \
+			${TIMEOUT_CMD:+$TIMEOUT_CMD "$FETCH_TIMEOUT"} \
 			git -C "$dir" fetch "$remote" 2>&1 >/dev/null)"
 		rc=$?
 		[ "$rc" -eq 0 ] && return 0
 		if [ "$rc" -eq 124 ] && [ -n "$TIMEOUT_CMD" ]; then
 			FETCH_ERR="timed out after ${FETCH_TIMEOUT}s"
 		else
-			FETCH_ERR="$(printf '%s\n' "$err" | sed '/^[[:space:]]*$/d' | tail -n 1)"
+			FETCH_ERR="$(printf '%s\n' "$err" | sed -e '/^[[:space:]]*$/d' \
+				-e '/^fatal: Could not read from remote repository\.$/d' \
+				-e '/^Please make sure you have the correct access rights$/d' \
+				-e '/^and the repository exists\.$/d' | tail -n 1)"
+			FETCH_ERR="${FETCH_ERR:-git fetch exited $rc}"
 		fi
 		[ "$attempt" -ge "$FETCH_ATTEMPTS" ] && return 1
 		sleep $((FETCH_BACKOFF * attempt))
@@ -230,7 +247,7 @@ trap 'rm -rf "$POOL_DIR"' EXIT
 # safe to run concurrently (#2198).
 _process_repo() {
 	local repo_dir="$1" repo_name branch status_porcelain has_upstream start_sha
-	local remote_ref local_sha remote_sha base_sha
+	local remote_ref local_sha remote_sha base_sha upstream_down=false
 	repo_name="$(basename "$repo_dir")"
 
 	# 1. Check if git repo
@@ -256,7 +273,8 @@ _process_repo() {
 	fi
 
 	# 3. Check dirty state (uncommitted changes)
-	status_porcelain="$(git -C "$repo_dir" status --porcelain 2>/dev/null || true)"
+	# Force untracked files into the check: the conflict path runs `clean -fd`.
+	status_porcelain="$(git -C "$repo_dir" status --porcelain --untracked-files=normal 2>/dev/null || true)"
 	if [ -n "$status_porcelain" ]; then
 		ux_warning "$repo_name: dirty working tree on '$branch' (skipped)"
 		_count SKIPPED_DIRTY
@@ -287,6 +305,7 @@ _process_repo() {
 		ux_warning "$repo_name: git fetch upstream failed, upstream merge skipped: $FETCH_ERR"
 		_count SKIPPED_UPSTREAM
 		has_upstream=false
+		upstream_down=true
 	fi
 
 	if $has_upstream; then
@@ -380,16 +399,22 @@ _process_repo() {
 		return 0
 	fi
 
-	# Pull / rebase
-	if git -C "$repo_dir" pull --ff-only origin "$branch" >/dev/null 2>&1; then
+	# Fast-forward / rebase on the ref fetched above (no second, uncapped fetch).
+	# With upstream down, merge instead: a rebase would flatten an unpushed
+	# upstream merge and replay upstream's commits as new ones.
+	if git -C "$repo_dir" merge --ff-only "$remote_ref" >/dev/null 2>&1; then
 		ux_success "$repo_name: updated via ff-only ($branch)"
 		_count UPDATED
-	elif git -C "$repo_dir" rebase "$remote_ref" >/dev/null 2>&1; then
+	elif $upstream_down && git -C "$repo_dir" merge --no-edit "$remote_ref" >/dev/null 2>&1; then
+		ux_success "$repo_name: updated via merge ($remote_ref)"
+		_count UPDATED
+	elif ! $upstream_down && git -C "$repo_dir" rebase "$remote_ref" >/dev/null 2>&1; then
 		ux_success "$repo_name: updated via rebase ($remote_ref)"
 		_count UPDATED
 	else
-		# Abort rebase if in progress to keep repo clean
+		# Abort a half-done rebase or merge to keep the repo clean
 		git -C "$repo_dir" rebase --abort >/dev/null 2>&1 || true
+		git -C "$repo_dir" merge --abort >/dev/null 2>&1 || true
 		ux_error "$repo_name: update failed (conflict or rebase error)"
 		_count FAILED
 	fi

@@ -195,7 +195,7 @@ _us_digest() {
             # "updated via" lines, so it shows the count alone.
             if [ "$n" != 0 ]; then
                 STEP_DETAIL=$(_us_items \
-                    '([^[:space:]]+): (updated via (ff-only|rebase)|synced and pushed to origin) .*$/\1')
+                    '([^[:space:]]+): (updated via (ff-only|rebase|merge)|synced and pushed to origin) .*$/\1')
             fi
             # Real run only ("Updated", not dry-run's "Updates available").
             if [ -n "$(_us_count Updated)" ]; then
