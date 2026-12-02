@@ -298,6 +298,7 @@ _issues_with_labels() {
 #   GH_PR_LIST_FAIL=1     `pr list` errors (fail-closed path, D-6)
 #   GH_CLOSED_ISSUES      issue numbers `issue view` reports CLOSED for
 #   GH_ISSUE_VIEW_FAIL=1  `issue view` errors (worktree is left in place)
+#   GH_ISSUE_VIEW_MISSING=1  `issue view` fails as gh does for an unknown number
 #   GH_ISSUE_LABELS       label names (space-separated) on the issue a
 #                         targeted run reads with `issue view --json ...`
 _install_gh_stub() {
@@ -339,6 +340,10 @@ case "$1 $2" in
     # Read-only, like the two above: the cleanup step asks whether an issue is
     # closed before it collects that issue's worktree.
     [ "${GH_ISSUE_VIEW_FAIL:-0}" = "1" ] && exit 1
+    if [ "${GH_ISSUE_VIEW_MISSING:-0}" = "1" ]; then
+        printf 'GraphQL: Could not resolve to an issue or pull request with the number of %s. (repository.issue)\n' "$3" >&2
+        exit 1
+    fi
     _state=OPEN
     for _c in ${GH_CLOSED_ISSUES:-}; do
         [ "${_c}" != "$3" ] || _state=CLOSED
@@ -5147,6 +5152,13 @@ _iw_parse_issue_ref \"\$1\"" _ "$1"
     _run_tick "GH_ISSUE_VIEW_FAIL=1" -- --dry-run "acme/dotfiles#12"
     assert_failure
     assert_output --partial "Cannot read acme/dotfiles#12 on github.com"
+}
+
+@test "avatar_issue_watcher: a targeted issue number that does not exist says so (#2508)" {
+    _run_tick "GH_ISSUE_VIEW_MISSING=1" -- --dry-run "acme/dotfiles#12"
+    assert_failure
+    assert_output --partial "잘못된 이슈 번호입니다: acme/dotfiles#12 — github.com 에 해당 번호의 이슈가 없습니다."
+    refute_output --partial "GraphQL"
 }
 
 @test "avatar_issue_watcher: an excluded label refuses a targeted run, --force overrides" {
