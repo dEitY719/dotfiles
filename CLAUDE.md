@@ -11,9 +11,9 @@ Claude Code-only guidance. Shared project rules (Golden Rules, Context Map, grap
 ./setup.sh          # Symlinks + environment config
 
 # Lint / test tasks
-mise tasks          # Full task list; definitions SSOT is mise.toml (everyday gates below)
+mise tasks          # Full task list; definitions SSOT is mise.toml, not this file
 mise run lint       # Before every commit
-mise run pr-gate    # Full test suite; gates PR creation
+mise run pr-gate    # Full test suite; gh-pr:create runs it before opening the PR
 
 # Tests (non-obvious invocations only)
 ./tests/test        # Runner invoked directly (mise run test wraps it in `uv run`)
