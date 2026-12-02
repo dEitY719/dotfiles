@@ -127,6 +127,26 @@ install_herdr() {
     bash "$script" "$@"
 }
 
+update_herdr() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local script="${SHELL_COMMON:-${DOTFILES_ROOT:-$HOME/dotfiles}/shell-common}/tools/custom/update_herdr.sh"
+    if [ ! -f "$script" ]; then
+        ux_error "herdr-update script not found: $script"
+        return 2
+    fi
+    bash "$script" "$@"
+}
+
+uninstall_herdr() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local script="${SHELL_COMMON:-${DOTFILES_ROOT:-$HOME/dotfiles}/shell-common}/tools/custom/uninstall_herdr.sh"
+    if [ ! -f "$script" ]; then
+        ux_error "herdr-uninstall script not found: $script"
+        return 2
+    fi
+    bash "$script" "$@"
+}
+
 # sops + age (secret encryption) 설치 함수
 install_sops_age() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
@@ -149,6 +169,9 @@ alias install-fd='install_fd'
 alias install-bat='install_bat'
 alias install-pet='install_pet'
 alias install-herdr='install_herdr'
+alias herdr-install='install_herdr'
+alias herdr-update='update_herdr'
+alias herdr-uninstall='uninstall_herdr'
 alias install-sops-age='install_sops_age'
 alias install-zsh-autosuggestions='install_zsh_autosuggestions'
 

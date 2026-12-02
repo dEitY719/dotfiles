@@ -13,7 +13,7 @@ _herdr_help_summary() {
     ux_bullet_sub "control: detach"
     ux_bullet_sub "plugin: 설치된 플러그인 | 키바인딩 | herdr plugin CLI"
     ux_bullet_sub "example | related"
-    ux_bullet_sub "install: 사외 curl|sh · 사내 GitHub 릴리스 바이너리"
+    ux_bullet_sub "install: 설치 · 업데이트 · 제거"
     ux_bullet_sub "details: herdr-help <section>  (example: herdr-help pane)"
 }
 
@@ -124,12 +124,12 @@ _herdr_help_rows_related() {
 }
 
 _herdr_help_rows_install() {
-    ux_bullet "자동(모드 감지, 권장): ${UX_BOLD}install-herdr${UX_RESET}  (재설치/업그레이드: install-herdr --force)"
-    ux_bullet "사외(표준, 전 OS): curl -fsSL https://herdr.dev/install.sh | sh  (또는 brew install herdr / mise use -g herdr)"
-    ux_bullet "사내(프록시 차단 우회, Linux x86_64 전용): curl -fsSL -o ~/.local/bin/herdr https://github.com/ogulcancelik/herdr/releases/latest/download/herdr-linux-x86_64 && chmod +x ~/.local/bin/herdr"
-    ux_bullet "macOS/Apple Silicon 사내망: 위 바이너리는 Linux 전용 — 사외(표준) brew/mise 경로 사용 또는 releases 페이지에서 darwin 자산명 확인"
-    ux_bullet "사내(버전 고정): 위 URL의 latest/download 대신 download/v0.7.5 로 태그 지정"
-    ux_bullet "근본 해결: 사내 프록시 예외 신청 포털에서 herdr 다운로드 경로 예외 신청"
+    ux_bullet "herdr-install              # 모드에 맞게 설치 (기존 install-herdr 호환)"
+    ux_bullet "herdr-update               # 사내 릴리스 갱신, 사외 내장 업데이트"
+    ux_bullet "herdr-uninstall            # 바이너리와 백업 제거, 설정과 플러그인은 유지"
+    ux_bullet "사내 릴리스는 Linux x86_64 전용; 다른 플랫폼은 brew/mise 사용"
+    ux_bullet "수동 설치: curl -fsSL https://herdr.dev/install.sh | sh"
+    ux_bullet "프록시 차단 시 다운로드 경로의 예외 신청"
 }
 
 _herdr_help_render_section() {

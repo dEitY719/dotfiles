@@ -68,7 +68,7 @@ install_herdr_via_release() {
 }
 
 install_herdr_help() {
-    ux_usage "install-herdr" "[--force]" "Install the herdr binary into ~/.local/bin"
+    ux_usage "herdr-install" "[--force]" "Install the herdr binary into ~/.local/bin"
     ux_bullet "--force: reinstall/upgrade even if herdr is already installed"
     ux_bullet "HERDR_VERSION=v0.9.0 pins the release (internal mode)"
 }
@@ -83,7 +83,7 @@ main() {
     # earlier in PATH must not pass for this one — check the file directly.
     if [ "${1:-}" != "--force" ] && version=$(verify_installed_binary "$HERDR_BIN" 2>&1); then
         ux_success "herdr already installed: $version"
-        ux_info "Reinstall/upgrade: install-herdr --force"
+        ux_info "Reinstall/upgrade: herdr-install --force"
         return 0
     fi
 
