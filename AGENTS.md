@@ -30,7 +30,7 @@ All managed by `shell-common/setup.sh` (environment menu: public / internal / ex
 - **100-Line Limit**: Every AGENTS.md file must be under 100 lines (enforced by `scripts/lint_agents_md_lines.sh` in `mise run lint-docs`) — use nested AGENTS.md files for detail.
 - **No emojis**: Strictly prohibited everywhere (token efficiency). Single exception: the `📊 👤 🤖` glyphs inside the `ai-metrics` footer (`<details>` wrapper + `<!-- ai-metrics -->` block) of GitHub Issue/PR cards (#317 F-2, PR #320, #367).
 - **Interactive Guards**: Every file that produces output starts with `case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac` (exceptions: `shell-common/AGENTS.md`).
-- **Loading Order**: Respect `bash/main.bash` order: UX (`bootstrap.sh`) -> shell-common env -> aliases -> functions -> integrations -> projects -> `bash/env/*.bash` (overrides common values). **No Direct Writes**: never write `~/.bashrc` directly; symlinks via `setup.sh` only.
+- **Loading Order**: Respect `bash/main.bash` order: UX (`bootstrap.sh`) -> shell-common env -> help registry -> aliases -> functions -> integrations -> projects -> `bash/env/*.bash` (overrides common values). **No Direct Writes**: never write `~/.bashrc` directly; symlinks via `setup.sh` only.
 
 ## Do's & Don'ts
 
