@@ -4197,7 +4197,12 @@ _iw_targeted_run() {
     _state=""
     [ "${_rc}" -ne 0 ] || _state=$(printf '%s' "${_json}" | jq -r '.state // empty' 2>/dev/null)
     if [ -z "${_state}" ]; then
-        ux_error "Cannot read ${_repo}#${_number} on ${_host}${_cause:+: ${_cause}}"
+        case "${_cause}" in
+        *"Could not resolve to an issue or pull request"*)
+            ux_error "잘못된 이슈 번호입니다: ${_repo}#${_number} — ${_host} 에 해당 번호의 이슈가 없습니다."
+            ;;
+        *) ux_error "Cannot read ${_repo}#${_number} on ${_host}${_cause:+: ${_cause}}" ;;
+        esac
         return 1
     fi
     if [ "${_state}" != "OPEN" ]; then
