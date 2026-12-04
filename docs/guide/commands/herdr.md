@@ -20,7 +20,7 @@
     - control: detach
     - plugin: 설치된 플러그인 | 키바인딩 | herdr plugin CLI
     - example | related
-    - install: 사외 curl|sh · 사내 GitHub 릴리스 바이너리
+    - install: 설치 · 업데이트 · 제거
     - details: herdr-help <section>  (example: herdr-help pane)
 
 ## 섹션
@@ -120,12 +120,12 @@
 
 ### install
 
-- 자동(모드 감지, 권장): install-herdr  (재설치/업그레이드: install-herdr --force)
-- 사외(표준, 전 OS): curl -fsSL https://herdr.dev/install.sh | sh  (또는 brew install herdr / mise use -g herdr)
-- 사내(프록시 차단 우회, Linux x86_64 전용): curl -fsSL -o ~/.local/bin/herdr https://github.com/ogulcancelik/herdr/releases/latest/download/herdr-linux-x86_64 && chmod +x ~/.local/bin/herdr
-- macOS/Apple Silicon 사내망: 위 바이너리는 Linux 전용 — 사외(표준) brew/mise 경로 사용 또는 releases 페이지에서 darwin 자산명 확인
-- 사내(버전 고정): 위 URL의 latest/download 대신 download/v0.7.5 로 태그 지정
-- 근본 해결: 사내 프록시 예외 신청 포털에서 herdr 다운로드 경로 예외 신청
+- herdr-install              # 모드에 맞게 설치 (기존 install-herdr 호환)
+- herdr-update               # 사내 릴리스 갱신, 사외 내장 업데이트
+- herdr-uninstall            # 바이너리와 백업 제거, 설정과 플러그인은 유지
+- 사내 릴리스는 Linux x86_64 전용; 다른 플랫폼은 brew/mise 사용
+- 수동 설치: curl -fsSL https://herdr.dev/install.sh | sh
+- 프록시 차단 시 다운로드 경로의 예외 신청
 
 ## 엣지케이스 / 의도된 동작
 
