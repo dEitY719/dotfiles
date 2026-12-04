@@ -83,3 +83,9 @@ teardown() { teardown_isolated_home; }
     assert_success
     assert_output --partial delegated
 }
+
+@test "uninstall rejects unknown options without removing binaries" {
+    run bash "$UNINSTALL" --dry-run
+    assert_failure
+    [ -x "$HOME/.local/bin/herdr" ]
+}
