@@ -6,7 +6,7 @@ setup() {
     export TOOL="$DOTFILES_ROOT/shell-common/tools/custom/update_herdr.sh"
     export UNINSTALL="$DOTFILES_ROOT/shell-common/tools/custom/uninstall_herdr.sh"
     mkdir -p "$HOME/.local/bin" "$HOME/bin"
-    export PATH="$HOME/bin:$PATH"
+    export PATH="$HOME/bin:/usr/bin:/bin"
     printf 'internal\n' > "$HOME/.dotfiles-setup-mode"
     cat > "$HOME/.local/bin/herdr" <<'SCRIPT'
 #!/bin/sh
@@ -74,4 +74,12 @@ teardown() { teardown_isolated_home; }
     [ ! -e "$HOME/.local/bin/herdr.bak-1.0.0" ]
     [ -e "$HOME/.config/herdr/config.toml" ]
     [ -d "$HOME/.config/herdr/plugins" ]
+}
+
+@test "external update finds a herdr installed elsewhere on PATH" {
+    printf 'external\n' > "$HOME/.dotfiles-setup-mode"
+    mv "$HOME/.local/bin/herdr" "$HOME/bin/herdr"
+    run bash "$TOOL"
+    assert_success
+    assert_output --partial delegated
 }

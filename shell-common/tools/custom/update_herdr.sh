@@ -45,14 +45,19 @@ main() {
         ux_error "Detach from the herdr session before updating"
         return 1
     fi
-    if [ ! -x "$HERDR_BIN" ]; then
-        ux_error "herdr is not installed at $HERDR_BIN; run herdr-install"
-        return 1
-    fi
     if [ "$(herdr_install_method "$(herdr_setup_mode)")" = release ]; then
+        if [ ! -x "$HERDR_BIN" ]; then
+            ux_error "herdr is not installed at $HERDR_BIN; run herdr-install"
+            return 1
+        fi
         update_herdr_release
-    else
+    elif command -v herdr >/dev/null 2>&1; then
+        herdr update
+    elif [ -x "$HERDR_BIN" ]; then
         "$HERDR_BIN" update
+    else
+        ux_error "herdr is not installed; run herdr-install"
+        return 1
     fi
 }
 
