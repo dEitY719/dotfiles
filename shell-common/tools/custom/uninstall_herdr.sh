@@ -8,6 +8,8 @@ source "$(dirname "$0")/init.sh" || exit 1
 main() {
     case "${1:-}" in
         -h|--help) ux_usage "herdr-uninstall" "" "Remove herdr binary and backups"; return 0 ;;
+        "") ;;
+        *) ux_error "Unknown option: $1"; return 1 ;;
     esac
     local bin="${HOME}/.local/bin/herdr" backup found=0
     [ ! -e "$bin" ] && [ ! -L "$bin" ] || found=1
