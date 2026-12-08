@@ -26,12 +26,30 @@ if ! command -v _claude_ws_roots >/dev/null 2>&1; then
 fi
 unset _casy_sc
 
-# _claude_sync_py <plan|merge|remove> <dst settings.local.json> — prints the
-# hook count; empty stdout means it could not answer (shell-vs-python.md).
+# _claude_sync_py <plan|merge|remove> <dst settings.local.json> <manifest> —
+# prints "<count> <pruned>"; empty stdout means it could not answer
+# (shell-vs-python.md). --match "$_cs_match" when a name filter is set.
 _claude_sync_py() {
     (cd "${SHELL_COMMON:?}/../tools/py" &&
         python3 -E -s -m dotfiles_tools.claude_accounts.hooks "$1" \
-            "$HOME/.claude/settings.json" "$SHELL_COMMON/../claude/settings.json" "$2")
+            "$HOME/.claude/settings.json" "$SHELL_COMMON/../claude/settings.json" "$2" \
+            --manifest "$3" ${_cs_match:+--match "$_cs_match"})
+}
+
+# _claude_sync_mf <links|set-links> <manifest> — the per-account record of what
+# sync made (#2530, manifest.py). links: rc 1 = nothing recorded (synced before
+# #2530), rc 2 = unreadable.
+_claude_sync_mf() {
+    (cd "${SHELL_COMMON:?}/../tools/py" &&
+        python3 -E -s -m dotfiles_tools.claude_accounts.manifest "$1" "$2")
+}
+
+# _claude_sync_match <name> — true when no --match glob is set or name matches it.
+_claude_sync_match() {
+    [ -n "${_cs_match:-}" ] || return 0
+    # shellcheck disable=SC2254 # the glob is the pattern
+    case "$1" in $_cs_match) return 0 ;; esac
+    return 1
 }
 
 # _claude_sync_plugin_names <skills|agents> <account dir> — space-padded names
@@ -53,6 +71,7 @@ _claude_sync_kind() {
     while IFS= read -r _csk_e; do
         [ -n "$_csk_e" ] || continue
         _csk_n="${_csk_e##*/}"
+        _claude_sync_match "$_csk_n" || continue
         case "$2" in
             skills) [ -f "$_csk_e/SKILL.md" ] || continue ;;
             *)
@@ -84,6 +103,8 @@ _claude_sync_kind() {
         _csk_link="$3/$_csk_n"
         if [ -L "$_csk_link" ] && [ "$(readlink -f "$_csk_link" 2>/dev/null)" = "$_csk_real" ]; then
             _cs_skipped=$((_cs_skipped + 1))
+            _cs_owned="$_cs_owned$2/$_csk_n
+"
             if [ "$1" = list ]; then
                 ux_info "  OK $2/$_csk_n"
             elif [ "$4" = 1 ]; then
@@ -109,6 +130,8 @@ _claude_sync_kind() {
             [ "$4" = 1 ] && ux_info "  would link: $_csk_link -> $_csk_real"
         elif mkdir -p "$3" && _claude_sync_link "$_csk_real" "$_csk_n" "$3" "$4"; then
             _cs_linked=$((_cs_linked + 1))
+            _cs_owned="$_cs_owned$2/$_csk_n
+"
         else
             ux_error "  link failed: $_csk_link -> $_csk_real"
             _cs_fail=1
@@ -129,16 +152,69 @@ _claude_sync_link() {
     fi
 }
 
-# _claude_unsync_kind <skills|agents> <account kind dir> <verbose> — remove the
-# symlinks sync made: raw target inside ~/.claude/<kind>/, or the same final
-# target as the ~/.claude/<kind> entry of that name. Real files/dirs and links
-# elsewhere are never touched. Counts into _cs_removed.
+# _claude_sync_records <sync|unsync> <plan|apply> "<kinds>" <verbose> — walk the
+# manifest links (_cs_recorded) of one account (_cs_cdir). In scope (kind and
+# --match): unsync removes the symlink; sync prunes it once its ~/.claude source
+# is gone. Real files/dirs are never touched. Out-of-scope and kept records go
+# to _cs_keep. Counts into _cs_removed / _cs_pruned.
+_claude_sync_records() {
+    _cs_keep=""
+    while IFS= read -r _csr_rel; do
+        [ -n "$_csr_rel" ] || continue
+        _csr_link="$_cs_cdir/$_csr_rel"
+        case "$3" in *" ${_csr_rel%%/*} "*) ;; *) _csr_rel="keep:$_csr_rel" ;; esac
+        case "$_csr_rel" in
+            keep:*) ;;
+            *)
+                if ! _claude_sync_match "${_csr_rel#*/}" ||
+                    { [ "$1" = sync ] && [ -e "$HOME/.claude/$_csr_rel" ]; }; then
+                    _csr_rel="keep:$_csr_rel"
+                fi
+                ;;
+        esac
+        case "$_csr_rel" in
+            keep:*)
+                _cs_keep="$_cs_keep${_csr_rel#keep:}
+"
+                continue
+                ;;
+        esac
+        [ -L "$_csr_link" ] || continue
+        if [ "$2" = plan ]; then
+            _cs_pruned=$((_cs_pruned + 1))
+            ux_info "  would prune: $_csr_link"
+        elif rm -f "$_csr_link"; then
+            if [ "$1" = sync ]; then
+                _cs_pruned=$((_cs_pruned + 1))
+                [ "$4" = 1 ] && ux_info "  pruned: $_csr_link"
+            else
+                _cs_removed=$((_cs_removed + 1))
+                [ "$4" = 1 ] && ux_info "  removed: $_csr_link"
+            fi
+        else
+            ux_error "  rm failed: $_csr_link"
+            _cs_keep="$_cs_keep$_csr_rel
+"
+            _cs_fail=1
+        fi
+    done <<CSR_LINKS
+$_cs_recorded
+CSR_LINKS
+    return 0
+}
+
+# _claude_unsync_kind <skills|agents> <account kind dir> <verbose> — fallback for
+# an account synced before the manifest (#2530): remove the symlinks sync made,
+# raw target inside ~/.claude/<kind>/, or the same final target as the
+# ~/.claude/<kind> entry of that name. Real files/dirs and links elsewhere are
+# never touched. Counts into _cs_removed.
 _claude_unsync_kind() {
     _cuk_src="$HOME/.claude/$1"
     _cuk_links="$(find "$2" -mindepth 1 -maxdepth 1 -type l 2>/dev/null | sort)"
     while IFS= read -r _cuk_l; do
         [ -n "$_cuk_l" ] || continue
         _cuk_n="${_cuk_l##*/}"
+        _claude_sync_match "$_cuk_n" || continue
         case "$(readlink "$_cuk_l")" in
             "$_cuk_src"/*) ;;
             *)
@@ -173,13 +249,18 @@ _claude_sync_hooks() {
         _cs_conflict=$((_cs_conflict + 1))
         return 0
     fi
-    _csh_n=$(_claude_sync_py "$1" "$2")
-    case "$_csh_n" in
-        "" | *[!0-9]*)
+    _csh_out=$(_claude_sync_py "$1" "$2" "$_cs_cdir/.claude-accounts-sync.json")
+    _csh_n="${_csh_out% *}"
+    _csh_p="${_csh_out#* }"
+    case "$_csh_n:$_csh_p" in
+        :* | *:| *[!0-9:]*)
             ux_error "  hook merge failed: $2"
             _cs_fail=1
             ;;
-        *) _cs_hooks=$((_cs_hooks + _csh_n)) ;;
+        *)
+            _cs_hooks=$((_cs_hooks + _csh_n))
+            _cs_pruned=$((_cs_pruned + _csh_p))
+            ;;
     esac
     return 0
 }
@@ -216,11 +297,22 @@ _claude_sync_run() {
             continue
         fi
         _cs_linked=0 _cs_skipped=0 _cs_conflict=0 _cs_hooks=0 _cs_removed=0 _cs_pdup=0
+        _cs_pruned=0 _cs_owned=""
+        _cs_mf="$_cs_cdir/.claude-accounts-sync.json"
+        _cs_recorded=$(_claude_sync_mf links "$_cs_mf")
+        _cs_mfrc=$?
+        if [ "$_cs_mfrc" = 2 ]; then
+            ux_error "  unreadable manifest, links left as is: $_cs_mf"
+            _cs_fail=1
+        fi
         [ "$2" = list ] && ux_section "$_cs_acct ($_cs_cdir)"
+        if [ "$_cs_mfrc" = 0 ] && [ "$2" != list ]; then
+            _claude_sync_records "$1" "$2" "$3" "$4"
+        fi
         for _cs_k in skills agents; do
             case "$3" in *" $_cs_k "*) ;; *) continue ;; esac
             if [ "$1" = unsync ]; then
-                _claude_unsync_kind "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
+                [ "$_cs_mfrc" = 1 ] && _claude_unsync_kind "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
             else
                 _cs_dupes=" "
                 [ "${_cs_include_dupes:-0}" = 1 ] ||
@@ -228,6 +320,16 @@ _claude_sync_run() {
                 _claude_sync_kind "$2" "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
             fi
         done
+        # Record links only from a run that saw every candidate a legacy account
+        # may hold; a partial run would forget the unseen ones.
+        _cs_full=0
+        case "$1:${_cs_match:-}:$3" in
+            sync::*" skills "*) case "$3" in *" agents "*) _cs_full=1 ;; esac ;;
+        esac
+        if [ "$2" = apply ] && { [ "$_cs_mfrc" = 0 ] || { [ "$_cs_mfrc" = 1 ] && [ "$_cs_full" = 1 ]; }; }; then
+            printf '%s%s' "$_cs_keep" "$_cs_owned" | _claude_sync_mf set-links "$_cs_mf" || _cs_fail=1
+        fi
+        _cs_keep=""
         case "$3" in
             *" hooks "*)
                 if [ "$1" = unsync ]; then
@@ -240,13 +342,13 @@ _claude_sync_run() {
                 ;;
         esac
         _cs_hooks_total=$((_cs_hooks_total + _cs_hooks))
-        _cs_total=$((_cs_total + _cs_linked + _cs_hooks + _cs_removed))
+        _cs_total=$((_cs_total + _cs_linked + _cs_hooks + _cs_removed + _cs_pruned))
         if [ "$2" = list ]; then
             ux_info "  hooks: $_cs_hooks pending"
         elif [ "$1" = unsync ]; then
             ux_info "$_cs_acct: removed=$_cs_removed hooks=$_cs_hooks"
-        elif [ -z "${5-}" ] || [ $((_cs_linked + _cs_hooks)) -gt 0 ]; then
-            ux_info "$_cs_acct: linked=$_cs_linked skipped=$_cs_skipped conflict=$_cs_conflict plugin-dup=$_cs_pdup hooks=$_cs_hooks"
+        elif [ -z "${5-}" ] || [ $((_cs_linked + _cs_hooks + _cs_pruned)) -gt 0 ]; then
+            ux_info "$_cs_acct: linked=$_cs_linked skipped=$_cs_skipped conflict=$_cs_conflict plugin-dup=$_cs_pdup hooks=$_cs_hooks pruned=$_cs_pruned"
         fi
     done
     if [ -z "${5-}" ] && [ "$2" != list ]; then
@@ -269,6 +371,7 @@ _claude_sync_main() {
     _csm_v=0
     _csm_only="skills,agents,hooks"
     _cs_include_dupes=0
+    _cs_match=""
     while [ $# -gt 0 ]; do
         case "$_csm_cmd:$1" in
             sync:--apply) _csm_mode=apply ;;
@@ -280,6 +383,15 @@ _claude_sync_main() {
                 _csm_only="$1"
                 ;;
             *:--only=*) _csm_only="${1#--only=}" ;;
+            *:--match)
+                if [ $# -lt 2 ] || [ -z "$2" ]; then
+                    ux_error "--match requires a glob"
+                    return 1
+                fi
+                shift
+                _cs_match="$1"
+                ;;
+            *:--match=?*) _cs_match="${1#--match=}" ;;
             *:-v | *:--verbose) _csm_v=1 ;;
             *:-h | *:--help) _claude_accounts_help; return 0 ;;
             *) ux_error "Unknown option: $1"; _claude_accounts_help; return 1 ;;
@@ -301,10 +413,10 @@ _claude_sync_main() {
     _claude_sync_run "$_csm_cmd" "$_csm_mode" "$_csm_kinds" "$_csm_v"
 }
 
-# claude_accounts_sync [--apply] [--only skills,agents,hooks] [--include-plugin-dupes] [-v] | --list
+# claude_accounts_sync [--apply] [--only skills,agents,hooks] [--match <glob>] [--include-plugin-dupes] [-v] | --list
 claude_accounts_sync() { _claude_sync_main sync "$@"; }
 
-# claude_accounts_unsync [--only skills,agents,hooks] [-v]
+# claude_accounts_unsync [--only skills,agents,hooks] [--match <glob>] [-v]
 claude_accounts_unsync() { _claude_sync_main unsync "$@"; }
 
 # _claude_sync_setup — run by claude_accounts_init: read-only. A dry-run
@@ -312,6 +424,7 @@ claude_accounts_unsync() { _claude_sync_main unsync "$@"; }
 # sync (plugin-dup filtering is a default, not a guarantee the user wants all).
 _claude_sync_setup() {
     _cs_include_dupes=0
+    _cs_match=""
     _claude_sync_run sync plan " skills agents hooks " 0 quiet || return 0
     if [ "${_cs_total:-0}" -gt 0 ]; then
         ux_info "External ~/.claude skills/agents/hooks are not in every account yet - run: claude-accounts sync --apply"

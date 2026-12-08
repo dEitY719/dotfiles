@@ -6,10 +6,18 @@ the dotfiles SSOT (claude/settings.json) are "external"; this module merges
 them into, or removes them from, one account's settings.local.json.
 
 Usage: python3 -E -s -m dotfiles_tools.claude_accounts.hooks <op> <src> <ssot> <dst>
+           [--manifest <file>] [--match <glob>]
 
   plan    print how many external hooks merge would add; write nothing
   merge   add every external hook missing from <dst> .hooks
   remove  drop every external hook from <dst> .hooks (then empty groups/events)
+
+--manifest (#2530) records the hooks merge added (manifest.py). remove then
+drops only recorded hooks, and merge/plan also prune recorded hooks that left
+<src>. Without the manifest's "hooks" key (synced before #2530) the recorded
+set is the external hooks already in <dst>. Output becomes "<count> <pruned>".
+--match keeps only hooks with a command word whose basename matches the glob
+(`gsd-*` for node "/x/hooks/gsd-check.js").
 
 A hook is identified by (event, matcher, command); "" and a missing matcher
 are the same. Only .hooks is touched: every other key, statusLine and
@@ -23,6 +31,7 @@ usage, unreadable JSON or a symlinked <dst> (stdout empty, reason on stderr).
 
 from __future__ import annotations
 
+import fnmatch
 import json
 import os
 import shutil
@@ -30,6 +39,8 @@ import sys
 import tempfile
 from collections.abc import Iterator
 from typing import Any
+
+from dotfiles_tools.claude_accounts import manifest
 
 Key = tuple[str, str, str]
 Group = dict[str, Any]
@@ -140,27 +151,70 @@ def _write(path: str, data: dict[str, Any]) -> None:
         raise
 
 
+def matches(key: Key, pattern: str | None) -> bool:
+    """True when a word of the hook command has a basename matching pattern."""
+    if pattern is None:
+        return True
+    words = (w.strip("\"'") for w in key[2].split())
+    return any(fnmatch.fnmatchcase(os.path.basename(w), pattern) for w in words if w)
+
+
+def _options(rest: list[str]) -> dict[str, str] | None:
+    opts: dict[str, str] = {}
+    while rest:
+        if len(rest) < 2 or rest[0] not in ("--manifest", "--match"):
+            return None
+        opts[rest[0]] = rest[1]
+        rest = rest[2:]
+    return opts
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 4 or argv[0] not in ("plan", "merge", "remove"):
+    opts = _options(argv[4:])
+    if len(argv) < 4 or argv[0] not in ("plan", "merge", "remove") or opts is None:
         print(__doc__, file=sys.stderr)
         return 2
-    op, src_path, ssot_path, dst_path = argv
+    op, src_path, ssot_path, dst_path = argv[:4]
+    mf_path, pattern = opts.get("--manifest"), opts.get("--match")
     if os.path.islink(dst_path):
         print(f"refusing to write a symlink: {dst_path}", file=sys.stderr)
         return 2
     try:
-        ext = external(_load(src_path), _load(ssot_path))
+        ext = [
+            (e, g, kept)
+            for e, g, hooks in external(_load(src_path), _load(ssot_path))
+            if (kept := [h for h in hooks if matches(_key(e, g, h), pattern)])
+        ]
+        ext_keys = {_key(e, g, h) for e, g, hooks in ext for h in hooks}
         dst = _load(dst_path)
+        mf = manifest.load(mf_path) if mf_path else {}
+        raw = mf.get("hooks")
+        if isinstance(raw, list):
+            recorded: set[Key] = {(str(k[0]), str(k[1]), str(k[2])) for k in raw if isinstance(k, list) and len(k) == 3}
+        else:  # legacy: no record, the old source-derived guess
+            recorded = ext_keys & _keys(dst)
+        scoped = {k for k in recorded if matches(k, pattern)}
+        pruned = 0
         if op == "remove":
-            count = remove(dst, {_key(e, g, h) for e, g, hooks in ext for h in hooks})
+            drop = scoped if mf_path else ext_keys
+            count = remove(dst, drop)
+            recorded -= drop
         else:
+            stale = scoped - ext_keys if mf_path else set()
+            pruned = remove(dst, stale) if stale else 0
+            recorded -= stale
+            have = _keys(dst)
             count = merge(dst, ext)
+            recorded |= ext_keys - have
     except (OSError, ValueError) as e:
         print(f"cannot read JSON: {e}", file=sys.stderr)
         return 2
-    if count and op != "plan":
-        _write(dst_path, dst)
-    print(count)
+    if op != "plan":
+        if count or pruned:
+            _write(dst_path, dst)
+        if mf_path:
+            manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in recorded)})
+    print(f"{count} {pruned}" if mf_path else count)
     return 0
 
 

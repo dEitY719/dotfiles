@@ -17,10 +17,11 @@ SRC = {
 }
 
 
-def run(op: str, tmp: Path) -> tuple[int, str]:
+def run(op: str, tmp: Path, *extra: str) -> tuple[int, str]:
     proc = subprocess.run(
         [sys.executable, "-E", "-s", "-m", "dotfiles_tools.claude_accounts.hooks", op]
-        + [str(tmp / n) for n in ("src.json", "ssot.json", "dst.json")],
+        + [str(tmp / n) for n in ("src.json", "ssot.json", "dst.json")]
+        + list(extra),
         capture_output=True,
         text=True,
         cwd=ROOT / "tools/py",
@@ -74,6 +75,32 @@ def test_symlink_and_bad_json_are_refused(tmp_path: Path) -> None:
     (tmp_path / "dst.json").unlink()
     (tmp_path / "dst.json").write_text("{not json")
     assert run("merge", tmp_path) == (2, "")
+
+
+def run_mf(op: str, tmp: Path, *extra: str) -> tuple[int, str]:
+    return run(op, tmp, "--manifest", str(tmp / "mf.json"), *extra)
+
+
+def test_manifest_records_and_prunes_vanished_hooks(tmp_path: Path) -> None:
+    seed(tmp_path, {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine.sh"}]}]}})
+    assert run_mf("merge", tmp_path) == (0, "2 0")
+    assert len(json.loads((tmp_path / "mf.json").read_text())["hooks"]) == 2
+    (tmp_path / "src.json").write_text(json.dumps({"hooks": {"Stop": SRC["hooks"]["Stop"]}}))
+    assert run_mf("plan", tmp_path) == (0, "0 1")
+    assert run_mf("merge", tmp_path) == (0, "0 1")
+    assert sorted(commands(tmp_path)) == ["ext.sh", "mine.sh"]
+    assert run_mf("remove", tmp_path) == (0, "1 0")
+    assert commands(tmp_path) == ["mine.sh"]
+    assert json.loads((tmp_path / "mf.json").read_text())["hooks"] == []
+
+
+def test_match_filters_hooks_by_script_basename(tmp_path: Path) -> None:
+    seed(tmp_path, None)
+    assert run_mf("merge", tmp_path, "--match", "guard*") == (0, "1 0")
+    assert commands(tmp_path) == ["guard.sh"]
+    assert run_mf("merge", tmp_path) == (0, "1 0")
+    assert run_mf("remove", tmp_path, "--match", "ext.*") == (0, "1 0")
+    assert commands(tmp_path) == ["guard.sh"]
 
 
 def plugin_names(kind: str, plugins: Path) -> list[str]:
