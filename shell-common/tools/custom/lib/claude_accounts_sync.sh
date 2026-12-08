@@ -30,15 +30,18 @@ unset _casy_sc
 # prints "<count> <pruned>"; empty stdout means it could not answer
 # (shell-vs-python.md). --match "$_cs_match" when a name filter is set.
 _claude_sync_py() {
-    (cd "${SHELL_COMMON:?}/../tools/py" &&
-        python3 -E -s -m dotfiles_tools.claude_accounts.hooks "$1" \
-            "$HOME/.claude/settings.json" "$SHELL_COMMON/../claude/settings.json" "$2" \
-            --manifest "$3" ${_cs_match:+--match "$_cs_match"})
+    set -- "$1" "$HOME/.claude/settings.json" "${SHELL_COMMON:?}/../claude/settings.json" "$2" --manifest "$3"
+    # Explicit branch, not ${_cs_match:+...}: zsh does not split that unless emulating sh.
+    if [ -n "${_cs_match:-}" ]; then
+        set -- "$@" --match "$_cs_match"
+    fi
+    (cd "$SHELL_COMMON/../tools/py" &&
+        python3 -E -s -m dotfiles_tools.claude_accounts.hooks "$@")
 }
 
 # _claude_sync_mf <links|set-links> <manifest> — the per-account record of what
-# sync made (#2530, manifest.py). links: rc 1 = nothing recorded (synced before
-# #2530), rc 2 = unreadable.
+# sync made (#2530, manifest.py), "<kind>/<name><TAB><target>" lines. links:
+# rc 1 = nothing recorded yet (synced before #2530), rc 2 = unreadable.
 _claude_sync_mf() {
     (cd "${SHELL_COMMON:?}/../tools/py" &&
         python3 -E -s -m dotfiles_tools.claude_accounts.manifest "$1" "$2")
@@ -103,8 +106,6 @@ _claude_sync_kind() {
         _csk_link="$3/$_csk_n"
         if [ -L "$_csk_link" ] && [ "$(readlink -f "$_csk_link" 2>/dev/null)" = "$_csk_real" ]; then
             _cs_skipped=$((_cs_skipped + 1))
-            _cs_owned="$_cs_owned$2/$_csk_n
-"
             if [ "$1" = list ]; then
                 ux_info "  OK $2/$_csk_n"
             elif [ "$4" = 1 ]; then
@@ -130,7 +131,8 @@ _claude_sync_kind() {
             [ "$4" = 1 ] && ux_info "  would link: $_csk_link -> $_csk_real"
         elif mkdir -p "$3" && _claude_sync_link "$_csk_real" "$_csk_n" "$3" "$4"; then
             _cs_linked=$((_cs_linked + 1))
-            _cs_owned="$_cs_owned$2/$_csk_n
+            # Only links this run made are recorded: an existing one is not ours.
+            _cs_owned="$_cs_owned$2/$_csk_n	$_csk_real
 "
         else
             ux_error "  link failed: $_csk_link -> $_csk_real"
@@ -155,29 +157,28 @@ _claude_sync_link() {
 # _claude_sync_records <sync|unsync> <plan|apply> "<kinds>" <verbose> — walk the
 # manifest links (_cs_recorded) of one account (_cs_cdir). In scope (kind and
 # --match): unsync removes the symlink; sync prunes it once its ~/.claude source
-# is gone. Real files/dirs are never touched. Out-of-scope and kept records go
-# to _cs_keep. Counts into _cs_removed / _cs_pruned.
+# is gone. Only a symlink still pointing at the recorded target is removed; real
+# files/dirs and repointed links are left and forgotten. Out-of-scope and kept
+# records go to _cs_keep. Counts into _cs_removed / _cs_pruned.
 _claude_sync_records() {
     _cs_keep=""
-    while IFS= read -r _csr_rel; do
+    while IFS="	" read -r _csr_rel _csr_target; do
         [ -n "$_csr_rel" ] || continue
         _csr_link="$_cs_cdir/$_csr_rel"
         case "$3" in *" ${_csr_rel%%/*} "*) _csr_in=1 ;; *) _csr_in=0 ;; esac
         if [ "$_csr_in" = 0 ] || ! _claude_sync_match "${_csr_rel#*/}" ||
             { [ "$1" = sync ] && [ -e "$HOME/.claude/$_csr_rel" ]; }; then
-            _cs_keep="$_cs_keep$_csr_rel
+            _cs_keep="$_cs_keep$_csr_rel	$_csr_target
 "
             continue
         fi
-        [ -L "$_csr_link" ] || continue
-        # A link the user repointed (link --force, by hand) is no longer ours.
-        if [ -e "$HOME/.claude/$_csr_rel" ] &&
-            [ "$(readlink -f "$_csr_link" 2>/dev/null)" != "$(readlink -f "$HOME/.claude/$_csr_rel")" ]; then
+        # Gone, replaced, or repointed (link --force, by hand): no longer ours.
+        if [ ! -L "$_csr_link" ] || [ "$(readlink "$_csr_link")" != "$_csr_target" ]; then
             continue
         fi
         if [ "$2" = plan ]; then
             _cs_pruned=$((_cs_pruned + 1))
-            ux_info "  would prune: $_csr_link"
+            [ -n "$_cs_quiet" ] || ux_info "  would prune: $_csr_link"
         elif rm -f "$_csr_link"; then
             if [ "$1" = sync ]; then
                 _cs_pruned=$((_cs_pruned + 1))
@@ -188,7 +189,7 @@ _claude_sync_records() {
             fi
         else
             ux_error "  rm failed: $_csr_link"
-            _cs_keep="$_cs_keep$_csr_rel
+            _cs_keep="$_cs_keep$_csr_rel	$_csr_target
 "
             _cs_fail=1
         fi
@@ -237,9 +238,9 @@ CUK_LINKS
 
 # _claude_sync_hooks <plan|merge|remove> <dst settings.local.json> — counts into
 # _cs_hooks. settings.json is never written: setup overwrites it from the SSOT.
+# A missing ~/.claude/settings.json reads as no external hooks, so recorded
+# hooks are still pruned or removed.
 _claude_sync_hooks() {
-    # remove works from the manifest, so a vanished source must not block it.
-    [ "$1" = remove ] || [ -f "$HOME/.claude/settings.json" ] || return 0
     if [ -L "$2" ]; then
         ux_warning "  refuse: $2 is a symlink, not written"
         _cs_conflict=$((_cs_conflict + 1))
@@ -267,6 +268,7 @@ _claude_sync_hooks() {
 # Totals: _cs_hooks_total. rc 1 only when a link or a write failed.
 _claude_sync_run() {
     _cs_hooks_total=0
+    _cs_quiet="${5-}"
     if [ "$(_dotfiles_setup_mode_accounts)" = "single" ]; then
         [ -n "${5-}" ] || ux_info "internal mode - single account (~/.claude), nothing to sync"
         return 0
@@ -316,13 +318,9 @@ _claude_sync_run() {
                 _claude_sync_kind "$2" "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
             fi
         done
-        # Record links only from a run that saw every candidate a legacy account
-        # may hold; a partial run would forget the unseen ones.
-        _cs_full=0
-        case "$1:${_cs_match:-}:$3" in
-            sync::*" skills "*) case "$3" in *" agents "*) _cs_full=1 ;; esac ;;
-        esac
-        if [ "$2" = apply ] && { [ "$_cs_mfrc" = 0 ] || { [ "$_cs_mfrc" = 1 ] && [ "$_cs_full" = 1 ]; }; }; then
+        # Nothing recorded and nothing made: leave the key absent, so unsync keeps
+        # the pre-#2530 fallback for this account.
+        if [ "$2" = apply ] && { [ "$_cs_mfrc" = 0 ] || { [ "$_cs_mfrc" = 1 ] && [ -n "$_cs_owned" ]; }; }; then
             printf '%s%s' "$_cs_keep" "$_cs_owned" | _claude_sync_mf set-links "$_cs_mf" || _cs_fail=1
         fi
         _cs_keep=""
@@ -423,7 +421,7 @@ _claude_sync_setup() {
     _cs_match=""
     _claude_sync_run sync plan " skills agents hooks " 0 quiet || return 0
     if [ "${_cs_total:-0}" -gt 0 ]; then
-        ux_info "External ~/.claude skills/agents/hooks are not in every account yet - run: claude-accounts sync --apply"
+        ux_info "Accounts are out of sync with ~/.claude skills/agents/hooks (missing or stale) - run: claude-accounts sync --apply"
     fi
     return 0
 }

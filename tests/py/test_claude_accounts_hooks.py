@@ -103,6 +103,36 @@ def test_match_filters_hooks_by_script_basename(tmp_path: Path) -> None:
     assert commands(tmp_path) == ["guard.sh"]
 
 
+def test_hook_already_in_dst_is_not_recorded(tmp_path: Path) -> None:
+    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}
+    seed(tmp_path, {"hooks": {"PreToolUse": [guard]}})
+    assert run_mf("merge", tmp_path) == (0, "1 0")
+    assert run_mf("remove", tmp_path) == (0, "1 0")
+    assert commands(tmp_path) == ["guard.sh"]
+
+
+def manifest_cli(op: str, mf: Path, stdin: str = "") -> tuple[int, str]:
+    proc = subprocess.run(
+        [sys.executable, "-E", "-s", "-m", "dotfiles_tools.claude_accounts.manifest", op, str(mf)],
+        input=stdin,
+        capture_output=True,
+        text=True,
+        cwd=ROOT / "tools/py",
+        check=False,
+    )
+    return proc.returncode, proc.stdout
+
+
+def test_manifest_links_roundtrip_rejects_paths_outside_skills_and_agents(tmp_path: Path) -> None:
+    mf = tmp_path / "mf.json"
+    assert manifest_cli("links", mf) == (1, "")
+    lines = "skills/x\t/s/x\nagents/y.md\t/s/y.md\nskills/../../etc\t/e\n../z\t/z\nskills/..\t/d\nnotab\n"
+    assert manifest_cli("set-links", mf, lines) == (0, "")
+    assert manifest_cli("links", mf) == (0, "agents/y.md\t/s/y.md\nskills/x\t/s/x\n")
+    mf.write_text("{broken")
+    assert manifest_cli("links", mf)[0] == 2
+
+
 def plugin_names(kind: str, plugins: Path) -> list[str]:
     proc = subprocess.run(
         [sys.executable, "-E", "-s", "-m", "dotfiles_tools.claude_accounts.plugins", kind, str(plugins)],

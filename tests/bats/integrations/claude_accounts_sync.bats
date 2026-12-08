@@ -447,6 +447,66 @@ PY
     assert_line "SessionStart||$gsd"
 }
 
+@test "a link that already existed before sync is not recorded, so unsync keeps it" {
+    mkdir -p "$P/skills"
+    ln -s "$SRC/skills/x" "$P/skills/x"
+    ca sync --apply
+    assert_success
+    ca unsync
+    assert_success
+    [ "$(readlink "$P/skills/x")" = "$SRC/skills/x" ]
+    [ ! -L "$K/skills/x" ] && [ ! -L "$P/agents/y.md" ]
+}
+
+@test "a recorded link the user repointed is neither pruned nor unsynced" {
+    ca sync --apply
+    assert_success
+    ln -sfn /elsewhere/mine "$P/skills/x"
+    rm -rf "$SRC/skills/x"
+    ca sync --apply
+    assert_success
+    [ "$(readlink "$P/skills/x")" = /elsewhere/mine ]
+    [ ! -L "$K/skills/x" ]
+    ca unsync
+    [ "$(readlink "$P/skills/x")" = /elsewhere/mine ]
+}
+
+@test "--only skills on a fresh account still records its links for a later prune" {
+    ca sync --apply --only skills
+    assert_success
+    rm -rf "$SRC/skills/x"
+    ca sync --apply --only skills
+    assert_success
+    [ ! -L "$P/skills/x" ] && [ ! -L "$K/skills/x" ]
+}
+
+@test "recorded hooks are pruned even when ~/.claude/settings.json is gone" {
+    ca sync --apply
+    assert_success
+    rm -f "$SRC/settings.json"
+    ca sync --apply
+    assert_success
+    run hook_cmds "$P/settings.local.json"
+    assert_output "Stop||mine.sh"
+}
+
+@test "--match requires a glob" {
+    ca unsync --match
+    assert_failure
+    assert_output --partial "--match requires a glob"
+}
+
+@test "an unreadable manifest fails and leaves the links alone" {
+    ca sync --apply
+    assert_success
+    printf '{broken' >"$P/$MF"
+    ca unsync
+    assert_failure
+    assert_output --partial "unreadable manifest"
+    [ -L "$P/skills/x" ]
+    [ ! -L "$K/skills/x" ]
+}
+
 @test "unsync without a manifest (synced before #2530) falls back to the source-derived set" {
     ca sync --apply
     assert_success

@@ -14,8 +14,9 @@ Usage: python3 -E -s -m dotfiles_tools.claude_accounts.hooks <op> <src> <ssot> <
 
 --manifest (#2530) records the hooks merge added (manifest.py). remove then
 drops only recorded hooks, and merge/plan also prune recorded hooks that left
-<src>. Without the manifest's "hooks" key (synced before #2530) the recorded
-set is the external hooks already in <dst>. Output becomes "<count> <pruned>".
+<src>. A hook already in <dst> is never recorded: sync did not add it. Without
+the manifest's "hooks" key (nothing recorded yet) remove falls back to every
+external hook, as before #2530. Output becomes "<count> <pruned>".
 --match keeps only hooks with a command word whose basename matches the glob
 (`gsd-*` for node "/x/hooks/gsd-check.js").
 
@@ -34,6 +35,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import os
+import shlex
 import shutil
 import sys
 import tempfile
@@ -155,7 +157,10 @@ def matches(key: Key, pattern: str | None) -> bool:
     """True when a word of the hook command has a basename matching pattern."""
     if pattern is None:
         return True
-    words = (w.strip("\"'") for w in key[2].split())
+    try:
+        words = shlex.split(key[2])
+    except ValueError:  # unbalanced quotes: fall back to plain words
+        words = [w.strip("\"'") for w in key[2].split()]
     return any(fnmatch.fnmatchcase(os.path.basename(w), pattern) for w in words if w)
 
 
@@ -189,29 +194,31 @@ def main(argv: list[str]) -> int:
         dst = _load(dst_path)
         mf = manifest.load(mf_path) if mf_path else {}
         raw = mf.get("hooks")
+        legacy = not isinstance(raw, list)
+        recorded: set[Key] = set()
         if isinstance(raw, list):
-            recorded: set[Key] = {(str(k[0]), str(k[1]), str(k[2])) for k in raw if isinstance(k, list) and len(k) == 3}
-        else:  # legacy: no record, the old source-derived guess
-            recorded = ext_keys & _keys(dst)
+            recorded = {(str(k[0]), str(k[1]), str(k[2])) for k in raw if isinstance(k, list) and len(k) == 3}
         scoped = {k for k in recorded if matches(k, pattern)}
         pruned = 0
         if op == "remove":
-            drop = scoped if mf_path else ext_keys
-            count = remove(dst, drop)
-            recorded -= drop
+            # Nothing recorded yet: the pre-#2530 source-derived set.
+            dropped = ext_keys if legacy else scoped
+            count = remove(dst, dropped)
         else:
-            stale = scoped - ext_keys if mf_path else set()
-            pruned = remove(dst, stale) if stale else 0
-            recorded -= stale
+            dropped = scoped - ext_keys
+            pruned = remove(dst, dropped) if dropped else 0
             have = _keys(dst)
             count = merge(dst, ext)
             recorded |= ext_keys - have
-        if op != "plan":
-            # Record first: a hook written but not recorded could never be unsynced.
+        final = recorded - dropped
+        if op != "plan" and (count or pruned):
+            # The record is a superset of <dst> while it is written: a hook in
+            # <dst> but not recorded could never be unsynced, the reverse is a no-op.
             if mf_path:
-                manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in recorded)})
-            if count or pruned:
-                _write(dst_path, dst)
+                manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in final | dropped)})
+            _write(dst_path, dst)
+        if op != "plan" and mf_path and (final or not legacy or count or pruned):
+            manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in final)})
     except (OSError, ValueError) as e:
         print(f"cannot read JSON: {e}", file=sys.stderr)
         return 2
