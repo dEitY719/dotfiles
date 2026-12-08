@@ -9,7 +9,7 @@
 #
 # 5단계 오케스트레이션:
 #   1. 사전 가드: upstream 리모트 존재 + 현재 브랜치 = main + upstream 에 main ref 존재
-#   2. git fetch upstream main + git fetch origin main
+#   2. 각 리모트에서 git fetch <remote> main + git remote prune <remote>
 #   3. git merge --no-edit origin/main     ← 충돌 지점 A
 #   4. git merge --no-edit upstream/main   ← 충돌 지점 B
 #   5. git push origin main                ← 거부 지점 C
@@ -50,10 +50,11 @@ BOLD=$'\033[1m'
 DIM=$'\033[2m'
 GREEN=$'\033[32m'
 RED=$'\033[31m'
+YELLOW=$'\033[33m'
 RESET=$'\033[0m'
 QUIET=1 # 1 = 부가 출력을 dim 요약으로 접는다
 if [[ ! -t 1 || -n "${NO_COLOR-}" ]]; then
-    BOLD="" DIM="" GREEN="" RED="" RESET=""
+    BOLD="" DIM="" GREEN="" RED="" YELLOW="" RESET=""
     QUIET=0
 fi
 
@@ -105,7 +106,7 @@ show_output() {
 # 끝까지 안 보이면 안 된다) 로그에도 남기고, quiet 는 캡처해 성공이면 dim 요약, 실패면 전체를 보인다.
 # 반환값 = git 종료 상태.
 git_run() {
-    local fd="$1" out
+    local fd="$1" out line
     shift
     if ((QUIET == 0)); then
         "$@" 2>&1 | tee -a "${LOG_FILE:-/dev/null}" >&"$fd"
@@ -113,6 +114,14 @@ git_run() {
         return "${PIPESTATUS[0]}"
     fi
     if out=$("$@" 2>&1); then
+        if [[ "${1-}" == git && "${2-}" == remote && "${3-}" == prune ]]; then
+            [[ -z "$out" ]] || to_log "$out"
+            while IFS= read -r line; do
+                [[ "$line" == *'[pruned]'* ]] || continue
+                printf '%s    %s%s\n' "$DIM" "$line" "$RESET" >&"$fd"
+            done <<<"$out"
+            return 0
+        fi
         show_output "$out" "$fd"
         return 0
     fi
@@ -328,15 +337,21 @@ fi
 
 log_start "git sync — ${INT_REF} + ${EXT_REF} → 로컬 ${BRANCH}, 이후 ${INTERNAL_REMOTE}/${BRANCH} push"
 
-# ── 2. Fetch (stale ref 로 merge 하면 고유분을 놓치므로 실패 시 즉시 중단) ──
+# ── 2. Fetch + prune (fetch 실패 시 즉시 중단, prune 실패는 계속) ──
 # fetch 순서는 merge 순서와 일부러 반대다 — 먼저 병합할 origin 을 마지막에 받아
-# 두 명령 사이 창을 최소화한다(그만큼 남의 최신 push 를 놓칠 확률이 낮아진다).
+# 두 명령 사이 창을 줄인다. origin prune 에 걸리는 시간만큼 그 창은 늘어난다.
+prune_failed=0
 for remote in "$EXTERNAL_REMOTE" "$INTERNAL_REMOTE"; do
     log_step "git fetch $remote $BRANCH"
     # git 은 fetch·push 결과를 stderr 로 쓰므로 passthrough 도 fd 2 로 흘린다(종전과 같은 스트림).
     git_run 2 git fetch "$remote" "$BRANCH" || {
         log_fail "$remote fetch 실패."
         exit 1
+    }
+    log_step "git remote prune $remote"
+    git_run 2 git remote prune "$remote" || {
+        prune_failed=1
+        log_info "$remote prune 실패 — 이번 sync는 그대로 진행합니다."
     }
 done
 
@@ -356,6 +371,10 @@ git_run 2 git push "$INTERNAL_REMOTE" "$BRANCH" || push_ok=0
 QUIET=$quiet_saved
 if ((push_ok)); then
     log_done "git sync 완료 — 로컬 ${BRANCH} 동기화 + ${INTERNAL_REMOTE}/${BRANCH} push 성공."
+    if ((prune_failed)); then
+        printf '%s  %s경고%s%s: 일부 리모트 정리에 실패했습니다. 다음 git sync에서 다시 시도합니다.%s\n' "$DIM" "$YELLOW" "$RESET" "$DIM" "$RESET"
+        to_log "  경고: 일부 리모트 정리에 실패했습니다. 다음 git sync에서 다시 시도합니다."
+    fi
 else
     log_fail "push 거부 (지점 C) — ${INTERNAL_REMOTE}/${BRANCH} push 가 거부되었습니다."
     log_info "원인 1) ${INTERNAL_REMOTE}/${BRANCH} 이 그새 앞서감(non-fast-forward) → git sync 재실행 시"
