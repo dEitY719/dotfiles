@@ -547,6 +547,11 @@ claude_accounts_init() {
         _claude_account_setup_one "$_cai_acct" "$_cai_cdir"
     done
 
+    # #2525: read-only sync preview + hint; applying stays an explicit command.
+    command -v _claude_sync_setup >/dev/null 2>&1 ||
+        . "${SHELL_COMMON:-${DOTFILES_ROOT:-$HOME/dotfiles}/shell-common}/tools/custom/lib/claude_accounts_sync.sh"
+    _claude_sync_setup
+
     ux_success "All accounts ready"
 }
 
@@ -940,6 +945,10 @@ _claude_accounts_help() {
     ux_info "  link [<src>] [--name <n>] [--dry-run|--apply] [--force] | link --list"
     ux_info "                Symlink an external skill into every account (issue #1847)"
     ux_info "  unlink <name> Remove that skill symlink from every account (symlinks only)"
+    ux_info "  sync [--apply] [--only skills,agents,hooks] [--include-plugin-dupes] [-v] | sync --list"
+    ux_info "                Propagate ~/.claude skills, agents and hooks into every account"
+    ux_info "                (dry-run unless --apply; plugin-provided names skipped; setup only previews) (issue #2525)"
+    ux_info "  unsync [--only ...]  Remove only what sync added (its symlinks and hooks)"
     ux_info "  -h|--help     This help"
     ux_info ""
     ux_info "Env vars:"

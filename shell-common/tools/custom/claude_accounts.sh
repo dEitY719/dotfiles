@@ -1,15 +1,15 @@
 #!/bin/bash
 # shell-common/tools/custom/claude_accounts.sh
-# Claude Code multi-account management (claude-accounts): status, setup, migrate, rollback, repair, link, unlink.
+# Claude Code multi-account management (claude-accounts): status, setup, migrate, rollback, repair, link, unlink, sync, unsync.
 #
 # The `claude_accounts` function in tools/integrations/claude.sh delegates
 # here (#2146): the subcommands never change the parent shell's state
 # (docs/.ssot/command-delivery-model.md §3), so their bodies need not be
 # parsed at every interactive shell start. Bodies live in
-# lib/claude_accounts_{auth,lifecycle,skills}.sh, which claude/setup.sh also
+# lib/claude_accounts_{auth,lifecycle,skills,sync}.sh, which claude/setup.sh also
 # sources directly.
 #
-# Usage: claude_accounts.sh [status|list|setup|migrate|rollback|repair|link|unlink|-h|--help]
+# Usage: claude_accounts.sh [status|list|setup|migrate|rollback|repair|link|unlink|sync|unsync|-h|--help]
 
 # Keep the caller's DOTFILES_ROOT: an interactive shell has already
 # canonicalized it to the main worktree (#589), and the setup/repair links are
@@ -32,7 +32,7 @@ fi
 . "${SHELL_COMMON}/functions/mount.sh" || exit 1
 # shellcheck source=/dev/null
 . "${SHELL_COMMON}/lib/skill_sources.sh" || exit 1
-for _ca_lib in claude_accounts_auth claude_accounts_lifecycle claude_accounts_skills; do
+for _ca_lib in claude_accounts_auth claude_accounts_lifecycle claude_accounts_skills claude_accounts_sync; do
     # shellcheck source=/dev/null
     . "${SHELL_COMMON}/tools/custom/lib/${_ca_lib}.sh" || exit 1
 done
@@ -48,6 +48,8 @@ main() {
         repair)         shift; claude_accounts_repair "$@" ;;
         link)           shift; claude_accounts_link "$@" ;;
         unlink)         shift; claude_accounts_unlink "$@" ;;
+        sync)           shift; claude_accounts_sync "$@" ;;
+        unsync)         shift; claude_accounts_unsync "$@" ;;
         -h|--help|help) _claude_accounts_help ;;
         *)              ux_error "Unknown subcommand: $1"; _claude_accounts_help; return 1 ;;
     esac
