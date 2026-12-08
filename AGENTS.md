@@ -66,7 +66,7 @@ From the /correct audit (#2367, #2368) — each rule pairs with the check that f
 - **[Shell Common](./shell-common/AGENTS.md)** — POSIX-compatible shared utilities (env, aliases, functions, tools, projects)
 - **[Git Hooks & Config](./git/AGENTS.md)** — Hook system, git config, and hook documentation
 - **[Claude Code](./claude/AGENTS.md)** — Claude Code settings, multi-account routing, plugin list (skills live in marketplace repos, #1680)
-- **[graphify](./graphify/AGENTS.md)** — graphify knowledge-graph skill install + per-account links (manual opt-in)
+- **[graphify](./graphify/AGENTS.md)** — graphify skill install + per-account links · **[gsd](./gsd/AGENTS.md)** — GSD skills/agents/hooks per account (both manual opt-in)
 - **[Python Tests](./tests/AGENTS.md)** — pytest suite and cross-shell compatibility checks
 - **[Documentation](./docs/AGENTS.md)** — Project docs: policy SSOT, requirements, ADR, guides
 - **[Hermes](./hermes/AGENTS.md)** — Hermes Agent install + config SSOT
