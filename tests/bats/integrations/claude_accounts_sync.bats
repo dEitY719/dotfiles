@@ -331,6 +331,133 @@ seed_plugin() {
     [ ! -L "$P/skills/brainstorming" ] && [ ! -L "$P/skills/x" ]
 }
 
+# --- manifest (#2530): sync records what it made; unsync/prune use only that ---
+
+MF=.claude-accounts-sync.json
+
+# drop_src_hook <command> — the installer update/removal: the hook leaves ~/.claude.
+drop_src_hook() {
+    python3 - "$SRC/settings.json" "$1" <<'PY'
+import json, sys
+p, cmd = sys.argv[1], sys.argv[2]
+d = json.load(open(p))
+for e in list(d["hooks"]):
+    d["hooks"][e] = [g for g in d["hooks"][e] if all(h["command"] != cmd for h in g["hooks"])]
+    if not d["hooks"][e]:
+        del d["hooks"][e]
+json.dump(d, open(p, "w"), indent=2)
+PY
+}
+
+# add_hook <settings file> <event> <command>
+add_hook() {
+    python3 - "$1" "$2" "$3" <<'PY'
+import json, os, sys
+p, e, cmd = sys.argv[1:]
+d = json.load(open(p)) if os.path.exists(p) else {}
+d.setdefault("hooks", {}).setdefault(e, []).append({"hooks": [{"type": "command", "command": cmd}]})
+json.dump(d, open(p, "w"), indent=2)
+PY
+}
+
+@test "sync --apply writes a per-account manifest of its links and hooks" {
+    ca sync --apply
+    assert_success
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(sorted(d["links"])); print(len(d["hooks"]))' "$P/$MF"
+    assert_line "['agents/y.md', 'skills/x']"
+    assert_line "2"
+}
+
+@test "(a) a hook gone from ~/.claude is pruned by the next sync --apply (dry-run shows it)" {
+    ca sync --apply
+    assert_success
+    drop_src_hook "$EXT_SESSION"
+    ca sync
+    assert_success
+    assert_output --partial "pruned=1"
+    run hook_cmds "$P/settings.local.json"
+    assert_line "SessionStart||$EXT_SESSION"
+    ca sync --apply
+    assert_success
+    local a
+    for a in "$P" "$K"; do
+        run hook_cmds "$a/settings.local.json"
+        refute_output --partial "ext-session"
+        assert_line "PreToolUse|Write|Edit|$EXT_PRE"
+    done
+    run hook_cmds "$P/settings.local.json"
+    assert_line "Stop||mine.sh"
+}
+
+@test "a skill gone from ~/.claude has its (now broken) link pruned by sync --apply" {
+    ca sync --apply
+    assert_success
+    rm -rf "$SRC/skills/x"
+    ca sync
+    assert_output --partial "would prune: $P/skills/x"
+    [ -L "$P/skills/x" ]
+    ca sync --apply
+    assert_success
+    [ ! -L "$P/skills/x" ] && [ ! -L "$K/skills/x" ]
+    [ -L "$P/agents/y.md" ]
+}
+
+@test "(b) a manual hook not in the manifest survives unsync even when ~/.claude has the same command" {
+    ca sync --apply
+    assert_success
+    add_hook "$P/settings.local.json" Notification "manual.sh"
+    add_hook "$SRC/settings.json" Notification "manual.sh"
+    ca sync --apply
+    assert_success
+    ca unsync
+    assert_success
+    run hook_cmds "$P/settings.local.json"
+    assert_line "Notification||manual.sh"
+    refute_output --partial "ext-session"
+    # In work, sync added it, so unsync takes it back.
+    run hook_cmds "$K/settings.local.json"
+    refute_output --partial "manual.sh"
+}
+
+@test "(c) unsync --match 'gsd-*' removes only the GSD skills, agents and hooks" {
+    local gsd='node "/opt/gsd/hooks/gsd-check-update.js"'
+    mkdir -p "$SRC/skills/gsd-plan"
+    : >"$SRC/skills/gsd-plan/SKILL.md"
+    printf -- '---\nname: gsd-exec\n---\n' >"$SRC/agents/gsd-exec.md"
+    add_hook "$SRC/settings.json" SessionStart "$gsd"
+    ca sync --apply
+    assert_success
+    [ -L "$P/skills/gsd-plan" ] && [ -L "$K/agents/gsd-exec.md" ]
+    ca unsync --match 'gsd-*'
+    assert_success
+    local a
+    for a in "$P" "$K"; do
+        [ ! -L "$a/skills/gsd-plan" ] && [ ! -L "$a/agents/gsd-exec.md" ]
+        [ -L "$a/skills/x" ] && [ -L "$a/agents/y.md" ]
+        run hook_cmds "$a/settings.local.json"
+        refute_output --partial "gsd-check-update"
+        assert_line "SessionStart||$EXT_SESSION"
+    done
+    # sync --match applies one tool only.
+    ca sync --apply --match 'gsd-*'
+    assert_success
+    assert_output --partial "personal: linked=2"
+    [ -L "$P/skills/gsd-plan" ]
+    run hook_cmds "$P/settings.local.json"
+    assert_line "SessionStart||$gsd"
+}
+
+@test "unsync without a manifest (synced before #2530) falls back to the source-derived set" {
+    ca sync --apply
+    assert_success
+    rm -f "$P/$MF" "$K/$MF"
+    ca unsync
+    assert_success
+    [ ! -L "$P/skills/x" ] && [ ! -L "$K/agents/y.md" ]
+    run hook_cmds "$P/settings.local.json"
+    assert_output "Stop||mine.sh"
+}
+
 @test "--help documents sync and unsync" {
     ca --help
     assert_success

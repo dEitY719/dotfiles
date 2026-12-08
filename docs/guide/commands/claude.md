@@ -79,8 +79,8 @@
 - **claude-accounts link [--apply]** — Fan out all of ~/.claude/skills/* (dry-run unless --apply)
 - **claude-accounts link --list** — Show external skill links per account, BROKEN ones marked
 - **claude-accounts unlink <name>** — Remove that skill symlink from every account (never real dirs)
-- **claude-accounts sync [--apply]** — Propagate ~/.claude skills, agents and hooks into every account (dry-run unless --apply; plugin-provided names skipped unless --include-plugin-dupes; --only, --list)
-- **claude-accounts unsync** — Remove only the symlinks and hooks sync added (--only)
+- **claude-accounts sync [--apply]** — Propagate ~/.claude skills, agents and hooks into every account (dry-run unless --apply; plugin-provided names skipped unless --include-plugin-dupes; --apply prunes entries gone from ~/.claude; --only, --match, --list)
+- **claude-accounts unsync** — Remove only the symlinks and hooks sync recorded (--only, --match)
 - **skills-register <git-url>** — Register a non-github.com marketplace (all its plugins) in company/ manifest + PR; re-run updates the URL only; install via skills-sync --restore (--remove, --dry-run)
 - Skills location: ~/.claude/skills/
 
