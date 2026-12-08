@@ -206,14 +206,15 @@ def main(argv: list[str]) -> int:
             have = _keys(dst)
             count = merge(dst, ext)
             recorded |= ext_keys - have
+        if op != "plan":
+            # Record first: a hook written but not recorded could never be unsynced.
+            if mf_path:
+                manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in recorded)})
+            if count or pruned:
+                _write(dst_path, dst)
     except (OSError, ValueError) as e:
         print(f"cannot read JSON: {e}", file=sys.stderr)
         return 2
-    if op != "plan":
-        if count or pruned:
-            _write(dst_path, dst)
-        if mf_path:
-            manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in recorded)})
     print(f"{count} {pruned}" if mf_path else count)
     return 0
 

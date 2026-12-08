@@ -180,6 +180,11 @@ _claude_sync_records() {
                 ;;
         esac
         [ -L "$_csr_link" ] || continue
+        # A link the user repointed (link --force, by hand) is no longer ours.
+        if [ -e "$HOME/.claude/$_csr_rel" ] &&
+            [ "$(readlink -f "$_csr_link" 2>/dev/null)" != "$(readlink -f "$HOME/.claude/$_csr_rel")" ]; then
+            continue
+        fi
         if [ "$2" = plan ]; then
             _cs_pruned=$((_cs_pruned + 1))
             ux_info "  would prune: $_csr_link"
@@ -243,7 +248,8 @@ CUK_LINKS
 # _claude_sync_hooks <plan|merge|remove> <dst settings.local.json> — counts into
 # _cs_hooks. settings.json is never written: setup overwrites it from the SSOT.
 _claude_sync_hooks() {
-    [ -f "$HOME/.claude/settings.json" ] || return 0
+    # remove works from the manifest, so a vanished source must not block it.
+    [ "$1" = remove ] || [ -f "$HOME/.claude/settings.json" ] || return 0
     if [ -L "$2" ]; then
         ux_warning "  refuse: $2 is a symlink, not written"
         _cs_conflict=$((_cs_conflict + 1))
