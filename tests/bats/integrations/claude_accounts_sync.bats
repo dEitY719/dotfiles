@@ -1,0 +1,361 @@
+#!/usr/bin/env bats
+# tests/bats/integrations/claude_accounts_sync.bats
+# claude-accounts sync / unsync (issue #2525): propagate what external
+# installers put only in ~/.claude (skills, agents, hooks) into every account.
+
+load '../test_helper'
+
+SCRIPT="${DOTFILES_ROOT}/shell-common/tools/custom/claude_accounts.sh"
+EXT_PRE='node "/opt/ext/hooks/ext-guard.js"'
+EXT_SESSION='bash "/opt/ext/hooks/ext-session.sh"'
+
+setup() {
+    setup_isolated_home
+    SRC="$HOME/.claude"
+    P="$HOME/.claude-personal"
+    K="$HOME/.claude-work"
+    WS="$HOME/ws"
+    mkdir -p "$SRC/skills/x" "$SRC/agents" "$P" "$K" "$WS/repo/skills/wsk"
+    : >"$SRC/skills/x/SKILL.md"
+    printf -- '---\nname: y\n---\nagent y\n' >"$SRC/agents/y.md"
+    # Not an agent definition (no frontmatter): never linked.
+    printf '# notes\n' >"$SRC/agents/README.md"
+    : >"$WS/repo/skills/wsk/SKILL.md"
+    # Workspace-backed entry: plugin-loaded, never fanned out.
+    ln -s "$WS/repo/skills/wsk" "$SRC/skills/wsk"
+
+    # ~/.claude/settings.json = one SSOT hook (copied verbatim) + two external ones.
+    python3 - "$DOTFILES_ROOT/claude/settings.json" "$SRC/settings.json" "$EXT_PRE" "$EXT_SESSION" <<'PY'
+import json, sys
+ssot = json.load(open(sys.argv[1]))
+data = {"hooks": {
+    "PostToolUse": ssot["hooks"]["PostToolUse"],
+    "PreToolUse": [{"matcher": "Write|Edit", "hooks": [{"type": "command", "command": sys.argv[3]}]}],
+    "SessionStart": [{"hooks": [{"type": "command", "command": sys.argv[4]}]}],
+}, "statusLine": {"type": "command", "command": "src-hud"}, "enabledPlugins": {"src@m": True}}
+json.dump(data, open(sys.argv[2], "w"), indent=2)
+PY
+
+    # personal already has local settings; work has none (and no skills/ or agents/).
+    cat >"$P/settings.local.json" <<'JSON'
+{
+  "model": "opus",
+  "env": {"A": "1"},
+  "skillOverrides": {"s": "off"},
+  "statusLine": {"type": "command", "command": "my-hud"},
+  "enabledPlugins": {"mine@m": true},
+  "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine.sh"}]}]}
+}
+JSON
+    cp "$P/settings.local.json" "$HOME/personal.orig.json"
+}
+
+teardown() {
+    teardown_isolated_home
+}
+
+ca() {
+    run env WORKSPACE_ROOT="$WS" CLAUDE_ENABLED_ACCOUNTS="personal work" "$SCRIPT" "$@"
+}
+
+# Everything under both accounts: path, type, mtime, size, link target, content hash.
+snap() {
+    (cd "$HOME" && find .claude-personal .claude-work -printf '%p %y %T@ %s %l\n' | sort
+        find .claude-personal .claude-work -type f -exec sha256sum {} + | sort)
+}
+
+# hook_cmds <file> — every hook as "event|matcher|command", one per line.
+hook_cmds() {
+    python3 - "$1" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for e, gs in d.get("hooks", {}).items():
+    for g in gs:
+        for h in g.get("hooks", []):
+            print(f"{e}|{g.get('matcher', '')}|{h['command']}")
+PY
+}
+
+@test "sync (dry-run default) plans but changes nothing" {
+    local before
+    before="$(snap)"
+    ca sync
+    assert_success
+    assert_output --partial "dry-run"
+    assert_output --partial "personal: linked=2"
+    [ "$(snap)" = "$before" ]
+    [ ! -e "$K/skills" ] && [ ! -e "$K/settings.local.json" ]
+}
+
+@test "sync --apply links skills + agents (creating dirs) and merges external hooks" {
+    ca sync --apply
+    assert_success
+    local a
+    for a in "$P" "$K"; do
+        [ -d "$a/skills" ] && [ -d "$a/agents" ]
+        [ "$(readlink "$a/skills/x")" = "$SRC/skills/x" ]
+        [ "$(readlink "$a/agents/y.md")" = "$SRC/agents/y.md" ]
+        [ ! -e "$a/agents/README.md" ]
+        run hook_cmds "$a/settings.local.json"
+        assert_line "PreToolUse|Write|Edit|$EXT_PRE"
+        assert_line "SessionStart||$EXT_SESSION"
+        refute_output --partial "post-bash-dispatch"
+    done
+}
+
+@test "second sync --apply is a byte + mtime no-op" {
+    ca sync --apply
+    assert_success
+    local before
+    before="$(snap)"
+    sleep 1
+    ca sync --apply
+    assert_success
+    assert_output --partial "Nothing to do"
+    [ "$(snap)" = "$before" ]
+}
+
+@test "workspace-backed skill is never propagated" {
+    ca sync --apply
+    assert_success
+    [ ! -e "$P/skills/wsk" ] && [ ! -L "$P/skills/wsk" ]
+    [ ! -e "$K/skills/wsk" ] && [ ! -L "$K/skills/wsk" ]
+}
+
+@test "real file/dir and foreign symlink are preserved with a warning" {
+    mkdir -p "$P/skills/x" "$K/agents"
+    : >"$P/skills/x/mine"
+    ln -s /elsewhere/y.md "$K/agents/y.md"
+    ca sync --apply
+    assert_success
+    assert_output --partial "real file/dir"
+    assert_output --partial "/elsewhere/y.md"
+    assert_output --partial "conflict=1"
+    [ -d "$P/skills/x" ] && [ ! -L "$P/skills/x" ] && [ -e "$P/skills/x/mine" ]
+    [ "$(readlink "$K/agents/y.md")" = "/elsewhere/y.md" ]
+}
+
+@test "other keys, statusLine, enabledPlugins and existing hooks are preserved" {
+    ca sync --apply
+    assert_success
+    run python3 - "$P/settings.local.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+assert d["model"] == "opus" and d["env"] == {"A": "1"} and d["skillOverrides"] == {"s": "off"}
+assert d["statusLine"] == {"type": "command", "command": "my-hud"}
+assert d["enabledPlugins"] == {"mine@m": True}
+assert d["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": "mine.sh"}]}]
+PY
+    assert_success
+    # The account without a settings.local.json gets hooks only.
+    run python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' "$K/settings.local.json"
+    assert_output "['hooks']"
+}
+
+@test "backup is written only when settings.local.json changes" {
+    ca sync --apply
+    assert_success
+    cmp "$P/settings.local.json.bak-sync" "$HOME/personal.orig.json"
+    # No prior file in work: nothing to back up.
+    [ ! -e "$K/settings.local.json.bak-sync" ]
+    rm -f "$P/settings.local.json.bak-sync"
+    ca sync --apply
+    assert_success
+    [ ! -e "$P/settings.local.json.bak-sync" ]
+}
+
+@test "a symlinked settings.local.json is refused, not written" {
+    mv "$P/settings.local.json" "$HOME/real-local.json"
+    ln -s "$HOME/real-local.json" "$P/settings.local.json"
+    ca sync --apply
+    assert_success
+    assert_output --partial "symlink"
+    [ -L "$P/settings.local.json" ]
+    cmp "$HOME/real-local.json" "$HOME/personal.orig.json"
+    # The other account is still synced.
+    run hook_cmds "$K/settings.local.json"
+    assert_line "SessionStart||$EXT_SESSION"
+}
+
+@test "--only skills touches neither agents nor hooks" {
+    ca sync --apply --only skills
+    assert_success
+    [ -L "$P/skills/x" ]
+    [ ! -e "$P/agents" ] && [ ! -e "$K/settings.local.json" ]
+    cmp "$P/settings.local.json" "$HOME/personal.orig.json"
+}
+
+@test "--only rejects an unknown kind" {
+    ca sync --only skills,bogus
+    assert_failure
+    assert_output --partial "bogus"
+}
+
+@test "agent that is a symlink in the source is linked to its final target" {
+    mkdir -p "$HOME/pkg"
+    printf -- '---\nname: z\n---\n' >"$HOME/pkg/z.md"
+    ln -s "$HOME/pkg/z.md" "$SRC/agents/z.md"
+    ca sync --apply --only agents
+    assert_success
+    [ "$(readlink "$P/agents/z.md")" = "$HOME/pkg/z.md" ]
+}
+
+@test "--list reports OK / MISSING / FOREIGN / BROKEN per account" {
+    mkdir -p "$K/agents" "$P/skills"
+    printf 'other\n' >"$HOME/other.md"
+    ln -s "$HOME/other.md" "$K/agents/y.md"
+    ln -s /gone "$P/skills/x"
+    ca sync --apply --only skills
+    ca sync --list
+    assert_success
+    assert_output --partial "OK skills/x"
+    assert_output --partial "BROKEN skills/x -> /gone"
+    assert_output --partial "MISSING agents/y.md"
+    assert_output --partial "FOREIGN agents/y.md"
+    assert_output --partial "hooks: 2 pending"
+}
+
+@test "unsync removes only what sync created" {
+    ca sync --apply
+    assert_success
+    mkdir -p "$P/skills/realdir"
+    ln -s /elsewhere/other "$P/skills/other"
+    ca unsync
+    assert_success
+    [ ! -L "$P/skills/x" ] && [ ! -L "$P/agents/y.md" ] && [ ! -L "$K/skills/x" ]
+    [ -d "$P/skills/realdir" ] && [ -L "$P/skills/other" ]
+    run hook_cmds "$P/settings.local.json"
+    assert_output "Stop||mine.sh"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["model"], d["statusLine"]["command"])' "$P/settings.local.json"
+    assert_output "opus my-hud"
+}
+
+@test "unsync --only agents keeps skills and hooks" {
+    ca sync --apply
+    ca unsync --only agents
+    assert_success
+    [ ! -L "$P/agents/y.md" ] && [ -L "$P/skills/x" ]
+    run hook_cmds "$P/settings.local.json"
+    assert_line "SessionStart||$EXT_SESSION"
+}
+
+@test "internal setup mode: informs and exits 0 without touching anything" {
+    echo internal >"$HOME/.dotfiles-setup-mode"
+    local before
+    before="$(snap)"
+    ca sync --apply
+    assert_success
+    assert_output --partial "internal"
+    [ "$(snap)" = "$before" ]
+}
+
+@test "missing ~/.claude source: informs and exits 0" {
+    rm -rf "$SRC"
+    ca sync --apply
+    assert_success
+    assert_output --partial "nothing to sync"
+    [ ! -e "$P/skills" ]
+}
+
+@test "setup only previews: HOME stays byte-identical and the hint is printed" {
+    rm -rf "$P" "$K"
+    local init='WORKSPACE_ROOT="'"$WS"'" CLAUDE_ENABLED_ACCOUNTS="personal work" CLAUDE_SKIP_BIND_MOUNT=1 claude_accounts_init'
+    run_in_bash "$init"
+    assert_success
+    assert_output --partial "run: claude-accounts sync --apply"
+    [ ! -e "$P/skills/x" ] && [ ! -L "$P/skills/x" ] && [ ! -e "$K/agents" ]
+    run grep -qs "ext-guard" "$P/settings.json" "$P/settings.local.json" "$K/settings.json" "$K/settings.local.json"
+    assert_failure
+    # A second setup with the same pending assets writes nothing at all.
+    local before
+    # Scoped to the Claude dirs: the shell loader itself rewrites ~/.pg_service.conf.
+    before="$(cd "$HOME" && find .claude .claude-* -printf '%p %y %T@ %s %l\n' | sort)"
+    sleep 1
+    run_in_bash "$init"
+    assert_success
+    assert_output --partial "run: claude-accounts sync --apply"
+    [ "$(cd "$HOME" && find .claude .claude-* -printf '%p %y %T@ %s %l\n' | sort)" = "$before" ]
+}
+
+# seed_plugin [--no-manifest] — a plugin providing skill brainstorming in the
+# shared plugins dir (accounts link plugins/ there, as setup does), plus a
+# ~/.claude skill of the same name. A stale cached version provides old-dup.
+seed_plugin() {
+    local shared="$HOME/.claude-shared/plugins" live stale a
+    live="$shared/cache/mkt/sp/2.0"
+    stale="$shared/cache/mkt/sp/1.0"
+    mkdir -p "$live/skills/brainstorming" "$stale/skills/old-dup" \
+        "$SRC/skills/brainstorming" "$SRC/skills/old-dup"
+    : >"$live/skills/brainstorming/SKILL.md"
+    : >"$stale/skills/old-dup/SKILL.md"
+    : >"$SRC/skills/brainstorming/SKILL.md"
+    : >"$SRC/skills/old-dup/SKILL.md"
+    [ "${1-}" = --no-manifest ] ||
+        printf '{"plugins": {"sp@mkt": [{"installPath": "%s"}]}}\n' "$live" >"$shared/installed_plugins.json"
+    for a in "$P" "$K"; do ln -s "$shared" "$a/plugins"; done
+}
+
+@test "plugin-provided skill names are skipped by default (installed versions only)" {
+    seed_plugin
+    ca sync --apply -v
+    assert_success
+    assert_output --partial "plugin-dup=1"
+    assert_output --partial "plugin-dup (skipped): skills/brainstorming"
+    [ ! -e "$P/skills/brainstorming" ] && [ ! -L "$P/skills/brainstorming" ]
+    # Only the installPath version counts: the stale cache entry is linked.
+    [ "$(readlink "$P/skills/old-dup")" = "$SRC/skills/old-dup" ]
+    [ -L "$K/skills/x" ]
+}
+
+@test "--include-plugin-dupes links plugin-provided names too" {
+    seed_plugin
+    ca sync --apply --include-plugin-dupes
+    assert_success
+    assert_output --partial "plugin-dup=0"
+    [ "$(readlink "$P/skills/brainstorming")" = "$SRC/skills/brainstorming" ]
+}
+
+@test "no installed_plugins.json: falls back to scanning the plugin cache" {
+    seed_plugin --no-manifest
+    ca sync --apply
+    assert_success
+    assert_output --partial "plugin-dup=2"
+    [ ! -L "$P/skills/brainstorming" ] && [ ! -L "$P/skills/old-dup" ]
+}
+
+@test "unsync still removes a plugin-dup link sync made with --include-plugin-dupes" {
+    seed_plugin
+    ca sync --apply --include-plugin-dupes
+    ca unsync --only skills
+    assert_success
+    [ ! -L "$P/skills/brainstorming" ] && [ ! -L "$P/skills/x" ]
+}
+
+@test "--help documents sync and unsync" {
+    ca --help
+    assert_success
+    assert_output --partial "sync [--apply]"
+    assert_output --partial "unsync"
+}
+
+@test "zsh: sourced sync applies and is idempotent" {
+    command -v zsh >/dev/null 2>&1 || skip "zsh not installed"
+    local body="
+        . '${DOTFILES_ROOT}/shell-common/tools/ux_lib/ux_lib.sh'
+        . '${DOTFILES_ROOT}/shell-common/util/setup_mode_read.sh'
+        . '${DOTFILES_ROOT}/shell-common/lib/skill_sources.sh'
+        . '${DOTFILES_ROOT}/shell-common/tools/integrations/claude.sh'
+        . '${DOTFILES_ROOT}/shell-common/tools/custom/lib/claude_accounts_sync.sh'
+        claude_accounts_sync \"\$@\""
+    run env WORKSPACE_ROOT="$WS" CLAUDE_ENABLED_ACCOUNTS="personal work" zsh -f -c "$body" zsh --apply
+    assert_success
+    [ "$(readlink "$K/skills/x")" = "$SRC/skills/x" ]
+    [ "$(readlink "$K/agents/y.md")" = "$SRC/agents/y.md" ]
+    [ ! -e "$K/skills/wsk" ]
+    run hook_cmds "$K/settings.local.json"
+    assert_line "PreToolUse|Write|Edit|$EXT_PRE"
+    run env WORKSPACE_ROOT="$WS" CLAUDE_ENABLED_ACCOUNTS="personal work" zsh -f -c "$body" zsh --apply
+    assert_success
+    assert_output --partial "Nothing to do"
+    assert_output --partial "work: linked=0 skipped=2 conflict=0 plugin-dup=0 hooks=0"
+}

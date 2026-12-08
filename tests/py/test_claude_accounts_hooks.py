@@ -1,0 +1,104 @@
+"""dotfiles_tools.claude_accounts.hooks (#2525): external hook merge/remove."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SSOT = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "ssot.sh"}]}]}}
+SRC = {
+    "hooks": {
+        "Stop": [{"hooks": [{"type": "command", "command": "ssot.sh"}, {"type": "command", "command": "ext.sh"}]}],
+        "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}],
+    }
+}
+
+
+def run(op: str, tmp: Path) -> tuple[int, str]:
+    proc = subprocess.run(
+        [sys.executable, "-E", "-s", "-m", "dotfiles_tools.claude_accounts.hooks", op]
+        + [str(tmp / n) for n in ("src.json", "ssot.json", "dst.json")],
+        capture_output=True,
+        text=True,
+        cwd=ROOT / "tools/py",
+        check=False,
+    )
+    return proc.returncode, proc.stdout.strip()
+
+
+def seed(tmp: Path, dst: dict[str, object] | None) -> None:
+    (tmp / "src.json").write_text(json.dumps(SRC))
+    (tmp / "ssot.json").write_text(json.dumps(SSOT))
+    if dst is not None:
+        (tmp / "dst.json").write_text(json.dumps(dst))
+
+
+def commands(tmp: Path) -> list[str]:
+    data = json.loads((tmp / "dst.json").read_text())
+    return [h["command"] for gs in data.get("hooks", {}).values() for g in gs for h in g["hooks"]]
+
+
+def test_plan_counts_without_writing(tmp_path: Path) -> None:
+    seed(tmp_path, None)
+    assert run("plan", tmp_path) == (0, "2")
+    assert not (tmp_path / "dst.json").exists()
+
+
+def test_merge_is_idempotent_and_keeps_other_keys(tmp_path: Path) -> None:
+    seed(tmp_path, {"model": "opus", "statusLine": {"command": "hud"}})
+    assert run("merge", tmp_path) == (0, "2")
+    assert sorted(commands(tmp_path)) == ["ext.sh", "guard.sh"]
+    data = json.loads((tmp_path / "dst.json").read_text())
+    assert data["model"] == "opus" and data["statusLine"] == {"command": "hud"}
+    assert (tmp_path / "dst.json.bak-sync").exists()
+    before = (tmp_path / "dst.json").stat().st_mtime_ns
+    assert run("merge", tmp_path) == (0, "0")
+    assert (tmp_path / "dst.json").stat().st_mtime_ns == before
+
+
+def test_remove_drops_only_external_hooks(tmp_path: Path) -> None:
+    seed(tmp_path, {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine.sh"}]}]}})
+    run("merge", tmp_path)
+    assert run("remove", tmp_path) == (0, "2")
+    assert commands(tmp_path) == ["mine.sh"]
+
+
+def test_symlink_and_bad_json_are_refused(tmp_path: Path) -> None:
+    seed(tmp_path, None)
+    (tmp_path / "real.json").write_text("{}")
+    (tmp_path / "dst.json").symlink_to(tmp_path / "real.json")
+    assert run("merge", tmp_path) == (2, "")
+    (tmp_path / "dst.json").unlink()
+    (tmp_path / "dst.json").write_text("{not json")
+    assert run("merge", tmp_path) == (2, "")
+
+
+def plugin_names(kind: str, plugins: Path) -> list[str]:
+    proc = subprocess.run(
+        [sys.executable, "-E", "-s", "-m", "dotfiles_tools.claude_accounts.plugins", kind, str(plugins)],
+        capture_output=True,
+        text=True,
+        cwd=ROOT / "tools/py",
+        check=True,
+    )
+    return proc.stdout.split()
+
+
+def test_plugin_names_follow_installed_paths_then_fall_back_to_cache(tmp_path: Path) -> None:
+    plugins = tmp_path / "plugins"
+    live = plugins / "cache/mkt/sp/2.0"
+    stale = plugins / "cache/mkt/sp/1.0"
+    for root, skill in ((live, "brainstorming"), (stale, "old-skill")):
+        (root / "skills" / skill).mkdir(parents=True)
+        (root / "skills" / skill / "SKILL.md").write_text("")
+    (live / "agents").mkdir()
+    (live / "agents/reviewer.md").write_text("---\n")
+    (plugins / "installed_plugins.json").write_text(json.dumps({"plugins": {"sp@mkt": [{"installPath": str(live)}]}}))
+    assert plugin_names("skills", plugins) == ["brainstorming"]
+    assert plugin_names("agents", plugins) == ["reviewer.md"]
+    (plugins / "installed_plugins.json").write_text("{broken")
+    assert plugin_names("skills", plugins) == ["brainstorming", "old-skill"]
+    assert plugin_names("skills", tmp_path / "absent") == []

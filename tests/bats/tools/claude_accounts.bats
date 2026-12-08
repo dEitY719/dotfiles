@@ -20,7 +20,8 @@ teardown() {
 @test "claude_accounts.sh and its libs parse under bash -n" {
     local f
     for f in "$SCRIPT" "$LIB_DIR"/claude_accounts_auth.sh \
-        "$LIB_DIR"/claude_accounts_lifecycle.sh "$LIB_DIR"/claude_accounts_skills.sh; do
+        "$LIB_DIR"/claude_accounts_lifecycle.sh "$LIB_DIR"/claude_accounts_skills.sh \
+        "$LIB_DIR"/claude_accounts_sync.sh; do
         run bash -n "$f"
         assert_success
     done
@@ -43,8 +44,11 @@ teardown() {
         claude_accounts_repair() { echo 'repair' \"\$@\"; }
         claude_accounts_link() { echo 'link' \"\$@\"; }
         claude_accounts_unlink() { echo 'unlink' \"\$@\"; }
+        claude_accounts_sync() { echo 'sync' \"\$@\"; }
+        claude_accounts_unsync() { echo 'unsync' \"\$@\"; }
         main; main status; main setup; main migrate
         main rollback work; main repair --dry-run; main link x --force; main unlink x
+        main sync --apply; main unsync --only hooks
     "
     assert_success
     assert_output "status
@@ -54,7 +58,9 @@ migrate
 rollback work
 repair --dry-run
 link x --force
-unlink x"
+unlink x
+sync --apply
+unsync --only hooks"
 }
 
 @test "claude_accounts.sh: unknown subcommand fails with help" {
