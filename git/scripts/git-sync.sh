@@ -39,7 +39,8 @@
 #   - ux_info 는 아이콘을 앞에 붙여 log_info 의 들여쓴 재개 안내 목록 형태를 깨뜨린다.
 #
 # 출력 정책 (#2421, agent-toolbox#3843 와 같은 형태):
-#   - TTY(그리고 NO_COLOR 미설정): 완료 ✓ 는 green, 실패 ✗ 는 red. fetch·merge·push 의
+#   - TTY(그리고 NO_COLOR 미설정): 완료 ✓ 는 green, 실패 ✗ 는 red, prune 경고는 yellow.
+#     prune 은 삭제된 ref만 표시한다. fetch·merge·push 의
 #     부가 출력(diffstat 등)은 dim 한 줄 요약만 화면에 남기고, 실패 시 전체 출력 + 로그 경로.
 #   - non-TTY(파이프·CI·bats) 또는 NO_COLOR: 색 없이 종전처럼 전체 출력을 그대로 흘린다.
 #   - 실행마다 전체 출력을 <git-dir>/git-sync-logs/<timestamp>-<pid>.log 에 남기고
@@ -83,6 +84,11 @@ log_done() {
 log_fail() {
     printf '%s%s✗ %s%s\n' "$BOLD" "$RED" "$1" "$RESET" >&2
     to_log "✗ $1"
+}
+log_prune_warning() {
+    local msg="일부 리모트 정리에 실패했습니다. 다음 git sync에서 다시 시도합니다."
+    printf '%s  %s경고%s%s: %s%s\n' "$DIM" "$YELLOW" "$RESET" "$DIM" "$msg" "$RESET"
+    to_log "  경고: $msg"
 }
 
 # <git 출력> [fd] — 명령 출력을 로그에 남기고 화면에는 TTY 면 dim 한 줄 요약,
@@ -176,6 +182,7 @@ git-sync.sh — origin/main + upstream/main 동기화 후 origin/main push
 
 충돌 시 멈추고 안내만 합니다. 충돌 파일을 해결하고 `git add` 한 뒤
 `git sync` 를 재실행하면 남은 단계를 이어서 진행합니다(멱등 재개).
+각 리모트 fetch 뒤 삭제된 원격 브랜치의 추적 ref를 정리합니다.
 
 환경 변수(테스트/특수 환경용):
   GIT_SYNC_INTERNAL_REMOTE  기본 origin
@@ -349,7 +356,8 @@ for remote in "$EXTERNAL_REMOTE" "$INTERNAL_REMOTE"; do
         exit 1
     }
     log_step "git remote prune $remote"
-    git_run 2 git remote prune "$remote" || {
+    # '[pruned]' 출력은 Git 번역 로케일에서도 동일하게 판별한다.
+    LC_ALL=C git_run 2 git remote prune "$remote" || {
         prune_failed=1
         log_info "$remote prune 실패 — 이번 sync는 그대로 진행합니다."
     }
@@ -372,8 +380,7 @@ QUIET=$quiet_saved
 if ((push_ok)); then
     log_done "git sync 완료 — 로컬 ${BRANCH} 동기화 + ${INTERNAL_REMOTE}/${BRANCH} push 성공."
     if ((prune_failed)); then
-        printf '%s  %s경고%s%s: 일부 리모트 정리에 실패했습니다. 다음 git sync에서 다시 시도합니다.%s\n' "$DIM" "$YELLOW" "$RESET" "$DIM" "$RESET"
-        to_log "  경고: 일부 리모트 정리에 실패했습니다. 다음 git sync에서 다시 시도합니다."
+        log_prune_warning
     fi
 else
     log_fail "push 거부 (지점 C) — ${INTERNAL_REMOTE}/${BRANCH} push 가 거부되었습니다."

@@ -413,11 +413,14 @@ _seed_stale_ref() {
     _seed_remotes
     git init --bare -q -b main "${WORK_DIR}/other.git"
     _repo remote add other "${WORK_DIR}/other.git"
+    _repo push -q origin HEAD:refs/heads/live
+    _repo fetch -q origin
     _seed_stale_ref origin wt/issue-2520/1
     _seed_stale_ref upstream wt/issue-2520/2
     _seed_stale_ref other wt/issue-2520/3
-    _repo push -q origin HEAD:refs/heads/live
-    _repo fetch -q origin
+    _repo show-ref --verify --quiet refs/remotes/origin/wt/issue-2520/1
+    _repo show-ref --verify --quiet refs/remotes/upstream/wt/issue-2520/2
+    _repo show-ref --verify --quiet refs/remotes/other/wt/issue-2520/3
 
     run _git_in_repo sync
     [ "$status" -eq 0 ]
@@ -432,15 +435,14 @@ _seed_stale_ref() {
     _repo show-ref --verify --quiet refs/remotes/origin/live
 }
 
-@test "git-sync.sh: prune 실패는 push를 막지 않고 최종 성공 뒤 경고한다" {
-    _seed_remotes
-    _commit_local local.txt local
+_stub_prune_failure() {
     mkdir -p "${WORK_DIR}/bin"
     local real_git
     real_git="$(command -v git)"
     cat >"${WORK_DIR}/bin/git" <<'WRAPPER'
 #!/usr/bin/env bash
 if [[ "$1" == remote && "$2" == prune && "$3" == upstream ]]; then
+    [[ "${LC_ALL-}" == C ]] || { printf '%s\n' 'missing C locale' >&2; exit 1; }
     printf '%s\n' 'simulated prune failure' >&2
     exit 1
 fi
@@ -448,6 +450,12 @@ exec "$REAL_GIT" "$@"
 WRAPPER
     chmod +x "${WORK_DIR}/bin/git"
     export REAL_GIT="$real_git" PATH="${WORK_DIR}/bin:$PATH"
+}
+
+@test "git-sync.sh: prune 실패는 push를 막지 않고 최종 성공 뒤 경고한다" {
+    _seed_remotes
+    _commit_local local.txt local
+    _stub_prune_failure
     cd "${WORK_DIR}/repo"
     run bash "$SCRIPT"
     [ "$status" -eq 0 ]
@@ -458,11 +466,17 @@ WRAPPER
     grep -q 'simulated prune failure' "${logs[0]}"
     grep -q '경고: 일부 리모트 정리에 실패' "${logs[0]}"
 
-    if command -v script >/dev/null 2>&1 && script -qec true /dev/null >/dev/null 2>&1; then
-        run script -qec "env -u NO_COLOR bash '$SCRIPT'" /dev/null
-        [ "$status" -eq 0 ]
-        [[ "$output" == *$'\033[2m'*$'\033[33m'"경고"* ]]
-    fi
+}
+
+@test "git-sync.sh: TTY prune 실패 경고는 dim과 노란색으로 표시한다" {
+    command -v script >/dev/null 2>&1 || skip "script(1) 없음"
+    script -qec true /dev/null >/dev/null 2>&1 || skip "util-linux script 아님"
+    _seed_remotes
+    _stub_prune_failure
+    cd "${WORK_DIR}/repo"
+    run script -qec "env -u NO_COLOR bash '$SCRIPT'" /dev/null
+    [ "$status" -eq 0 ]
+    [[ "$output" == *$'\033[2m'*$'\033[33m'"경고"* ]]
 }
 
 @test "git-sync.sh: TTY prune은 삭제된 모든 ref만 출력하고 전체 내용은 로그에 보존한다" {
