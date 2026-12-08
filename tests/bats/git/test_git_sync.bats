@@ -400,3 +400,96 @@ _commit_local() {
     [[ "$output" == *"hook-prompt: continue?"* ]]
     [[ "$output" == *"git sync 완료"* ]]
 }
+
+# 서버에서 직접 삭제해 로컬 추적 ref만 남긴다 (push --delete는 추적 ref도 지운다).
+_seed_stale_ref() {
+    local remote="$1" branch="$2"
+    _repo push -q "$remote" "HEAD:refs/heads/$branch"
+    _repo fetch -q "$remote"
+    git --git-dir="${WORK_DIR}/${remote}.git" update-ref -d "refs/heads/$branch"
+}
+
+@test "git-sync.sh: 양쪽 stale 추적 ref만 정리하고 다른 remote는 건드리지 않는다" {
+    _seed_remotes
+    git init --bare -q -b main "${WORK_DIR}/other.git"
+    _repo remote add other "${WORK_DIR}/other.git"
+    _seed_stale_ref origin wt/issue-2520/1
+    _seed_stale_ref upstream wt/issue-2520/2
+    _seed_stale_ref other wt/issue-2520/3
+    _repo push -q origin HEAD:refs/heads/live
+    _repo fetch -q origin
+
+    run _git_in_repo sync
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"[pruned]"* ]]
+    [[ "$output" == *"git remote prune upstream"* ]]
+    [[ "$output" == *"git remote prune origin"* ]]
+    run _repo show-ref --verify --quiet refs/remotes/origin/wt/issue-2520/1
+    [ "$status" -ne 0 ]
+    run _repo show-ref --verify --quiet refs/remotes/upstream/wt/issue-2520/2
+    [ "$status" -ne 0 ]
+    _repo show-ref --verify --quiet refs/remotes/other/wt/issue-2520/3
+    _repo show-ref --verify --quiet refs/remotes/origin/live
+}
+
+@test "git-sync.sh: prune 실패는 push를 막지 않고 최종 성공 뒤 경고한다" {
+    _seed_remotes
+    _commit_local local.txt local
+    mkdir -p "${WORK_DIR}/bin"
+    local real_git
+    real_git="$(command -v git)"
+    cat >"${WORK_DIR}/bin/git" <<'WRAPPER'
+#!/usr/bin/env bash
+if [[ "$1" == remote && "$2" == prune && "$3" == upstream ]]; then
+    printf '%s\n' 'simulated prune failure' >&2
+    exit 1
+fi
+exec "$REAL_GIT" "$@"
+WRAPPER
+    chmod +x "${WORK_DIR}/bin/git"
+    export REAL_GIT="$real_git" PATH="${WORK_DIR}/bin:$PATH"
+    cd "${WORK_DIR}/repo"
+    run bash "$SCRIPT"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"simulated prune failure"* ]]
+    [[ "$output" == *"git sync 완료"*"경고:"* ]]
+    [ "$(git --git-dir="${WORK_DIR}/origin.git" rev-parse refs/heads/main)" = "$(git -C "${WORK_DIR}/repo" rev-parse HEAD)" ]
+    local logs=("${WORK_DIR}/repo/.git/git-sync-logs/"*.log)
+    grep -q 'simulated prune failure' "${logs[0]}"
+    grep -q '경고: 일부 리모트 정리에 실패' "${logs[0]}"
+
+    if command -v script >/dev/null 2>&1 && script -qec true /dev/null >/dev/null 2>&1; then
+        run script -qec "env -u NO_COLOR bash '$SCRIPT'" /dev/null
+        [ "$status" -eq 0 ]
+        [[ "$output" == *$'\033[2m'*$'\033[33m'"경고"* ]]
+    fi
+}
+
+@test "git-sync.sh: TTY prune은 삭제된 모든 ref만 출력하고 전체 내용은 로그에 보존한다" {
+    command -v script >/dev/null 2>&1 || skip "script(1) 없음"
+    script -qec true /dev/null >/dev/null 2>&1 || skip "util-linux script 아님"
+    _seed_remotes
+    _repo push -q origin HEAD:refs/heads/wt/stale-one HEAD:refs/heads/wt/stale-two
+    _repo fetch -q origin
+    git --git-dir="${WORK_DIR}/origin.git" update-ref -d refs/heads/wt/stale-one
+    git --git-dir="${WORK_DIR}/origin.git" update-ref -d refs/heads/wt/stale-two
+    run script -qec "env -u NO_COLOR DOTFILES_ROOT='$REAL_ROOT' git -C '${WORK_DIR}/repo' sync" /dev/null
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"[pruned]"*"origin/wt/stale-one"* ]]
+    [[ "$output" == *"[pruned]"*"origin/wt/stale-two"* ]]
+    [[ "$output" != *"Pruning origin"* ]]
+    [[ "$output" != *"URL: "* ]]
+    local logs=("${WORK_DIR}/repo/.git/git-sync-logs/"*.log)
+    grep -q 'Pruning origin' "${logs[0]}"
+    grep -q 'URL: ' "${logs[0]}"
+}
+
+@test "git-sync.sh: NO_COLOR에서 prune 전체 출력을 색 없이 전달한다" {
+    _seed_remotes
+    _seed_stale_ref origin wt/stale-one
+    run env NO_COLOR=1 DOTFILES_ROOT="$REAL_ROOT" git -C "${WORK_DIR}/repo" sync
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"Pruning origin"* ]]
+    [[ "$output" == *"[pruned]"* ]]
+    [[ "$output" != *$'\033'* ]]
+}
