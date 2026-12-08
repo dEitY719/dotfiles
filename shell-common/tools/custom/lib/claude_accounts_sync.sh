@@ -162,23 +162,13 @@ _claude_sync_records() {
     while IFS= read -r _csr_rel; do
         [ -n "$_csr_rel" ] || continue
         _csr_link="$_cs_cdir/$_csr_rel"
-        case "$3" in *" ${_csr_rel%%/*} "*) ;; *) _csr_rel="keep:$_csr_rel" ;; esac
-        case "$_csr_rel" in
-            keep:*) ;;
-            *)
-                if ! _claude_sync_match "${_csr_rel#*/}" ||
-                    { [ "$1" = sync ] && [ -e "$HOME/.claude/$_csr_rel" ]; }; then
-                    _csr_rel="keep:$_csr_rel"
-                fi
-                ;;
-        esac
-        case "$_csr_rel" in
-            keep:*)
-                _cs_keep="$_cs_keep${_csr_rel#keep:}
+        case "$3" in *" ${_csr_rel%%/*} "*) _csr_in=1 ;; *) _csr_in=0 ;; esac
+        if [ "$_csr_in" = 0 ] || ! _claude_sync_match "${_csr_rel#*/}" ||
+            { [ "$1" = sync ] && [ -e "$HOME/.claude/$_csr_rel" ]; }; then
+            _cs_keep="$_cs_keep$_csr_rel
 "
-                continue
-                ;;
-        esac
+            continue
+        fi
         [ -L "$_csr_link" ] || continue
         # A link the user repointed (link --force, by hand) is no longer ours.
         if [ -e "$HOME/.claude/$_csr_rel" ] &&
@@ -255,7 +245,7 @@ _claude_sync_hooks() {
         _cs_conflict=$((_cs_conflict + 1))
         return 0
     fi
-    _csh_out=$(_claude_sync_py "$1" "$2" "$_cs_cdir/.claude-accounts-sync.json")
+    _csh_out=$(_claude_sync_py "$1" "$2" "$_cs_mf")
     _csh_n="${_csh_out% *}"
     _csh_p="${_csh_out#* }"
     case "$_csh_n:$_csh_p" in
