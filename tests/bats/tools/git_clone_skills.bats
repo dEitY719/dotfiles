@@ -871,3 +871,59 @@ _make_fake_monorepo() {
     run grep -c "^git clone" "$GIT_CALL_LOG"
     assert_output "0"
 }
+
+@test "monorepo: a failed monorepo clone clones no member individually and fails (#2533)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config dEitY719/missing
+    _make_fake_remote alpha-skills
+    _make_fake_remote gamma-skills
+    local target="${TEST_TEMP_HOME}/skills"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_failure
+    assert_output --partial "monorepo git clone failed"
+    assert_output --partial "Individual clones skipped"
+    [ ! -e "${target}/alpha-skills" ]
+    [ ! -e "${target}/gamma-skills" ]
+    run grep -c "clone https://github.com/dEitY719/alpha-skills.git" "$GIT_CALL_LOG"
+    assert_output "0"
+}
+
+@test "monorepo: stray non-clone entries are not a pre-monorepo layout (#2533)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    _make_fake_monorepo skills alpha-skills gamma-skills
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "${target}/.claude" "${target}/empty"
+    : >"${target}/.DS_Store"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_failure
+    refute_output --partial "pre-monorepo layout"
+    assert_output --partial "${target} is not empty and not a git clone"
+    [ ! -e "${target}-monorepo" ]
+    [ ! -e "${target}/gamma-skills" ]
+    run grep -c "^git clone" "$GIT_CALL_LOG"
+    assert_output "0"
+}
+
+@test "monorepo: a child clone among stray entries still gets the switch warning (#2533)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    _make_fake_monorepo skills alpha-skills gamma-skills
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "${target}/.claude" "${target}/alpha-skills"
+    "$REAL_GIT" -C "${target}/alpha-skills" init -q
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    assert_output --partial "pre-monorepo layout"
+    assert_output --partial "git worktree repair"
+    [ -d "${target}-monorepo/.git" ]
+}

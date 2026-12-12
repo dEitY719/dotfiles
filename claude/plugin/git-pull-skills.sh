@@ -136,6 +136,7 @@ _monorepo_switch_hint() {
 	ux_bullet "2. mv $1 $1.pre-monorepo"
 	ux_bullet "3. mv $2 $1"
 	ux_bullet "4. run skills-sync: it re-clones the repos that are not in the monorepo"
+	ux_bullet "note: linked worktrees keep absolute gitdir paths; after the mv run 'git worktree repair' in each affected clone"
 }
 
 MONO_REPO="" MONO_PLUGINS="" MONO_DIR=""

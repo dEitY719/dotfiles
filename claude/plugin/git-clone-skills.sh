@@ -275,6 +275,7 @@ _monorepo_switch_hint() {
 	ux_bullet "2. mv $1 $1.pre-monorepo"
 	ux_bullet "3. mv $2 $1"
 	ux_bullet "4. run skills-sync: it re-clones the repos that are not in the monorepo"
+	ux_bullet "note: linked worktrees keep absolute gitdir paths; after the mv run 'git worktree repair' in each affected clone"
 }
 
 if ! MONO_LINE="$(_monorepo_config "$(dirname "$MANIFEST")")"; then
@@ -387,14 +388,35 @@ _dir_has_entries() {
 	return 1
 }
 
+# _has_child_clone <dir> — rc 0 when a direct child of <dir> is a git clone
+# (.git dir or file): only that marks the pre-monorepo layout, not stray files.
+_has_child_clone() {
+	local e
+	for e in "$1"/*/.git; do
+		[ -e "$e" ] && return 0
+	done
+	return 1
+}
+
+# Without the monorepo, cloning its members one by one into the target would
+# leave a false pre-monorepo layout behind for the next run: skip them all.
+MONO_UNAVAILABLE=false
 if [ -n "$MONO_REPO" ]; then
 	MONO_DIR="$TARGET_DIR"
-	if [ ! -e "$TARGET_DIR/.git" ] && _dir_has_entries "$TARGET_DIR"; then
+	if [ -e "$TARGET_DIR/.git" ]; then
+		:
+	elif _has_child_clone "$TARGET_DIR"; then
 		MONO_DIR="${TARGET_DIR%/}-monorepo"
 		_monorepo_switch_hint "${TARGET_DIR%/}" "$MONO_DIR"
+	elif _dir_has_entries "$TARGET_DIR"; then
+		ux_warning "$TARGET_DIR is not empty and not a git clone: monorepo $MONO_REPO not cloned (move its entries away and re-run)"
+		FAILED=$((FAILED + 1))
+		MONO_UNAVAILABLE=true
 	fi
 	mono_url="https://$GH_TARGET_HOST/$MONO_REPO.git"
-	if [ -e "$MONO_DIR/.git" ]; then
+	if $MONO_UNAVAILABLE; then
+		:
+	elif [ -e "$MONO_DIR/.git" ]; then
 		ux_info "$MONO_REPO: monorepo already present at $MONO_DIR (skipped)"
 	elif $DRY_RUN; then
 		ux_info "$MONO_REPO: would clone monorepo $mono_url -> $MONO_DIR (dry-run)"
@@ -403,6 +425,11 @@ if [ -n "$MONO_REPO" ]; then
 	else
 		ux_error "$MONO_REPO: monorepo git clone failed ($mono_url)"
 		FAILED=$((FAILED + 1))
+		MONO_UNAVAILABLE=true
+	fi
+	if $MONO_UNAVAILABLE; then
+		ux_warning "Individual clones skipped: monorepo $MONO_REPO is not available"
+		REPO_SLUGS=""
 	fi
 fi
 

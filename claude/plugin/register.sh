@@ -113,13 +113,18 @@ _check_host_policy() {
 
 # _read_marketplace <url> — print the marketplace.json of the repo at <url>.
 _read_marketplace() {
-	local url="$1" want d o tmp out rc
+	local url="$1" want d o tmp out rc dirs=("$WORKSPACE"/*/)
 	want=$(_norm_url "$url")
-	for d in "$WORKSPACE"/*/; do
+	# Monorepo layout (#2533): repos outside it are cloned beside plugins/.
+	case "$WORKSPACE" in */plugins) dirs+=("${WORKSPACE%/plugins}"/*/) ;; esac
+	for d in "${dirs[@]}"; do
 		[ -r "$d.claude-plugin/marketplace.json" ] || continue
-		# A monorepo member has no .git: its "origin" would be the monorepo's (#2533).
-		[ -e "$d.git" ] || continue
 		o=$(git -C "$d" remote get-url origin 2>/dev/null) || continue
+		# A monorepo member has no .git, so git answers with the monorepo's URL;
+		# its marketplace is the split mirror <owner>/<folder> (as update-skills.sh).
+		if [ ! -e "$d.git" ] && [[ $o == */* ]]; then
+			o="${o%/*}/$(basename "$d")"
+		fi
 		if [ "$(_norm_url "$o")" = "$want" ]; then
 			cat "$d.claude-plugin/marketplace.json"
 			return

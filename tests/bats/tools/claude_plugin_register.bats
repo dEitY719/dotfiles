@@ -471,3 +471,36 @@ _co_ahead_origin() {
     assert_success
     assert_output --partial '+  "git-skills"'
 }
+
+
+# --- #2533: monorepo layout (WORKSPACE = <monorepo>/plugins) ------------------
+
+_mono_ws() {
+    local m="$TEST_TEMP_HOME/mono"
+    export SKILLS_DIR="$m/plugins"
+    git init -q "$m"
+    git -C "$m" remote add origin "https://ghes.example.invalid/corp/skills.git"
+    mkdir -p "$SKILLS_DIR/git-skills/.claude-plugin"
+    printf '{"name":"git-skills","plugins":[{"name":"git"}]}\n' >"$SKILLS_DIR/git-skills/.claude-plugin/marketplace.json"
+}
+
+@test "#2533: a monorepo member without .git is matched via its derived mirror URL" {
+    _mono_ws
+    run "$FAKE/register.sh" --dry-run "$URL"
+    assert_success
+    assert_output --partial '"git@git-skills"'
+    refute_output --partial "git clone 실패"
+}
+
+@test "#2533: a nested clone beside plugins/ is matched by its own origin" {
+    _mono_ws
+    local n="$TEST_TEMP_HOME/mono/near-skills" u="https://ghes.example.invalid/corp/near-skills.git"
+    mkdir -p "$n/.claude-plugin"
+    printf '{"name":"near-skills","plugins":[{"name":"near"}]}\n' >"$n/.claude-plugin/marketplace.json"
+    git -C "$n" init -q
+    git -C "$n" remote add origin "$u"
+    run "$FAKE/register.sh" --dry-run "$u"
+    assert_success
+    assert_output --partial '"near@near-skills"'
+    refute_output --partial "git clone 실패"
+}

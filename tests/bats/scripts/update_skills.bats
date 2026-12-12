@@ -682,6 +682,22 @@ _ws_setup() {
     refute_output --partial "skills-register"
 }
 
+@test "#2533: monorepo member gets its mirror URL; nested clones beside plugins/ are scanned" {
+    _ws_setup
+    local m="$TEST_TEMP_HOME/mono"
+    export SKILLS_DIR="$m/plugins"
+    git init -q "$m"
+    git -C "$m" remote add origin "https://ghes.example.invalid/corp/skills.git"
+    mkdir -p "$SKILLS_DIR/git-skills/.claude-plugin"
+    printf '{"name":"git-skills","plugins":[{"name":"git"}]}\n' >"$SKILLS_DIR/git-skills/.claude-plugin/marketplace.json"
+    SKILLS_DIR="$m" _ws_repo near-skills near-skills near
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only restore-check
+    assert_success
+    assert_output --partial "skills-register https://ghes.example.invalid/corp/git-skills.git"
+    refute_output --partial "corp/skills.git"
+    assert_output --partial "skills-register https://ghes.example.invalid/corp/near-skills.git"
+}
+
 # _restore_stub <kind> — restore.sh stub: a real run reports one <kind> failure
 # for superpowers@sp-dev via RESTORE_FAILURE_REPORT and exits 1; --check
 # reports that plugin as not installed.
