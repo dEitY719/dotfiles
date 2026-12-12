@@ -588,7 +588,8 @@ link_workspace_router() {
     fi
 
     # 모노레포 레이아웃(#2533 F-4)에서는 plugins/ 안이 아니라 clone 루트가 작업 폴더다.
-    local name dest dir="${WORKSPACE_ROOT_RESOLVED%/plugins}"
+    local name dest dir
+    dir=$(_skill_monorepo_dir "$WORKSPACE_ROOT_RESOLVED") || dir="$WORKSPACE_ROOT_RESOLVED"
     for name in AGENTS.md CLAUDE.md; do
         dest="${dir}/${name}"
         # 모노레포가 추적하는 자체 문서(AGENTS.md -> CLAUDE.md 링크 등)는 사용자 소유다.

@@ -117,6 +117,8 @@ _read_marketplace() {
 	want=$(_norm_url "$url")
 	for d in "$WORKSPACE"/*/; do
 		[ -r "$d.claude-plugin/marketplace.json" ] || continue
+		# A monorepo member has no .git: its "origin" would be the monorepo's (#2533).
+		[ -e "$d.git" ] || continue
 		o=$(git -C "$d" remote get-url origin 2>/dev/null) || continue
 		if [ "$(_norm_url "$o")" = "$want" ]; then
 			cat "$d.claude-plugin/marketplace.json"

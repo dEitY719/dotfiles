@@ -77,6 +77,10 @@ teardown() {
 @test "monorepo root: a pre-switch link one level above plugins/ is inside (#2533 F-4)" {
     local mono="$TEST_TEMP_HOME/mono"
     mkdir -p "$mono/plugins/repo/skills/one"
+    # Without a clone at the parent, a */plugins root never widens.
+    run _skill_under_workspace "$mono/repo/skills/one" "$mono/plugins"
+    assert_failure
+    mkdir "$mono/.git"
     run _skill_under_workspace "$mono/repo/skills/one" "$mono/plugins"
     assert_success
     run _skill_under_workspace "$TEST_TEMP_HOME/other/repo/skills/one" "$mono/plugins"
@@ -84,6 +88,19 @@ teardown() {
     # A plugins/ root directly under $HOME never widens to all of $HOME.
     run _skill_under_workspace "$HOME/x/skills/one" "$HOME/plugins"
     assert_failure
+}
+
+@test "monorepo root: nested clones beside plugins/ are still sources (#2533)" {
+    local mono="$TEST_TEMP_HOME/mono" d
+    for d in plugins/repo extra/.git plain; do mkdir -p "$mono/$d"; done
+    for d in plugins/repo extra plain; do
+        mkdir -p "$mono/$d/skills/one"
+        touch "$mono/$d/skills/one/SKILL.md"
+    done
+    mkdir "$mono/.git"
+    run _skill_workspace_dirs "$mono/plugins"
+    assert_output "$mono/plugins/repo/skills/one
+$mono/extra/skills/one"
 }
 
 @test "the rule has one definition: no per-consumer copy remains" {

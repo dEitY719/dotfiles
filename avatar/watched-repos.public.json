@@ -9,6 +9,7 @@
   {
     "repo": "dEitY719/skills",
     "rel": "para/project/skills",
+    "probe": "plugins",
     "host": "github.com",
     "post_merge_verify": true,
     "post_merge_verify_skill": "gh-verify:merged"

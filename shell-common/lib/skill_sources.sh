@@ -65,6 +65,30 @@ _skill_workspace_root() {
     printf '%s\n' "${_sws_root%/}"
 }
 
+# _skill_monorepo_dir <root> — print the monorepo clone above a plugins/ root
+# (#2533); rc 1 for any other root. `.git` is required so a user's own
+# */plugins root never widens to its parent, and $HOME never qualifies.
+_skill_monorepo_dir() {
+    case "$1" in */plugins) ;; *) return 1 ;; esac
+    _smd_dir="${1%/plugins}"
+    case "$_smd_dir" in "" | "$HOME") return 1 ;; esac
+    [ -e "$_smd_dir/.git" ] || return 1
+    printf '%s\n' "$_smd_dir"
+}
+
+# _skill_find_dirs <root> — <root>/<repo>/skills/<skill> holding a SKILL.md.
+# `find` rather than a shell glob: zsh aborts the enclosing function on an
+# unmatched glob (`nomatch`), and "workspace exists but holds no skills yet"
+# is the ordinary first-run state — the same reason functions/devops_help.sh
+# reaches for find. `sort` makes the order explicit so a name collision between
+# two repos resolves the same way on every run.
+_skill_find_dirs() {
+    find "$1" -mindepth 4 -maxdepth 4 ! -type d -name SKILL.md \
+        -path "$1/*/skills/*/SKILL.md" 2>/dev/null \
+        | sed 's|/SKILL\.md$||' \
+        | LC_ALL=C sort
+}
+
 # _skill_workspace_dirs [root] — print one workspace skill directory per
 # line (no trailing slash), in glob order.
 #
@@ -81,17 +105,21 @@ _skill_workspace_dirs() {
         _swd_root=$(_skill_workspace_root) || return 0
     fi
 
-    # `find` rather than a shell glob: zsh aborts the enclosing function on
-    # an unmatched glob (`nomatch`), and "workspace exists but holds no
-    # skills yet" is the ordinary first-run state — the same reason
-    # functions/devops_help.sh reaches for find. `sort` makes the order
-    # explicit so a name collision between two repos resolves the same way
-    # on every run rather than following directory order.
-    find "$_swd_root" -mindepth 4 -maxdepth 4 ! -type d -name SKILL.md \
-        -path "${_swd_root}/*/skills/*/SKILL.md" 2>/dev/null \
-        | sed 's|/SKILL\.md$||' \
-        | LC_ALL=C sort \
-        | while IFS= read -r _swd_dir; do
+    _swd_mono=$(_skill_monorepo_dir "$_swd_root") || _swd_mono=""
+
+    {
+        _skill_find_dirs "$_swd_root"
+        # Repos outside the monorepo (overlay, third-party) are cloned beside
+        # plugins/ (#2533). Only nested clones count; listed after the
+        # monorepo members so those keep the bare name on a collision.
+        if [ -n "$_swd_mono" ]; then
+            _skill_find_dirs "$_swd_mono" | while IFS= read -r _swd_dir; do
+                if [ -d "${_swd_dir%/skills/*}/.git" ]; then
+                    printf '%s\n' "$_swd_dir"
+                fi
+            done
+        fi
+    } | while IFS= read -r _swd_dir; do
             _swd_repo="${_swd_dir%/skills/*}"
             # A linked git worktree keeps `.git` as a regular *file*
             # pointing back at the main clone; a normal clone has a `.git`
@@ -127,14 +155,9 @@ _skill_under_workspace() {
     esac
     # Monorepo root (#2533 F-4): links made before the switch point at
     # <clone>/<repo>/skills/<skill>, one level above <clone>/plugins. They
-    # break on the switch and must be ours to replace. Never widen to $HOME.
-    case "$_suw_root" in
-        */plugins) ;;
-        *) return 1 ;;
-    esac
-    _suw_mono="${_suw_root%/plugins}"
+    # break on the switch and must be ours to replace.
+    _suw_mono=$(_skill_monorepo_dir "$_suw_root") || return 1
     _suw_mono_real="${_suw_real%/plugins}"
-    case "$_suw_mono" in "" | "$HOME") return 1 ;; esac
     case "$_suw_mono_real" in "" | "$HOME") _suw_mono_real="$_suw_mono" ;; esac
     case "$1" in
         "$_suw_mono"/* | "$_suw_mono_real"/*) return 0 ;;

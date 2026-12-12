@@ -537,13 +537,20 @@ _us_unregistered_check() {
         company/marketplaces.local.json skills-workspace-ignore.local.json; do
         if [ -r "$pdir/$f" ]; then known+=$(jq -r 'keys[]' "$pdir/$f" 2>/dev/null || true)$'\n'; fi
     done
-    for mf in "$ws"/*/.claude-plugin/marketplace.json; do
+    local dir mfs=("$ws"/*/.claude-plugin/marketplace.json)
+    # Monorepo layout (#2533): repos outside it are cloned beside plugins/.
+    case "$ws" in */plugins) mfs+=("${ws%/plugins}"/*/.claude-plugin/marketplace.json) ;; esac
+    for mf in "${mfs[@]}"; do
         [ -r "$mf" ] || continue
         name=$(jq -r '.name // empty' "$mf" 2>/dev/null) || name=""
         if [ -z "$name" ] || grep -Fxq -- "$name" <<<"$known"; then continue; fi
         plugins=$(jq -r '[.plugins[]?.name // empty] | join(", ")' "$mf" 2>/dev/null) || plugins=""
-        url=$(git -C "${mf%/.claude-plugin/marketplace.json}" remote get-url origin 2>/dev/null) ||
+        dir="${mf%/.claude-plugin/marketplace.json}"
+        url=$(git -C "$dir" remote get-url origin 2>/dev/null) ||
             url="<$name 의 origin URL>"
+        # A monorepo member has no .git, so git answers with the monorepo's URL;
+        # its marketplace is the split mirror <owner>/<folder>.
+        if [ ! -e "$dir/.git" ] && [[ $url == */* ]]; then url="${url%/*}/${dir##*/}"; fi
         # Same .git form skills-register stores, so the printed command is final (#2453).
         if command -v _claude_plugin_git_url >/dev/null 2>&1; then url=$(_claude_plugin_git_url "$url"); fi
         n=$((n + 1))

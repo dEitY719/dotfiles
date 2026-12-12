@@ -155,6 +155,10 @@ def workspace_skill_dirs(root: Path) -> list[Path]:
         if (repo / ".git").is_file():
             continue
         dirs.append(skill_md.parent)
+    # Monorepo layout (#2533): repos outside it are nested clones beside plugins/.
+    mono = root.parent
+    if root.name == "plugins" and mono != Path.home() and (mono / ".git").exists():
+        dirs += [md.parent for md in sorted(mono.glob("*/skills/*/SKILL.md")) if (md.parents[2] / ".git").is_dir()]
     return dirs
 
 
