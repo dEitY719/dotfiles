@@ -10,7 +10,9 @@
 # dotfiles `claude/skills/` SSOT 는 15개 marketplace repo 로 분리된 뒤 삭제됐고,
 # "무엇이 skill 소스인가" 의 SSOT 는 shell-common/lib/skill_sources.sh 다:
 #
-#     ${WORKSPACE_ROOT:-$HOME/para/project/skills}/<repo>/skills/<skill>/SKILL.md
+#     ${WORKSPACE_ROOT:-<기본 루트>}/<repo>/skills/<skill>/SKILL.md
+#     (기본 루트: ~/para/project/skills/plugins 가 있으면 그것, 없으면
+#      ~/para/project/skills — shell-common/lib/skill_sources.sh, #2533)
 #
 # 연결 전략 (issue #791 — Hermes 외 CLI 는 entry-level 합성):
 #   - entry-level 합성 디렉토리 (#707 / #791 / #1787):
@@ -585,9 +587,17 @@ link_workspace_router() {
         return 0
     fi
 
-    local name dest
+    # 모노레포 레이아웃(#2533 F-4)에서는 plugins/ 안이 아니라 clone 루트가 작업 폴더다.
+    local name dest dir="${WORKSPACE_ROOT_RESOLVED%/plugins}"
     for name in AGENTS.md CLAUDE.md; do
-        dest="${WORKSPACE_ROOT_RESOLVED}/${name}"
+        dest="${dir}/${name}"
+        # 모노레포가 추적하는 자체 문서(AGENTS.md -> CLAUDE.md 링크 등)는 사용자 소유다.
+        if { [ -e "$dest" ] || [ -L "$dest" ]; } &&
+            git -C "$dir" ls-files --error-unmatch -- "$name" >/dev/null 2>&1; then
+            [ "$(readlink "$dest")" = "$router" ] ||
+                log_warning "라우터 대상이 저장소가 추적하는 파일이라 덮어쓰지 않습니다: $dest"
+            continue
+        fi
         if [ -L "$dest" ]; then
             [ "$(readlink "$dest")" = "$router" ] && continue
         elif [ -e "$dest" ]; then
@@ -609,7 +619,7 @@ SKILL_SOURCE_LIST="$(collect_skill_sources)"
 # 하네스의 skill 이 사라지는 시나리오다 (#1680).
 if [ -z "$SKILL_SOURCE_LIST" ]; then
     log_warning "skill 소스가 없습니다 — 합성을 건너뜁니다 (루트: ${WORKSPACE_ROOT_RESOLVED:-<미설정>})"
-    log_info "marketplace repo 를 \${WORKSPACE_ROOT:-\$HOME/para/project/skills} 아래에 clone 한 뒤 다시 실행하세요."
+    log_info "claude/plugin/git-clone-skills.sh 로 스킬 모노레포를 clone 한 뒤 다시 실행하세요 (또는 WORKSPACE_ROOT 지정)."
     exit 0
 fi
 

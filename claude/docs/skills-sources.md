@@ -19,7 +19,8 @@ dangling 링크(워크스페이스 밖 포함, #2018)를 `_claude_prune_workspac
 
 아래의 flat 합성은 **플러그인 기반이 아닌 나머지 하네스**(OpenCode / Codex /
 agy / Hermes)에만 적용된다. 소스는 로컬에 나란히 clone 된 marketplace repo 다 —
-소스 경로는 `${WORKSPACE_ROOT:-~/para/project/skills}/<repo>/skills/<skill>/SKILL.md`.
+소스 경로는 `${WORKSPACE_ROOT}/<repo>/skills/<skill>/SKILL.md` 이고, 기본 루트는 모노레포
+clone 의 `~/para/project/skills/plugins` (없으면 전환 전 레이아웃 `~/para/project/skills`, #2533).
 
 - 판별·열거 규칙 SSOT: `shell-common/lib/skill_sources.sh`
   (`_skill_workspace_root`, `_skill_workspace_dirs`) — 하네스들이 공유한다
@@ -60,5 +61,5 @@ Claude Code 는 해당 repo 가 `claude/plugin/plugins.json` 에 등록돼 있�
 ### 절대 하지 말 것
 
 - `~/.claude*/skills/`, `~/.gemini/config/skills/`, `~/.codex/skills/`, `~/.config/opencode/skills/` 직접 편집 금지
-- 스킬은 워크스페이스 repo(`~/para/project/skills/<repo>/skills/`)에서만 생성/수정 — 합성 대상 디렉토리에서 직접 만들지 말 것
+- 스킬은 워크스페이스(`~/para/project/skills/plugins/<repo>/skills/`)에서만 생성/수정 — 합성 대상 디렉토리에서 직접 만들지 말 것
 - Codex `.system/` 디렉토리 삭제 금지 (Codex 내장 스킬)

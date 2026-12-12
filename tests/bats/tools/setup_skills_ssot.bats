@@ -170,6 +170,18 @@ run_setup() {
     assert_output --partial "para/project/skills"
 }
 
+@test "check_codex_skills_budget: default root follows the monorepo plugins/ dir (#2533 F-3)" {
+    local root="${FIXTURE_HOME}/para/project/skills"
+    HOME="$FIXTURE_HOME" run python3 "$DIAG_SCRIPT" --budget 1000
+    assert_output --regexp 'Skills: +3'
+    mkdir -p "${root}/plugins"
+    mv "$BASE_REPO" "${root}/plugins/"
+    HOME="$FIXTURE_HOME" run python3 "$DIAG_SCRIPT" --budget 1000
+    assert_success
+    assert_output --regexp 'Skills: +3'
+    assert_output --partial "skills/plugins"
+}
+
 # ---------------------------------------------------------------------
 # issue #791 — OpenCode / Gemini entry-level 합성
 # 이전 디렉토리-단위 symlink 를 entry-level 합성 디렉토리로 변환.
@@ -1113,4 +1125,107 @@ seed_router_source() {
     assert_output --partial "라우터 원본이 없습니다"
     [ ! -e "${WS_ROOT}/AGENTS.md" ]
     [ ! -L "${WS_ROOT}/AGENTS.md" ]
+}
+
+
+# --- Monorepo work copy (#2533 F-3/F-4) ---
+# After the switch ~/para/project/skills is the dEitY719/skills clone and
+# skills live under its plugins/ dir, at the same depth as before.
+
+# Turn the fixture's pre-monorepo workspace into the monorepo layout the
+# manual switch produces: old tree kept as skills.pre-monorepo, repos under
+# skills/plugins, the monorepo's own AGENTS.md at its root.
+switch_to_monorepo_layout() {
+    local root
+    root="$(default_workspace_root)"
+    mv "$root" "${root}.pre-monorepo"
+    mkdir -p "${root}/plugins" "${root}/.git"
+    cp -a "${root}.pre-monorepo/." "${root}/plugins/"
+    rm -f "${root}/plugins/AGENTS.md" "${root}/plugins/CLAUDE.md"
+    printf 'monorepo notes\n' > "${root}/AGENTS.md"
+}
+
+# Count the skill links of one harness dir.
+count_links() {
+    find "$1" -mindepth 1 -maxdepth 1 -type l | wc -l
+}
+
+@test "monorepo: same link count in old and new layout, pre-switch links replaced (#2533)" {
+    seed_opencode_home
+    seed_workspace_skill "$(default_workspace_root)" "packaging-skills" "delta" "epsilon"
+    # A repo with no skills (design-skills) composes nothing in either layout.
+    mkdir -p "$(default_workspace_root)/design-skills/scripts"
+
+    run_setup
+    assert_success
+    local oc_dir="${FIXTURE_HOME}/.config/opencode/skills" cx_dir="${FIXTURE_HOME}/.codex/skills"
+    local oc_before cx_before
+    oc_before="$(count_links "$oc_dir")"
+    cx_before="$(count_links "$cx_dir")"
+    [ "$oc_before" -eq 5 ]
+
+    switch_to_monorepo_layout
+    run_setup
+    assert_success
+
+    [ "$(count_links "$oc_dir")" -eq "$oc_before" ]
+    [ "$(count_links "$cx_dir")" -eq "$cx_before" ]
+    # Every link now resolves into plugins/; none is left dangling.
+    [ -z "$(find "$oc_dir" "$cx_dir" -mindepth 1 -maxdepth 1 -xtype l)" ]
+    local link
+    for link in "$oc_dir"/* "$cx_dir"/*; do
+        [ -L "$link" ] || continue
+        case "$(readlink "$link")" in
+            "$(default_workspace_root)/plugins/"*) ;;
+            *) echo "not relinked: $link -> $(readlink "$link")"; return 1 ;;
+        esac
+    done
+}
+
+@test "monorepo: a broken pre-switch link with no new source is pruned (#2533 F-4)" {
+    seed_opencode_home
+    seed_workspace_skill "$(default_workspace_root)" "gone-skills" "zeta"
+    run_setup
+    assert_success
+    local oc_dir="${FIXTURE_HOME}/.config/opencode/skills"
+    [ -L "${oc_dir}/zeta" ]
+
+    switch_to_monorepo_layout
+    rm -rf "$(default_workspace_root)/plugins/gone-skills"
+    run_setup
+    assert_success
+    [ ! -L "${oc_dir}/zeta" ]
+    [ -L "${oc_dir}/alpha" ]
+}
+
+@test "monorepo: router links at the monorepo root, not inside plugins/ (#2533 F-4)" {
+    seed_router_source
+    switch_to_monorepo_layout
+
+    run_setup
+    assert_success
+    # The monorepo's own AGENTS.md is a regular file: kept and warned about.
+    assert_output --partial "일반 파일"
+    [ "$(cat "${WS_ROOT}/AGENTS.md")" = "monorepo notes" ]
+    [ -L "${WS_ROOT}/CLAUDE.md" ]
+    [ "$(readlink -f "${WS_ROOT}/CLAUDE.md")" = "$(readlink -f "$ROUTER_SRC")" ]
+    [ ! -e "${WS_ROOT}/plugins/AGENTS.md" ]
+    [ ! -e "${WS_ROOT}/plugins/CLAUDE.md" ]
+}
+
+@test "monorepo: a git-tracked AGENTS.md symlink at the monorepo root is left alone (#2533 F-4)" {
+    seed_router_source
+    switch_to_monorepo_layout
+    rm -rf "${WS_ROOT}/.git" "${WS_ROOT}/AGENTS.md"
+    printf 'monorepo rules\n' > "${WS_ROOT}/CLAUDE.md"
+    ln -s CLAUDE.md "${WS_ROOT}/AGENTS.md"
+    git -C "$WS_ROOT" init -q
+    git -C "$WS_ROOT" add AGENTS.md CLAUDE.md
+    git -C "$WS_ROOT" -c user.name=T -c user.email=t@example.com commit -q -m init
+
+    run_setup
+    assert_success
+    [ "$(readlink "${WS_ROOT}/AGENTS.md")" = "CLAUDE.md" ]
+    [ "$(cat "${WS_ROOT}/CLAUDE.md")" = "monorepo rules" ]
+    [ -z "$(git -C "$WS_ROOT" status --porcelain -- AGENTS.md CLAUDE.md)" ]
 }

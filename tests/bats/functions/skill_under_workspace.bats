@@ -55,6 +55,37 @@ teardown() {
     assert_failure
 }
 
+@test "default root: pre-monorepo layout keeps ~/para/project/skills (#2533 F-3)" {
+    mkdir -p "$HOME/para/project/skills/repo/skills/one"
+    run _skill_workspace_root
+    assert_success
+    assert_output "$HOME/para/project/skills"
+}
+
+@test "default root: monorepo layout uses ~/para/project/skills/plugins (#2533 F-3)" {
+    mkdir -p "$HOME/para/project/skills/plugins/repo/skills/one"
+    run _skill_workspace_root
+    assert_success
+    assert_output "$HOME/para/project/skills/plugins"
+    # An explicit WORKSPACE_ROOT still wins, and the breadth guard still holds.
+    WORKSPACE_ROOT="$WS" run _skill_workspace_root
+    assert_output "$WS"
+    WORKSPACE_ROOT="$HOME" run _skill_workspace_root
+    assert_failure
+}
+
+@test "monorepo root: a pre-switch link one level above plugins/ is inside (#2533 F-4)" {
+    local mono="$TEST_TEMP_HOME/mono"
+    mkdir -p "$mono/plugins/repo/skills/one"
+    run _skill_under_workspace "$mono/repo/skills/one" "$mono/plugins"
+    assert_success
+    run _skill_under_workspace "$TEST_TEMP_HOME/other/repo/skills/one" "$mono/plugins"
+    assert_failure
+    # A plugins/ root directly under $HOME never widens to all of $HOME.
+    run _skill_under_workspace "$HOME/x/skills/one" "$HOME/plugins"
+    assert_failure
+}
+
 @test "the rule has one definition: no per-consumer copy remains" {
     run grep -rn '_claude_under_workspace' \
         "${_BATS_REAL_DOTFILES_ROOT}/shell-common" "${_BATS_REAL_DOTFILES_ROOT}/scripts"

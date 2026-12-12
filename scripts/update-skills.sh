@@ -522,7 +522,10 @@ fi
 # manifest names, so Claude Code never installs it (#2443). Printed outside the
 # step runner so summary mode shows it too; it never changes the exit code.
 _us_unregistered_check() {
-    local ws="${SKILLS_DIR:-${WORKSPACE_ROOT:-$HOME/para/project/skills}}" pdir="${DOTFILES_ROOT}/claude/plugin"
+    # shellcheck source=../shell-common/lib/skill_sources.sh
+    . "${SHELL_COMMON:-$DOTFILES_ROOT/shell-common}/lib/skill_sources.sh" 2>/dev/null || true
+    local ws pdir="${DOTFILES_ROOT}/claude/plugin"
+    ws="${SKILLS_DIR:-${WORKSPACE_ROOT:-$(_skill_workspace_default 2>/dev/null || printf '%s' "$HOME/para/project/skills")}}"
     local ignore="claude/plugin/skills-workspace-ignore.local.json"
     local known="" f mf name plugins url owner p n=0
     [ -d "$ws" ] && command -v jq >/dev/null 2>&1 || return 0

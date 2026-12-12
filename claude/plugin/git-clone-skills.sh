@@ -23,6 +23,12 @@
 # covered by them without reading this file. Limit: a consumer that hard-codes
 # a repo folder (scripts/measure-skill-descriptions.sh -> authoring-skills)
 # does not follow the map, so leave such repos unmapped.
+#
+# Monorepo (#2533): skills-monorepo.json next to the manifest names the skills
+# monorepo. It is cloned into the target, and manifest repos that exist under
+# its plugins_dir are not cloned one by one. A target that already holds
+# individual clones gets the monorepo beside it (<target>-monorepo) plus a
+# warning with the manual switch steps.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -93,6 +99,13 @@ Folder map (optional, per machine, gitignored):
   skills-workspace.local.json next to the manifest maps a repo name to the
   folder it is cloned into, e.g. {"alpha-skills": "alpha"}. Folder names must
   be plain names ([A-Za-z0-9._-], no leading dot); anything else aborts.
+
+Monorepo (optional):
+  skills-monorepo.json next to the manifest, {"repo": "<owner>/<repo>",
+  "plugins_dir": "plugins"}, is cloned into the target; manifest repos found
+  under its plugins_dir are skipped. skills-monorepo.local.json (gitignored)
+  overrides its keys. A target holding individual clones gets the monorepo
+  at <target>-monorepo and a warning with the manual switch steps.
 USAGE
 }
 
@@ -237,6 +250,40 @@ else
 	FOLDER_MAP=""
 fi
 
+# _monorepo_config <dir> — print "<owner>/<repo><TAB><plugins_dir>" from
+# <dir>/skills-monorepo.json, whose keys skills-monorepo.local.json (gitignored)
+# overrides (#2533 F-1). Prints nothing when neither file exists or repo is "".
+# Returns 1 on a malformed file. No host here: clone URLs use the resolved host.
+_monorepo_config() {
+	local files=() line repo plugins re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+	[ ! -e "$1/skills-monorepo.json" ] || files+=("$1/skills-monorepo.json")
+	[ ! -e "$1/skills-monorepo.local.json" ] || files+=("$1/skills-monorepo.local.json")
+	[ ${#files[@]} -gt 0 ] || return 0
+	line="$(jq -rs 'if all(type == "object") then add | "\(.repo // "")\t\(.plugins_dir // "plugins")" else error end' \
+		"${files[@]}" 2>/dev/null)" || return 1
+	repo="${line%%$'\t'*}" plugins="${line#*$'\t'}"
+	[ -n "$repo" ] || return 0
+	[[ "${repo%%/*}" =~ $re ]] && [[ "${repo#*/}" =~ $re ]] && [[ "$plugins" =~ $re ]] || return 1
+	printf '%s\t%s\n' "$repo" "$plugins"
+}
+
+# _monorepo_switch_hint <target> <monorepo_dir> — the manual switch (#2533 F-2).
+# Renaming is never automatic: the old tree may hold unpushed work.
+_monorepo_switch_hint() {
+	ux_warning "$1 holds individual clones (pre-monorepo layout); the monorepo is at $2. Switch by hand:"
+	ux_bullet "1. confirm: no unpushed work in $1/*, and $2 is up to date"
+	ux_bullet "2. mv $1 $1.pre-monorepo"
+	ux_bullet "3. mv $2 $1"
+}
+
+if ! MONO_LINE="$(_monorepo_config "$(dirname "$MANIFEST")")"; then
+	ux_error "Invalid skills-monorepo config next to $MANIFEST (need {\"repo\": \"<owner>/<repo>\", \"plugins_dir\": \"<name>\"})"
+	exit 1
+fi
+MONO_REPO="${MONO_LINE%%$'\t'*}"
+MONO_PLUGINS="${MONO_LINE#*$'\t'}"
+MONO_DIR=""
+
 ux_header "Git Clone Skills: $TARGET_DIR"
 ux_info "Manifest: $MANIFEST"
 ux_info "Host: $GH_TARGET_HOST"
@@ -247,6 +294,7 @@ else
 fi
 [ -z "$REPO_OVERLAY" ] || ux_info "Repo overlay: $REPO_OVERLAY"
 [ -z "$FOLDER_MAP" ] || ux_info "Folder map: $FOLDER_MAP"
+[ -z "$MONO_REPO" ] || ux_info "Monorepo: $MONO_REPO ($MONO_PLUGINS/)"
 if $DRY_RUN; then
 	ux_info "Mode: DRY-RUN (no disk modifications)"
 fi
@@ -256,6 +304,7 @@ CLONED=0
 ALREADY=0
 UPSTREAM_ADDED=0
 FAILED=0
+IN_MONO=0
 USED_FOLDERS="|"
 
 # _register_upstream OWNER REPO DIR
@@ -328,6 +377,34 @@ if ! $DRY_RUN && [ ! -d "$TARGET_DIR" ]; then
 	ux_info "Created target directory: $TARGET_DIR"
 fi
 
+# _dir_has_entries <dir> — rc 0 when <dir> holds anything (dotfiles included).
+_dir_has_entries() {
+	local e
+	for e in "$1"/* "$1"/.[!.]* "$1"/..?*; do
+		[ -e "$e" ] || [ -L "$e" ] && return 0
+	done
+	return 1
+}
+
+if [ -n "$MONO_REPO" ]; then
+	MONO_DIR="$TARGET_DIR"
+	if [ ! -e "$TARGET_DIR/.git" ] && _dir_has_entries "$TARGET_DIR"; then
+		MONO_DIR="${TARGET_DIR%/}-monorepo"
+		_monorepo_switch_hint "${TARGET_DIR%/}" "$MONO_DIR"
+	fi
+	mono_url="https://$GH_TARGET_HOST/$MONO_REPO.git"
+	if [ -e "$MONO_DIR/.git" ]; then
+		ux_info "$MONO_REPO: monorepo already present at $MONO_DIR (skipped)"
+	elif $DRY_RUN; then
+		ux_info "$MONO_REPO: would clone monorepo $mono_url -> $MONO_DIR (dry-run)"
+	elif git clone "$mono_url" "$MONO_DIR" >/dev/null 2>&1; then
+		ux_success "$MONO_REPO: monorepo cloned from $mono_url"
+	else
+		ux_error "$MONO_REPO: monorepo git clone failed ($mono_url)"
+		FAILED=$((FAILED + 1))
+	fi
+fi
+
 while IFS= read -r slug; do
 	[ -n "$slug" ] || continue
 
@@ -356,6 +433,12 @@ while IFS= read -r slug; do
 		continue
 	fi
 	TOTAL=$((TOTAL + 1))
+
+	if [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/$MONO_PLUGINS/$repo_name" ]; then
+		ux_info "$repo_name: in monorepo $MONO_REPO (skipped)"
+		IN_MONO=$((IN_MONO + 1))
+		continue
+	fi
 
 	folder="$repo_name"
 	[ -z "$FOLDER_MAP" ] || folder="$(jq -r --arg r "$repo_name" '.[$r] // $r' "$FOLDER_MAP")"
@@ -430,6 +513,7 @@ else
 	ux_bullet "Cloned: $CLONED"
 fi
 ux_bullet "Already present: $ALREADY"
+[ -z "$MONO_REPO" ] || ux_bullet "In monorepo: $IN_MONO"
 ux_bullet "Upstream added: $UPSTREAM_ADDED"
 ux_bullet "Failed: $FAILED"
 

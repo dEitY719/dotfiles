@@ -14,7 +14,8 @@ Scope: Codex only (#1376, G-4/F-6)
     behaviour. Not parameterized by --target until another target shows it.
 
 Source: since #1680 skills live in marketplace repos cloned side by side
-    under ${WORKSPACE_ROOT:-~/para/project/skills}; the default scan walks
+    under ${WORKSPACE_ROOT:-~/para/project/skills} (its plugins/ dir once it
+    is the monorepo clone, #2533); the default scan walks
     <root>/<repo>/skills/<skill>/SKILL.md. `--skills-dir` overrides it with
     a flat <dir>/<skill>/SKILL.md layout (used by tests and one-off checks).
     The shell-side SSOT for the same rule is
@@ -134,6 +135,13 @@ def flat_skill_dirs(skills_dir: Path) -> list[Path]:
     return sorted(e for e in skills_dir.iterdir() if e.is_dir() and not e.name.startswith("."))
 
 
+def default_workspace_root() -> Path:
+    """~/para/project/skills/plugins when the monorepo clone is there, else
+    ~/para/project/skills — mirrors _skill_workspace_default (#2533)."""
+    base = Path.home() / "para/project/skills"
+    return base / "plugins" if (base / "plugins").is_dir() else base
+
+
 def workspace_skill_dirs(root: Path) -> list[Path]:
     """<root>/<repo>/skills/<skill>/SKILL.md — the #1680 default layout.
 
@@ -194,7 +202,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         default=None,
         help=(
             "flat skills directory (<dir>/<skill>/SKILL.md). Default: scan "
-            "${WORKSPACE_ROOT:-~/para/project/skills}/<repo>/skills/"
+            "${WORKSPACE_ROOT:-~/para/project/skills[/plugins]}/<repo>/skills/"
         ),
     )
     parser.add_argument(
@@ -218,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
         skills_dir = args.skills_dir
         lister = flat_skill_dirs
     else:
-        skills_dir = Path(os.environ.get("WORKSPACE_ROOT") or (Path.home() / "para/project/skills"))
+        skills_dir = Path(os.environ.get("WORKSPACE_ROOT") or default_workspace_root())
         lister = workspace_skill_dirs
 
     if not skills_dir.is_dir():

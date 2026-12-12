@@ -752,3 +752,122 @@ _write_repo_overlay() {
     assert_output --partial "invalid owner or repository name): -x/delta-skills"
     assert_output --partial "Failed: 3"
 }
+
+
+# --- monorepo work copy (#2533 F-1/F-2) --------------------------------------
+# skills-monorepo.json next to the manifest names the monorepo; repos found
+# under its plugins_dir are not cloned one by one.
+
+_write_monorepo_config() {
+    printf '{"repo": "%s", "plugins_dir": "plugins"}\n' "${1:-dEitY719/skills}" \
+        >"$(dirname "$MANIFEST")/skills-monorepo.json"
+}
+
+# Bare monorepo fixture: plugins/<name> for each argument after the repo name.
+_make_fake_monorepo() {
+    local name="$1" work="${TEST_TEMP_HOME}/seed-${1}" p
+    shift
+    mkdir -p "$work"
+    "$REAL_GIT" -C "$work" init -q -b main
+    for p in "$@"; do
+        mkdir -p "${work}/plugins/${p}/skills/s"
+        echo "$p" >"${work}/plugins/${p}/skills/s/SKILL.md"
+    done
+    echo mono >"${work}/README.md"
+    "$REAL_GIT" -C "$work" -c user.name=Test -c user.email=test@example.com add -A
+    "$REAL_GIT" -C "$work" -c user.name=Test -c user.email=test@example.com commit -q -m init
+    "$REAL_GIT" clone -q --bare "$work" "${FAKE_REMOTES}/${name}.git"
+}
+
+@test "monorepo: fresh target gets the monorepo; its plugins are not cloned one by one (#2533)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    _make_fake_monorepo skills alpha-skills
+    _make_fake_remote gamma-skills
+    local target="${TEST_TEMP_HOME}/skills"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    [ -d "${target}/.git" ]
+    [ -d "${target}/plugins/alpha-skills" ]
+    [ ! -e "${target}/alpha-skills" ]
+    [ -d "${target}/gamma-skills/.git" ]
+    assert_output --partial "alpha-skills: in monorepo"
+    run grep -c "clone https://github.com/dEitY719/alpha-skills.git" "$GIT_CALL_LOG"
+    assert_output "0"
+    run grep -c "clone https://github.com/dEitY719/skills.git" "$GIT_CALL_LOG"
+    assert_output "1"
+}
+
+@test "monorepo: an existing monorepo clone is kept and only reported (#2533)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    _make_fake_monorepo skills alpha-skills gamma-skills
+    local target="${TEST_TEMP_HOME}/skills"
+    "$REAL_GIT" clone -q "${FAKE_REMOTES}/skills.git" "$target"
+    : >"$GIT_CALL_LOG"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    assert_output --partial "already present"
+    run grep -c "^git clone" "$GIT_CALL_LOG"
+    assert_output "0"
+}
+
+@test "monorepo: pre-switch target clones beside it and warns, never renames (#2533 F-2)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    _make_fake_monorepo skills alpha-skills gamma-skills
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "${target}/alpha-skills"
+    "$REAL_GIT" -C "${target}/alpha-skills" init -q
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    [ -d "${target}-monorepo/.git" ]
+    [ -d "${target}-monorepo/plugins/gamma-skills" ]
+    # The old tree is untouched and gamma-skills is not cloned into it.
+    [ -d "${target}/alpha-skills/.git" ]
+    [ ! -e "${target}/gamma-skills" ]
+    [ ! -e "${target}.pre-monorepo" ]
+    assert_output --partial "WARN"
+    assert_output --partial "mv ${target} ${target}.pre-monorepo"
+    assert_output --partial "mv ${target}-monorepo ${target}"
+}
+
+@test "monorepo: skills-monorepo.local.json overrides the tracked repo (#2533 F-1)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    printf '{"repo": "corp/mono"}\n' >"$(dirname "$MANIFEST")/skills-monorepo.local.json"
+    _make_fake_monorepo mono alpha-skills gamma-skills
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --no-upstream
+    assert_success
+    grep -q "clone https://github.com/corp/mono.git" "$GIT_CALL_LOG"
+    run grep -c "clone https://github.com/dEitY719/skills.git" "$GIT_CALL_LOG"
+    assert_output "0"
+    # plugins_dir falls back to the tracked file's value; members are skipped.
+    [ -d "${TEST_TEMP_HOME}/skills/plugins/alpha-skills" ]
+    [ ! -e "${TEST_TEMP_HOME}/skills/alpha-skills" ]
+}
+
+@test "monorepo: a malformed monorepo config aborts before cloning (#2533)" {
+    _write_manifest
+    _setup_stub_path
+    printf '{"repo": "../evil"}\n' >"$(dirname "$MANIFEST")/skills-monorepo.json"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --no-upstream
+    assert_failure
+    assert_output --partial "skills-monorepo"
+    run grep -c "^git clone" "$GIT_CALL_LOG"
+    assert_output "0"
+}

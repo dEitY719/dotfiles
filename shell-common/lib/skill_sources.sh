@@ -6,9 +6,13 @@
 # #1410 F-6/Phase 4). Locally cloned marketplace repos sit side by side
 # under a single root:
 #
-#     ${WORKSPACE_ROOT:-$HOME/para/project/skills}/<repo>/skills/<skill>/SKILL.md
+#     ${WORKSPACE_ROOT:-<default>}/<repo>/skills/<skill>/SKILL.md
 #
-# and every non-plugin harness links them as entry-level symlinks (Claude
+# <default> is ~/para/project/skills/plugins once the work copy is the
+# dEitY719/skills monorepo clone (#2533), else ~/para/project/skills (one clone
+# per repo, the pre-monorepo layout). Both have the same depth.
+#
+# Every non-plugin harness links them as entry-level symlinks (Claude
 # Code loads the same repos as plugins instead — claude/plugin/plugins.json —
 # and does not compose them). This workspace is now the *only* source:
 # #1680 deleted the dotfiles `claude/skills/` tree
@@ -23,6 +27,16 @@
 # No interactive guard — this file only defines functions and prints
 # nothing when sourced (same posture as lib/gh_host.sh, PR #704).
 
+# _skill_workspace_default — print the default root (no WORKSPACE_ROOT).
+# The one place the two layouts are told apart (#2533 F-3).
+_skill_workspace_default() {
+    if [ -d "$HOME/para/project/skills/plugins" ]; then
+        printf '%s\n' "$HOME/para/project/skills/plugins"
+    else
+        printf '%s\n' "$HOME/para/project/skills"
+    fi
+}
+
 # _skill_workspace_root — print the effective workspace root, or nothing.
 #
 # Returns 1 without printing when the root is missing or set to a value
@@ -31,7 +45,7 @@
 # root?", so a root of `/` or `$HOME` would make every unrelated user
 # symlink look like ours.
 _skill_workspace_root() {
-    _sws_root="${WORKSPACE_ROOT:-$HOME/para/project/skills}"
+    _sws_root="${WORKSPACE_ROOT:-$(_skill_workspace_default)}"
 
     # Compare resolved paths, not raw strings: with a symlinked $HOME the two
     # spellings of the same directory would otherwise slip past the guard.
@@ -110,6 +124,20 @@ _skill_under_workspace() {
         _suw_real=$(readlink -f "$_suw_root" 2>/dev/null || printf '%s' "$_suw_root")
     case "$1" in
         "$_suw_root"/* | "$_suw_real"/*) return 0 ;;
+    esac
+    # Monorepo root (#2533 F-4): links made before the switch point at
+    # <clone>/<repo>/skills/<skill>, one level above <clone>/plugins. They
+    # break on the switch and must be ours to replace. Never widen to $HOME.
+    case "$_suw_root" in
+        */plugins) ;;
+        *) return 1 ;;
+    esac
+    _suw_mono="${_suw_root%/plugins}"
+    _suw_mono_real="${_suw_real%/plugins}"
+    case "$_suw_mono" in "" | "$HOME") return 1 ;; esac
+    case "$_suw_mono_real" in "" | "$HOME") _suw_mono_real="$_suw_mono" ;; esac
+    case "$1" in
+        "$_suw_mono"/* | "$_suw_mono_real"/*) return 0 ;;
     esac
     return 1
 }

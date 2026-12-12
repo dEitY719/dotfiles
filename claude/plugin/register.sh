@@ -53,7 +53,9 @@ SYNC_MSG="chore(claude-plugin): sync manifest" # publish-sync.sh purity rule
 COMPANY_DIR="$SCRIPT_DIR/company"
 # publish-sync.sh publishes only $HOME/dotfiles's company/ (its MAIN_ROOT).
 PUBLISH_PLUGIN_DIR="$HOME/dotfiles/claude/plugin"
-WORKSPACE="${SKILLS_DIR:-${WORKSPACE_ROOT:-$HOME/para/project/skills}}"
+# shellcheck source=../../shell-common/lib/skill_sources.sh
+. "${SHELL_COMMON:-$SCRIPT_DIR/../../shell-common}/lib/skill_sources.sh" 2>/dev/null || true
+WORKSPACE="${SKILLS_DIR:-${WORKSPACE_ROOT:-$(_skill_workspace_default 2>/dev/null || printf '%s' "$HOME/para/project/skills")}}"
 
 _usage() {
 	cat <<USAGE
