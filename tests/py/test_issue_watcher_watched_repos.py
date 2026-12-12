@@ -155,7 +155,7 @@ def test_tracked_file_is_public_safe() -> None:
     entries = load_tracked(TRACKED.read_text(encoding="utf-8"))
     assert entries
     for e in entries:
-        assert set(e) <= {"repo", "rel", "host", "post_merge_verify", "post_merge_verify_skill"}
+        assert set(e) <= {"repo", "rel", "probe", "host", "post_merge_verify", "post_merge_verify_skill"}
         assert isinstance(e.get("post_merge_verify", False), bool)
         assert e.get("post_merge_verify_skill", "gh-verify:merged") in ("gh-verify:merged", "gh-verify:live")
         assert e.get("host", "github.com") == "github.com"
