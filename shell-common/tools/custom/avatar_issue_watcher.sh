@@ -1819,7 +1819,7 @@ _iw_ensure_flow_command() {
             _root="${_root:+${_root}/gh-flow-skills}"
             if [ -z "${_root}" ] || [ ! -f "${_root}/skills/issue/lib/target-binding.sh" ]; then
                 _IW_FLOW_RESOLVED=2
-                ux_error "${_out} is an Agent Factory copy and needs CLAUDE_PLUGIN_ROOT, but no gh-flow-skills checkout with skills/issue/lib/target-binding.sh was found under the skill workspace (\${WORKSPACE_ROOT:-\$HOME/para/project/skills}) — clone it there, or install or enable the gh-flow plugin."
+                ux_error "${_out} is an Agent Factory copy and needs CLAUDE_PLUGIN_ROOT, but no gh-flow-skills checkout with skills/issue/lib/target-binding.sh was found under the skill workspace (\${WORKSPACE_ROOT:-\$HOME/para/project/skills[/plugins]}) — clone it there, or install or enable the gh-flow plugin."
                 return 1
             fi
             _IW_PLUGIN_ROOT="${_root}"

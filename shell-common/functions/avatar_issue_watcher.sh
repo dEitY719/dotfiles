@@ -55,7 +55,7 @@ _avatar_issue_watcher_help_rows_examples() {
     ux_table_row "avatar-issue-watcher --cwd ~/dotfiles" "Manual" "Watch-list tick (not cwd mode), started from any directory"
     ux_table_row "avatar-issue-watcher watch list" "Watch" "Show the watch list"
     ux_table_row "cd ~/dotfiles && avatar-issue-watcher watch add" "Watch" "Add the cwd repo"
-    ux_table_row "avatar-issue-watcher watch add dEitY719/gh-verify-skills --path ~/para/project/skills" "Watch" "Add a repo with its checkout path"
+    ux_table_row "avatar-issue-watcher watch add dEitY719/skills --path ~/para/project/skills" "Watch" "Add a repo with its checkout path"
     ux_table_row "avatar-issue-watcher watch remove dEitY719/equinest" "Watch" "Drop a repo"
     ux_table_row "avatar-issue-watcher label list" "Label" "Show the excluded labels"
     ux_table_row "avatar-issue-watcher label add 보류" "Label" "Also skip issues labelled 보류"

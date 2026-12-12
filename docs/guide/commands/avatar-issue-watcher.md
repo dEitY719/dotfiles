@@ -49,7 +49,7 @@
 - **avatar-issue-watcher --cwd ~/dotfiles** — Manual — Watch-list tick (not cwd mode), started from any directory
 - **avatar-issue-watcher watch list** — Watch — Show the watch list
 - **cd ~/dotfiles && avatar-issue-watcher watch add** — Watch — Add the cwd repo
-- **avatar-issue-watcher watch add dEitY719/gh-verify-skills --path ~/para/project/skills** — Watch — Add a repo with its checkout path
+- **avatar-issue-watcher watch add dEitY719/skills --path ~/para/project/skills** — Watch — Add a repo with its checkout path
 - **avatar-issue-watcher watch remove dEitY719/equinest** — Watch — Drop a repo
 - **avatar-issue-watcher label list** — Label — Show the excluded labels
 - **avatar-issue-watcher label add 보류** — Label — Also skip issues labelled 보류

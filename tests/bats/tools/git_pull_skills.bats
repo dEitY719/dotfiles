@@ -499,3 +499,74 @@ printf "host: Permission denied (publickey).\nfatal: Could not read from remote 
     assert_success
     grep -qF "ssh=unset" "$FAKE_LOG"
 }
+
+
+# --- monorepo work copy (#2533 F-2) ------------------------------------------
+# The script reads skills-monorepo.json from its own dir, so these tests run a
+# copy of it next to a fixture config.
+
+_mono_seed_bare() {
+    # $1 = bare repo path; remaining args = plugins/<name> dirs to commit.
+    local bare="$1" work="${TEST_TEMP_HOME}/seed-$(basename "$1" .git)" p
+    shift
+    git init -q -b main "$work"
+    for p in "$@"; do mkdir -p "${work}/plugins/${p}"; echo "$p" >"${work}/plugins/${p}/README.md"; done
+    echo x >"${work}/README.md"
+    git -C "$work" add -A
+    git -C "$work" -c user.name=T -c user.email=t@example.com commit -q -m init
+    git clone -q --bare "$work" "$bare"
+}
+
+_mono_script() {
+    MONO_SCRIPT_DIR="${TEST_TEMP_HOME}/plugin"
+    mkdir -p "$MONO_SCRIPT_DIR"
+    cp "$SCRIPT_UNDER_TEST" "$MONO_SCRIPT_DIR/git-pull-skills.sh"
+    printf '{"repo": "dEitY719/skills", "plugins_dir": "plugins"}\n' >"$MONO_SCRIPT_DIR/skills-monorepo.json"
+}
+
+@test "git-pull-skills.sh pulls a monorepo target as one repo, not its subdirs (#2533)" {
+    _mono_script
+    _mono_seed_bare "${TEST_TEMP_HOME}/skills.git" alpha-skills
+    local target="${TEST_TEMP_HOME}/skills"
+    git clone -q "${TEST_TEMP_HOME}/skills.git" "$target"
+
+    run bash "$MONO_SCRIPT_DIR/git-pull-skills.sh" --target "$target"
+    assert_success
+    assert_output --partial "skills: up-to-date"
+    assert_output --partial "Total scanned: 1"
+    refute_output --partial "not a git repository"
+}
+
+@test "git-pull-skills.sh pre-switch: skips monorepo members, pulls the sibling monorepo, warns (#2533)" {
+    _mono_script
+    _mono_seed_bare "${TEST_TEMP_HOME}/skills.git" alpha-skills
+    _mono_seed_bare "${TEST_TEMP_HOME}/remotes/alpha-skills.git"
+    _mono_seed_bare "${TEST_TEMP_HOME}/remotes/other-skills.git"
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "$target"
+    git clone -q "${TEST_TEMP_HOME}/remotes/alpha-skills.git" "${target}/alpha-skills"
+    git clone -q "${TEST_TEMP_HOME}/remotes/other-skills.git" "${target}/other-skills"
+    git clone -q "${TEST_TEMP_HOME}/skills.git" "${target}-monorepo"
+
+    run bash "$MONO_SCRIPT_DIR/git-pull-skills.sh" --target "$target"
+    assert_success
+    assert_output --partial "alpha-skills: in monorepo"
+    refute_output --partial "alpha-skills: up-to-date"
+    assert_output --partial "other-skills: up-to-date"
+    assert_output --partial "skills-monorepo: up-to-date"
+    assert_output --partial "mv ${target} ${target}.pre-monorepo"
+    [ -d "${target}/alpha-skills" ]
+}
+
+@test "git-pull-skills.sh without a cloned monorepo keeps pulling individual clones (#2533)" {
+    _mono_script
+    _mono_seed_bare "${TEST_TEMP_HOME}/remotes/alpha-skills.git"
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "$target"
+    git clone -q "${TEST_TEMP_HOME}/remotes/alpha-skills.git" "${target}/alpha-skills"
+
+    run bash "$MONO_SCRIPT_DIR/git-pull-skills.sh" --target "$target"
+    assert_success
+    assert_output --partial "alpha-skills: up-to-date"
+    refute_output --partial "pre-monorepo"
+}

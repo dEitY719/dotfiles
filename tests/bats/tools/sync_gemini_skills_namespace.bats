@@ -141,3 +141,16 @@ SKILLEOF
     [ ! -e "${agy_dir}/gh-flow:shadowed" ]
     [ ! -e "${agy_dir}/gh-flow-skills-issue-99-1:shadowed" ]
 }
+
+@test "sync-gemini-skills-namespace: default root is the monorepo plugins/ dir (#2533 F-3)" {
+    local mono="${FIXTURE_HOME}/para/project/skills.new"
+    mkdir -p "${mono}/plugins"
+    cp -a "${WORKSPACE}/." "${mono}/plugins/"
+    mv "$WORKSPACE" "${WORKSPACE}.pre-monorepo"
+    mv "$mono" "$WORKSPACE"
+
+    HOME="$FIXTURE_HOME" run bash "${FIXTURE_DOTFILES}/scripts/sync-gemini-skills-namespace.sh"
+    assert_success
+    local agy_dir="${FIXTURE_HOME}/.gemini/config/skills"
+    [ "$(readlink -f "${agy_dir}/gh-flow:issue")" = "$(readlink -f "${WORKSPACE}/plugins/gh-flow-skills/skills/issue")" ]
+}

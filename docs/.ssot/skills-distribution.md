@@ -1,18 +1,28 @@
 # 스킬 배포 구조 (작업 사본 vs Claude 플러그인 저장소)
 
-스킬 1벌이 두 경로로 배포된다. **Claude Code 는 작업 사본을 읽지 않는다** — 작업 사본만
+스킬은 모노레포 `dEitY719/skills` 에서 개발하고, 그 `plugins/<repo>/` 가 split 미러
+`dEitY719/<repo>` (읽기 전용)로 배포된다 (#2532). 미러에서 다시 두 경로로 배포된다. **Claude Code 는 작업 사본을 읽지 않는다** — 작업 사본만
 갱신하고 Claude 에 새 스킬이 안 보이는 실수가 반복돼 이 문서를 둔다 (#2123).
 
 ## 1. 배포 경로
 
 ```
-GitHub repo ──git pull──> ${WORKSPACE_ROOT:-~/para/project/skills}/<repo>   (작업 사본)
+모노레포 dEitY719/skills ──scripts/release.sh──> split 미러 dEitY719/<repo> ──> marketplace
+모노레포 ──git clone/pull──> ~/para/project/skills  (작업 사본, 스킬 루트 plugins/<repo>)
+GitHub repo ──git pull──> ${WORKSPACE_ROOT:-~/para/project/skills}/<repo>   (전환 전 작업 사본)
                             └─ 심볼릭 링크 / external_dirs ─> Codex / agy / OpenCode / Hermes  (즉시 반영)
 GitHub repo ──claude plugin marketplace update + claude plugin update──>
             플러그인 저장소: marketplaces/<mkt>  +  cache/<mkt>/<plugin>/<version>
                             └─> Claude Code  (여기서만 로드, 세션 시작 시)
 ```
 
+- 작업 사본: `claude/plugin/git-clone-skills.sh` / `git-pull-skills.sh` 가 모노레포
+  (`claude/plugin/skills-monorepo.json`, PC별 `skills-monorepo.local.json` 오버라이드)를
+  `~/para/project/skills` 에 clone/pull 하고, `plugins/` 에 있는 미러는 개별로 받지 않는다.
+  그 경로가 아직 개별 clone 폴더면 `~/para/project/skills-monorepo` 에 받고 전환 명령을 WARN
+  으로 안내한다(`mv skills skills.pre-monorepo` -> `mv skills-monorepo skills`, 자동 이름 변경 없음).
+  `WORKSPACE_ROOT` 기본값은 `~/para/project/skills/plugins` 가 있으면 그것, 없으면
+  `~/para/project/skills` (#2533).
 - 작업 사본 열거 SSOT: `shell-common/lib/skill_sources.sh`. 비-Claude 도구 합성:
   `scripts/setup-skills-ssot.sh`.
 - 이 코드들이 사는 위치별 역할표와 "새 기능은 어디에" 결정 트리:
@@ -40,7 +50,7 @@ GitHub repo ──claude plugin marketplace update + claude plugin update──>
 
 | 단계 | 스크립트 | 갱신 대상 |
 |------|----------|-----------|
-| 1/6 | `claude/plugin/git-clone-skills.sh` | 없는 작업 사본 clone (선택: gitignored `claude/plugin/skills-workspace.local.json` 의 `{"<repo>": "<folder>"}` 로 폴더명 변경, #2241. 폴더를 하드코딩한 `scripts/measure-skill-descriptions.sh` (`authoring-skills`) 는 매핑을 따르지 않는다. 추가 clone 대상: gitignored `claude/plugin/skills-workspace-repos.local.json` 의 `{"<name>": "<owner>/<repo>"}` 를 tracked manifest 와 합집합으로 읽고 owner 필터를 거치지 않는다, #2244 — 훅이 쓰고 restore.sh 가 marketplace 로 등록하는 `marketplaces.local.json` 은 읽지 않는다) |
+| 1/6 | `claude/plugin/git-clone-skills.sh` | 없는 작업 사본 clone (모노레포: `claude/plugin/skills-monorepo.json` + gitignored `skills-monorepo.local.json`, 그 `plugins/` 에 있는 repo 는 개별 clone 생략, #2533. 선택: gitignored `claude/plugin/skills-workspace.local.json` 의 `{"<repo>": "<folder>"}` 로 폴더명 변경, #2241. 폴더를 하드코딩한 `scripts/measure-skill-descriptions.sh` (`authoring-skills`) 는 매핑을 따르지 않는다. 추가 clone 대상: gitignored `claude/plugin/skills-workspace-repos.local.json` 의 `{"<name>": "<owner>/<repo>"}` 를 tracked manifest 와 합집합으로 읽고 owner 필터를 거치지 않는다, #2244 — 훅이 쓰고 restore.sh 가 marketplace 로 등록하는 `marketplaces.local.json` 은 읽지 않는다) |
 | 2/6 | `claude/plugin/git-pull-skills.sh` | 작업 사본 갱신 — fetch(재시도·timeout, #2512) 후 ff-only, 안 되면 rebase (upstream fetch 실패 시 origin 만 merge, 경고) |
 | 3/6 | `claude/setup.sh` | 계정 디렉토리 링크, 남은 평면 스킬 링크 정리 (스킬 자체는 플러그인으로 로드) |
 | 4/6 | `claude/plugin/update-plugins.sh` | **플러그인 저장소** — marketplace clone 갱신 + 플러그인 version 갱신. 미등록인 마켓플레이스는 digest 의 `미등록 skip N` |

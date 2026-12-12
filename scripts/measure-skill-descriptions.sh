@@ -15,7 +15,7 @@
 #
 # 판정 로직은 중복 구현하지 않는다. Check 16 의 정본 구현인 authoring-skills
 # repo 의 skills/skill-check/lib/skill_check.sh 를 워크스페이스
-# (${WORKSPACE_ROOT:-$HOME/para/project/skills}/authoring-skills) 에서 실행해
+# (${WORKSPACE_ROOT:-<기본 루트>}/authoring-skills, 기본 루트는 skill_sources.sh) 에서 실행해
 # 그 Check 16 행(판정 + 문자 수)을 그대로 쓴다 (dotfiles#2200). 임계값과
 # justifying-comment 규칙은 그 스크립트와 checks.md 가 SSOT 다.
 #
@@ -47,8 +47,8 @@ _usage() {
 Usage: measure-skill-descriptions.sh [--skills-dir <path>] [--strict] [-h|--help]
 
   --skills-dir <path>  측정 대상 디렉토리 (<path>/<skill>/SKILL.md).
-                       생략하면 \${WORKSPACE_ROOT:-\$HOME/para/project/skills}
-                       아래 clone 된 marketplace repo 전체를 스캔한다.
+                       생략하면 \${WORKSPACE_ROOT:-~/para/project/skills/plugins}
+                       (plugins/ 가 없으면 ~/para/project/skills) 아래 repo 전체를 스캔한다.
   --strict             FAIL 이 하나라도 있으면 종료 코드 1 (CI 게이트용)
   -h, --help           이 도움말 출력 후 종료
 
@@ -83,7 +83,15 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-CHECK16_SH="${WORKSPACE_ROOT:-$HOME/para/project/skills}/authoring-skills/skills/skill-check/lib/skill_check.sh"
+SOURCES_LIB="${DOTFILES_ROOT}/shell-common/lib/skill_sources.sh"
+if [ ! -r "$SOURCES_LIB" ]; then
+    printf '%s[FAIL]%s skill 소스 라이브러리 없음: %s\n' "$UX_ERROR" "$UX_RESET" "$SOURCES_LIB" >&2
+    exit 1
+fi
+# shellcheck source=../shell-common/lib/skill_sources.sh
+source "$SOURCES_LIB"
+
+CHECK16_SH="${WORKSPACE_ROOT:-$(_skill_workspace_default)}/authoring-skills/skills/skill-check/lib/skill_check.sh"
 if [ ! -r "$CHECK16_SH" ]; then
     printf '%s[FAIL]%s Check 16 정본 구현을 찾을 수 없습니다: %s\n' "$UX_ERROR" "$UX_RESET" "$CHECK16_SH" >&2
     printf 'Next: dEitY719/authoring-skills 를 워크스페이스에 clone 하거나 WORKSPACE_ROOT 를 지정하세요.\n' >&2
@@ -105,17 +113,9 @@ if [ -n "$SKILLS_DIR" ]; then
     SKILL_DIRS="$(find "$SKILLS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | LC_ALL=C sort)"
     SOURCE_LABEL="$SKILLS_DIR"
 else
-    SOURCES_LIB="${DOTFILES_ROOT}/shell-common/lib/skill_sources.sh"
-    if [ ! -r "$SOURCES_LIB" ]; then
-        printf '%s[FAIL]%s skill 소스 라이브러리 없음: %s\n' "$UX_ERROR" "$UX_RESET" "$SOURCES_LIB" >&2
-        exit 1
-    fi
-    # shellcheck source=../shell-common/lib/skill_sources.sh
-    source "$SOURCES_LIB"
-
     if ! WORKSPACE_DIR="$(_skill_workspace_root)"; then
         printf '%s[FAIL]%s 워크스페이스 루트가 없습니다: %s\n' "$UX_ERROR" "$UX_RESET" \
-            "${WORKSPACE_ROOT:-$HOME/para/project/skills}" >&2
+            "${WORKSPACE_ROOT:-$(_skill_workspace_default)}" >&2
         printf 'Next: marketplace repo 를 그 아래에 clone 하거나 --skills-dir 로 직접 지정하세요.\n' >&2
         exit 1
     fi

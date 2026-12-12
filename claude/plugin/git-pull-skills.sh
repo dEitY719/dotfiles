@@ -3,6 +3,11 @@
 #
 # Batch fetch/pull/rebase all git repositories under ~/para/project/skills.
 # Safely skips dirty trees and detached/non-main branches.
+#
+# Monorepo (#2533): with skills-monorepo.json next to this script, a target
+# that is the monorepo clone is pulled as one repo. A target that still holds
+# individual clones pulls <target>-monorepo when it exists, skips the clones
+# found under its plugins_dir, and warns with the manual switch steps.
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -44,6 +49,10 @@ Fetch tuning (env): GIT_PULL_SKILLS_FETCH_TIMEOUT (seconds per attempt, default 
 GIT_PULL_SKILLS_FETCH_ATTEMPTS (default 3), GIT_PULL_SKILLS_FETCH_BACKOFF (seconds, default 2;
 waits N, 2N, ... between attempts; the timeout needs timeout(1) or gtimeout). An upstream-only
 fetch failure is a warning, not a failure.
+
+Monorepo: skills-monorepo.json (+ skills-monorepo.local.json override) next to
+this script names it. A target that is its clone is pulled as one repo; else
+<target>-monorepo is pulled and clones under its plugins_dir are skipped.
 USAGE
 }
 
@@ -100,6 +109,45 @@ esac
 if [ ! -d "$TARGET_DIR" ]; then
 	ux_error "Target directory does not exist: $TARGET_DIR"
 	exit 1
+fi
+
+# _monorepo_config <dir> — print "<owner>/<repo><TAB><plugins_dir>" from
+# <dir>/skills-monorepo.json, whose keys skills-monorepo.local.json (gitignored)
+# overrides (#2533 F-1). Prints nothing when neither file exists or repo is "".
+# Returns 1 on a malformed file. No host here: clone URLs use the resolved host.
+_monorepo_config() {
+	local files=() line repo plugins re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+	[ ! -e "$1/skills-monorepo.json" ] || files+=("$1/skills-monorepo.json")
+	[ ! -e "$1/skills-monorepo.local.json" ] || files+=("$1/skills-monorepo.local.json")
+	[ ${#files[@]} -gt 0 ] || return 0
+	line="$(jq -rs 'if all(type == "object") then add | "\(.repo // "")\t\(.plugins_dir // "plugins")" else error end' \
+		"${files[@]}" 2>/dev/null)" || return 1
+	repo="${line%%$'\t'*}" plugins="${line#*$'\t'}"
+	[ -n "$repo" ] || return 0
+	[[ "${repo%%/*}" =~ $re ]] && [[ "${repo#*/}" =~ $re ]] && [[ "$plugins" =~ $re ]] || return 1
+	printf '%s\t%s\n' "$repo" "$plugins"
+}
+
+# _monorepo_switch_hint <target> <monorepo_dir> — the manual switch (#2533 F-2).
+# Renaming is never automatic: the old tree may hold unpushed work.
+_monorepo_switch_hint() {
+	ux_warning "$1 holds individual clones (pre-monorepo layout); the monorepo is at $2. Switch by hand:"
+	ux_bullet "1. confirm: no unpushed work in $1/*, and $2 is up to date"
+	ux_bullet "2. mv $1 $1.pre-monorepo"
+	ux_bullet "3. mv $2 $1"
+}
+
+MONO_REPO="" MONO_PLUGINS="" MONO_DIR=""
+if [ -e "$SCRIPT_DIR/skills-monorepo.json" ] || [ -e "$SCRIPT_DIR/skills-monorepo.local.json" ]; then
+	if ! command -v jq >/dev/null 2>&1; then
+		ux_warning "jq not found: skills-monorepo config ignored (individual clones only)"
+	elif ! MONO_LINE="$(_monorepo_config "$SCRIPT_DIR")"; then
+		ux_error "Invalid skills-monorepo config in $SCRIPT_DIR (need {\"repo\": \"<owner>/<repo>\", \"plugins_dir\": \"<name>\"})"
+		exit 1
+	elif [ -n "$MONO_LINE" ]; then
+		MONO_REPO="${MONO_LINE%%$'\t'*}"
+		MONO_PLUGINS="${MONO_LINE#*$'\t'}"
+	fi
 fi
 
 ux_header "Git Pull Skills: $TARGET_DIR"
@@ -437,8 +485,27 @@ _process_repo() {
 # Subdirectories sorted alphabetically; hidden ones (.claude, ...) are never
 # skill repos.
 REPO_DIRS=()
+SKIPPED_MONO=0
+[ "$TARGET_DIR" = / ] || TARGET_DIR="${TARGET_DIR%/}"
+if [ -n "$MONO_REPO" ] && [ -e "$TARGET_DIR/.git" ]; then
+	MONO_DIR="$TARGET_DIR"
+	REPO_DIRS+=("$MONO_DIR")
+elif [ -n "$MONO_REPO" ] && [ -e "$TARGET_DIR-monorepo/.git" ]; then
+	MONO_DIR="$TARGET_DIR-monorepo"
+	_monorepo_switch_hint "$TARGET_DIR" "$MONO_DIR"
+	REPO_DIRS+=("$MONO_DIR")
+fi
 while IFS= read -r repo_dir; do
-	[ -n "$repo_dir" ] && REPO_DIRS+=("$repo_dir")
+	[ -n "$repo_dir" ] || continue
+	if [ "$MONO_DIR" = "$TARGET_DIR" ]; then
+		# Inside the monorepo clone only nested clones are repos (plugins/ is not).
+		[ -e "$repo_dir/.git" ] || continue
+	elif [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/$MONO_PLUGINS/${repo_dir##*/}" ]; then
+		ux_info "${repo_dir##*/}: in monorepo $MONO_REPO (skipped)"
+		SKIPPED_MONO=$((SKIPPED_MONO + 1))
+		continue
+	fi
+	REPO_DIRS+=("$repo_dir")
 done < <(find "$TARGET_DIR" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | LC_ALL=C sort)
 TOTAL=${#REPO_DIRS[@]}
 
@@ -461,6 +528,7 @@ ux_bullet "Up to date: $UP_TO_DATE"
 ux_bullet "Skipped (dirty): $SKIPPED_DIRTY"
 ux_bullet "Skipped (non-main / detached): $SKIPPED_BRANCH"
 ux_bullet "Skipped (not git): $SKIPPED_NOT_GIT"
+[ -z "$MONO_DIR" ] || ux_bullet "Skipped (in monorepo): $SKIPPED_MONO"
 if [ "$SKIPPED_UPSTREAM" -gt 0 ]; then
 	ux_warning "Upstream fetch failed (origin-only sync): $SKIPPED_UPSTREAM"
 fi

@@ -28,7 +28,7 @@ _backups() {
     run bash "$SCRIPT"
     assert_success
     assert_output --partial "watch list written"
-    assert_output --partial "skip dEitY719/gh-pr-skills"
+    assert_output --partial "skip dEitY719/skills"
     assert_output --partial "not on this PC (skipped):"
     refute_output --partial "⚠"
     run jq -r '.[] | "\(.repo) \(.path)"' "$IW_WATCHED_REPOS"
@@ -132,4 +132,15 @@ dEitY719/equinest ${HOME}/para/project/equinest"
     assert_success
     assert_output --partial "avatar-watched-repos"
     [ ! -e "$IW_WATCHED_REPOS" ]
+}
+
+@test "avatar_watched_repos: the skills monorepo is one entry at ~/para/project/skills (#2533 F-5)" {
+    mkdir -p "${HOME}/para/project/skills/plugins/gh-pr-skills"
+    run bash "$SCRIPT"
+    assert_success
+    run jq -r '.[] | "\(.repo) \(.path)"' "$IW_WATCHED_REPOS"
+    assert_line "dEitY719/skills ${HOME}/para/project/skills"
+    refute_output --partial "gh-pr-skills"
+    run jq -r '[.[].repo | select(endswith("-skills"))] | length' "$TRACKED"
+    assert_output "0"
 }
