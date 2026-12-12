@@ -134,6 +134,13 @@ dEitY719/equinest ${HOME}/para/project/equinest"
     [ ! -e "$IW_WATCHED_REPOS" ]
 }
 
+@test "avatar_watched_repos: a pre-switch skills folder is not the monorepo (#2533)" {
+    mkdir -p "${HOME}/para/project/skills/gh-pr-skills"
+    run bash "$SCRIPT"
+    assert_success
+    assert_output --partial "skip dEitY719/skills"
+}
+
 @test "avatar_watched_repos: the skills monorepo is one entry at ~/para/project/skills (#2533 F-5)" {
     mkdir -p "${HOME}/para/project/skills/plugins/gh-pr-skills"
     run bash "$SCRIPT"

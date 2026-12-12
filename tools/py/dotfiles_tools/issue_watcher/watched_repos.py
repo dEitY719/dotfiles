@@ -10,7 +10,8 @@ file avatar_issue_watcher.sh reads, keyed on `repo`:
     different `host` (an internal GHES mirror, say): that entry is a per-PC
     override and is kept as it is;
   - a repo only the tracked file has is added as `$HOME/<rel>` when that
-    directory exists, and reported as skipped otherwise.
+    directory exists (and its `probe` subdirectory, when the entry names one),
+    and reported as skipped otherwise.
 
 A kept target entry still carrying the old `verify_skill` key (#2296) is
 migrated to `post_merge_verify: true` + `post_merge_verify_skill: <value>`;
@@ -121,8 +122,9 @@ def merge(
         if t["repo"].lower() in done:
             continue
         path = os.path.join(home, t["rel"])
-        if not isdir(path):
-            skipped.append((t["repo"], path))
+        check = os.path.join(path, t["probe"]) if "probe" in t else path
+        if not isdir(check):
+            skipped.append((t["repo"], check))
             continue
         merged.append({"repo": t["repo"], "path": path, **{k: t[k] for k in _TRACKED_FIELDS if k in t}})
     return merged, skipped, warnings

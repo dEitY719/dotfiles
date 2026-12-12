@@ -558,6 +558,21 @@ _mono_script() {
     [ -d "${target}/alpha-skills" ]
 }
 
+@test "git-pull-skills.sh: a nested clone does not make the monorepo dirty (#2533)" {
+    _mono_script
+    _mono_seed_bare "${TEST_TEMP_HOME}/skills.git" alpha-skills
+    _mono_seed_bare "${TEST_TEMP_HOME}/remotes/other-skills.git"
+    local target="${TEST_TEMP_HOME}/skills"
+    git clone -q "${TEST_TEMP_HOME}/skills.git" "$target"
+    git clone -q "${TEST_TEMP_HOME}/remotes/other-skills.git" "${target}/other-skills"
+
+    run bash "$MONO_SCRIPT_DIR/git-pull-skills.sh" --target "$target"
+    assert_success
+    assert_output --partial "skills: up-to-date"
+    assert_output --partial "other-skills: up-to-date"
+    assert_output --partial "Skipped (dirty): 0"
+}
+
 @test "git-pull-skills.sh without a cloned monorepo keeps pulling individual clones (#2533)" {
     _mono_script
     _mono_seed_bare "${TEST_TEMP_HOME}/remotes/alpha-skills.git"

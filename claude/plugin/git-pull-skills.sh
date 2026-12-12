@@ -131,10 +131,11 @@ _monorepo_config() {
 # _monorepo_switch_hint <target> <monorepo_dir> — the manual switch (#2533 F-2).
 # Renaming is never automatic: the old tree may hold unpushed work.
 _monorepo_switch_hint() {
-	ux_warning "$1 holds individual clones (pre-monorepo layout); the monorepo is at $2. Switch by hand:"
+	ux_warning "$1 holds individual clones (pre-monorepo layout); the monorepo is at $2. Its members there are no longer updated. Switch by hand:"
 	ux_bullet "1. confirm: no unpushed work in $1/*, and $2 is up to date"
 	ux_bullet "2. mv $1 $1.pre-monorepo"
 	ux_bullet "3. mv $2 $1"
+	ux_bullet "4. run skills-sync: it re-clones the repos that are not in the monorepo"
 }
 
 MONO_REPO="" MONO_PLUGINS="" MONO_DIR=""
@@ -336,6 +337,13 @@ _process_repo() {
 	# 3. Check dirty state (uncommitted changes)
 	# Force untracked files into the check: the conflict path runs `clean -fd`.
 	status_porcelain="$(git -C "$repo_dir" status --porcelain --untracked-files=normal 2>/dev/null || true)"
+	# Repos outside the monorepo are cloned inside it (#2533): an untracked
+	# nested clone is not a change, and `clean -fd` never removes one.
+	if [ "$repo_dir" = "$MONO_DIR" ] && [ -n "$status_porcelain" ]; then
+		status_porcelain="$(printf '%s\n' "$status_porcelain" | while IFS= read -r line; do
+			[[ "$line" == '?? '*/ && -e "$repo_dir/${line#?? }.git" ]] || printf '%s\n' "$line"
+		done)"
+	fi
 	if [ -n "$status_porcelain" ]; then
 		ux_warning "$repo_name: dirty working tree on '$branch' (skipped)"
 		_count SKIPPED_DIRTY

@@ -270,10 +270,11 @@ _monorepo_config() {
 # _monorepo_switch_hint <target> <monorepo_dir> — the manual switch (#2533 F-2).
 # Renaming is never automatic: the old tree may hold unpushed work.
 _monorepo_switch_hint() {
-	ux_warning "$1 holds individual clones (pre-monorepo layout); the monorepo is at $2. Switch by hand:"
+	ux_warning "$1 holds individual clones (pre-monorepo layout); the monorepo is at $2. Its members there are no longer updated. Switch by hand:"
 	ux_bullet "1. confirm: no unpushed work in $1/*, and $2 is up to date"
 	ux_bullet "2. mv $1 $1.pre-monorepo"
 	ux_bullet "3. mv $2 $1"
+	ux_bullet "4. run skills-sync: it re-clones the repos that are not in the monorepo"
 }
 
 if ! MONO_LINE="$(_monorepo_config "$(dirname "$MANIFEST")")"; then
