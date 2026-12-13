@@ -593,9 +593,11 @@ link_workspace_router() {
     for name in AGENTS.md CLAUDE.md; do
         dest="${dir}/${name}"
         # 모노레포가 추적하는 자체 문서(AGENTS.md -> CLAUDE.md 링크 등)는 사용자 소유다.
-        # 모노레포의 정상 상태라 할 조치가 없으므로 경고 없이 넘긴다 (#2537).
+        # 모노레포의 정상 상태라 할 조치가 없으므로 경고 대신 info 한 줄만 남긴다 (#2537).
         if { [ -e "$dest" ] || [ -L "$dest" ]; } &&
             git -C "$dir" ls-files --error-unmatch -- "$name" >/dev/null 2>&1; then
+            [ "$(readlink "$dest")" = "$router" ] ||
+                log_info "라우터 대상이 저장소가 추적하는 파일이라 그대로 둡니다: $dest"
             continue
         fi
         if [ -L "$dest" ]; then

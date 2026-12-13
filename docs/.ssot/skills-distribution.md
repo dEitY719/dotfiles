@@ -72,7 +72,7 @@ GitHub repo ──claude plugin marketplace update + claude plugin update──>
 작업 폴더 루트 라우터: `scripts/setup-skills-ssot.sh` 가 작업 폴더 루트(모노레포 레이아웃은
 clone 루트, 그 외는 `${WORKSPACE_ROOT}`)의 `AGENTS.md`, `CLAUDE.md` 를
 `claude/workspace/AGENTS.md` 로 심볼릭 링크한다 (작업 폴더는 dotfiles 밖이라 dotfiles 문서
-체인이 세션에 들어오지 않기 때문). 저장소가 추적하는 파일은 경고 없이 그대로 두고 (#2537),
+체인이 세션에 들어오지 않기 때문). 저장소가 추적하는 파일은 경고 없이 info 한 줄만 남기고 그대로 두며 (#2537),
 추적하지 않는 일반 파일이 이미 있으면 덮어쓰지 않고 경고만 한다.
 
 ## 4. 진단: "Claude 에 스킬이 안 보인다"
