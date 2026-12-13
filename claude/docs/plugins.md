@@ -62,7 +62,8 @@ config dir 은 setup-mode 로 라우팅된다 (#1103) — internal → `~/.claud
 이미 설치된 플러그인 갱신: `./claude/plugin/update-plugins.sh` (`skills-sync` 4/6, `--dry-run`; 단독: `skills-sync --only update-plugins`).
 플러그인 저장소·version bump 규칙·진단 SSOT: `docs/.ssot/skills-distribution.md`.
 `claude/workspace/AGENTS.md` 는 스킬 작업 폴더 루트 라우터 원본이다 —
-`scripts/setup-skills-ssot.sh` 가 `${WORKSPACE_ROOT}/{AGENTS,CLAUDE}.md` 로 링크한다 (#2123).
+`scripts/setup-skills-ssot.sh` 가 작업 폴더 루트(모노레포 레이아웃은 clone 루트, 그 외는
+`${WORKSPACE_ROOT}`)의 `{AGENTS,CLAUDE}.md` 로 링크한다 (#2123).
 
 두 레포 모두 "PR을 통해서만 변경 가능" 규칙이 걸려 있어 로컬 커밋이
 origin에 직접 push되지 않는다 — `./claude/plugin/publish-sync.sh`
