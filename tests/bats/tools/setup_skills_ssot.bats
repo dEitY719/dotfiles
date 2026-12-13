@@ -1225,6 +1225,8 @@ count_links() {
 
     run_setup
     assert_success
+    # Tracked files are the normal monorepo state: no warning (#2537).
+    refute_output --partial "덮어쓰지 않습니다"
     [ "$(readlink "${WS_ROOT}/AGENTS.md")" = "CLAUDE.md" ]
     [ "$(cat "${WS_ROOT}/CLAUDE.md")" = "monorepo rules" ]
     [ -z "$(git -C "$WS_ROOT" status --porcelain -- AGENTS.md CLAUDE.md)" ]
