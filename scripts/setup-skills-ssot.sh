@@ -567,7 +567,7 @@ link_skills_individual_codex() {
 
 ux_section "Skills 워크스페이스 연결"
 
-# 0. 워크스페이스 루트 라우터 (#2123 F-3): 스킬 작업 세션은 git repo 가 아닌
+# 0. 워크스페이스 루트 라우터 (#2123 F-3): 스킬 작업 세션은 dotfiles 밖의
 #    워크스페이스 루트에서 시작하므로 dotfiles 의 문서 체인이 컨텍스트에 들어오지
 #    않는다. <root>/{AGENTS,CLAUDE}.md 를 dotfiles 원본 하나로 심볼릭 링크해
 #    docs/.ssot/skills-distribution.md 로 안내한다. 링크 대상은 항상 main 체크아웃의

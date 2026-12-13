@@ -69,10 +69,11 @@ GitHub repo ──claude plugin marketplace update + claude plugin update──>
 이 PC 에서 의도적으로 설치하지 않는 계약 항목은 `claude/plugin/removed.local.json` 묘비(`{"marketplaces":["x-skills"],"plugins":["x@x-skills"]}`)에 넣는다 — 5/6 점검이 `WARN:` 대신 `INFO: ... not installed on purpose` 로 보고하고, restore/update 도 건너뛴다. 나중에 설치하면 훅이 묘비를 지운다.
 요약 모드는 stdout 이 tty 가 아니므로 하위 스크립트의 대화형 확인(예: `claude/setup.sh` 의 stale sudoers 정리)이 뜨지 않는다 — 필요하면 `-v` 로 실행.
 
-작업 폴더 루트 라우터: `scripts/setup-skills-ssot.sh` 가 `${WORKSPACE_ROOT}/AGENTS.md`,
-`${WORKSPACE_ROOT}/CLAUDE.md` 를 `claude/workspace/AGENTS.md` 로 심볼릭 링크한다
-(작업 폴더는 git repo 가 아니라 dotfiles 문서 체인이 세션에 들어오지 않기 때문). 일반
-파일이 이미 있으면 덮어쓰지 않고 경고만 한다.
+작업 폴더 루트 라우터: `scripts/setup-skills-ssot.sh` 가 작업 폴더 루트(모노레포 레이아웃은
+clone 루트, 그 외는 `${WORKSPACE_ROOT}`)의 `AGENTS.md`, `CLAUDE.md` 를
+`claude/workspace/AGENTS.md` 로 심볼릭 링크한다 (작업 폴더는 dotfiles 밖이라 dotfiles 문서
+체인이 세션에 들어오지 않기 때문). 저장소가 추적하는 파일은 경고 없이 그대로 두고 (#2537),
+추적하지 않는 일반 파일이 이미 있으면 덮어쓰지 않고 경고만 한다.
 
 ## 4. 진단: "Claude 에 스킬이 안 보인다"
 
