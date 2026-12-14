@@ -156,6 +156,14 @@ else
     model_emoji="🧠" # Default - brain
 fi
 
+# Non-Claude backend (#2542): append the full model.id so the onprem wrapper
+# (e.g. "Sonnet 5.5" mapped to Qwen3.8-27B) reads apart from the aws one. A
+# "claude*" id (Bedrock claude-*, gateway claudecode-*) keeps the old line.
+# Appended after the emoji pick so the id cannot change the glyph.
+if [[ -n "$model_display" && -n "$model_id" && "$model_id" != claude* ]]; then
+    model_name="${model_name}(${model_id})"
+fi
+
 # Effort level → moon-phase glyph, waxing with reasoning depth (the `case`
 # below is the table — do not restate it here).
 # The `.effort` key only exists when the model supports effort levels
