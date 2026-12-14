@@ -313,6 +313,15 @@ else
 	ux_info "Owner filter: $OWNER_FILTER"
 fi
 [ -z "$REPO_OVERLAY" ] || ux_info "Repo overlay: $REPO_OVERLAY"
+# Name every manifest slug an overlay entry replaced (#2544), so the swap is visible.
+if [ -n "$REPO_OVERLAY" ]; then
+	while IFS= read -r slug; do
+		if [ -n "$slug" ] && ! printf '%s\n' "$REPO_SLUGS" | grep -Fxq -- "$slug"; then
+			ux_info "${slug#*/}: manifest $slug replaced by repo overlay"
+		fi
+	done <<<"$(jq -r --argjson all "$ALL_OWNERS" --arg owner "$OWNER_FILTER" \
+		'.[] | select(type == "string") | select($all or startswith($owner + "/")) | select(test("^[^/]+/[^/]+$"))' "$MANIFEST")"
+fi
 [ -z "$FOLDER_MAP" ] || ux_info "Folder map: $FOLDER_MAP"
 [ -z "$MONO_REPO" ] || ux_info "Monorepo: $MONO_REPO ($MONO_PLUGINS/)"
 if $DRY_RUN; then
@@ -516,12 +525,14 @@ while IFS= read -r slug; do
 	[ -e "$existing/.git" ] || existing="$TARGET_DIR/$repo_name"
 	if [ -e "$existing/.git" ] && _in_overlay "$slug"; then
 		origin="$(git -C "$existing" config --get remote.origin.url 2>/dev/null)"
+		origin="${origin%/}"
+		# GitHub slugs are case-insensitive, like the override match above.
+		shopt -s nocasematch
 		case "${origin%.git}" in
 		*[:/]"$slug") ;;
-		*/"$repo_name")
-			ux_warning "$repo_name: $existing origin is not overlay $slug (switch by hand: git -C $existing remote set-url origin $clone_url)"
-			;;
+		*) ux_warning "$repo_name: $existing origin is not overlay $slug (switch by hand: git -C $existing remote set-url origin $clone_url)" ;;
 		esac
+		shopt -u nocasematch
 	fi
 	# A clone kept under the default name from before the map existed would
 	# otherwise be cloned a second time, duplicating its skills in the workspace.
