@@ -785,6 +785,55 @@ _write_repo_overlay() {
     assert_output --partial "Failed: 2"
 }
 
+@test "git-clone-skills.sh overlay override matches the repo name case-insensitively (#2544)" {
+    _write_manifest
+    _setup_stub_path
+    _write_repo_overlay '{"a": "myfork/Alpha-Skills"}'
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --dry-run
+    assert_success
+    assert_output --partial "myfork/Alpha-Skills.git"
+    refute_output --partial "dEitY719/alpha-skills"
+}
+
+@test "git-clone-skills.sh warns when an existing clone's origin is not the overlay fork (#2544)" {
+    _write_manifest
+    _setup_stub_path
+    _write_repo_overlay '{"a": "myfork/alpha-skills"}'
+    local target="${TEST_TEMP_HOME}/skills"
+    local upstream="https://github.com/dEitY719/alpha-skills.git"
+    mkdir -p "${target}/alpha-skills"
+    "$REAL_GIT" -C "${target}/alpha-skills" init -q
+    "$REAL_GIT" -C "${target}/alpha-skills" remote add origin "$upstream"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --dry-run
+    assert_success
+    assert_output --partial "origin is not overlay myfork/alpha-skills"
+    run "$REAL_GIT" -C "${target}/alpha-skills" config remote.origin.url
+    assert_output "$upstream"
+
+    "$REAL_GIT" -C "${target}/alpha-skills" remote set-url origin git@github.com:myfork/alpha-skills.git
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --dry-run
+    assert_success
+    refute_output --partial "origin is not overlay"
+}
+
+@test "git-clone-skills.sh warns that an overlay fork of a monorepo member is not cloned (#2544)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    mkdir -p "${TEST_TEMP_HOME}/skills/.git" "${TEST_TEMP_HOME}/skills/plugins/alpha-skills"
+    _write_repo_overlay '{"a": "myfork/alpha-skills"}'
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --dry-run
+    assert_success
+    assert_output --partial "overlay myfork/alpha-skills not cloned"
+}
+
 
 # --- monorepo work copy (#2533 F-1/F-2) --------------------------------------
 # skills-monorepo.json next to the manifest names the monorepo; repos found
