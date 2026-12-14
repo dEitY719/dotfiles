@@ -766,6 +766,7 @@ _write_repo_overlay() {
     assert_success
     assert_output --partial "Cloned: 2"
     refute_output --partial "already used by another repository"
+    assert_output --partial "alpha-skills: manifest dEitY719/alpha-skills replaced by repo overlay"
     grep -q "myfork/alpha-skills" "$GIT_CALL_LOG"
     ! grep -q "dEitY719/alpha-skills" "$GIT_CALL_LOG"
 }
@@ -794,7 +795,7 @@ _write_repo_overlay() {
         --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --dry-run
     assert_success
     assert_output --partial "myfork/Alpha-Skills.git"
-    refute_output --partial "dEitY719/alpha-skills"
+    refute_output --partial "dEitY719/alpha-skills.git"
 }
 
 @test "git-clone-skills.sh warns when an existing clone's origin is not the overlay fork (#2544)" {
@@ -819,6 +820,20 @@ _write_repo_overlay() {
         --manifest "$MANIFEST" --target "$target" --dry-run
     assert_success
     refute_output --partial "origin is not overlay"
+
+    # GitHub slugs are case-insensitive and a trailing slash is still the same repo.
+    "$REAL_GIT" -C "${target}/alpha-skills" remote set-url origin https://github.com/MyFork/alpha-skills/
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --dry-run
+    assert_success
+    refute_output --partial "origin is not overlay"
+
+    # An origin naming another repository is not the overlay repo either.
+    "$REAL_GIT" -C "${target}/alpha-skills" remote set-url origin https://github.com/dEitY719/alpha-old.git
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --dry-run
+    assert_success
+    assert_output --partial "origin is not overlay myfork/alpha-skills"
 }
 
 @test "git-clone-skills.sh warns that an overlay fork of a monorepo member is not cloned (#2544)" {
