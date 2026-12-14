@@ -207,17 +207,10 @@ _read_repo_slugs() {
 			'[.[] | split("/") | select(length == 2 and all(.[]; test($re))) | .[1] | ascii_downcase]' \
 			"$REPO_OVERLAY")" || return 1
 	fi
-	if $ALL_OWNERS; then
-		jq -r --argjson ov "$overrides" \
-			'.[] | select(type == "string")
-			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1] | ascii_downcase]) != null) | not)' \
-			"$MANIFEST" || return 1
-	else
-		jq -r --arg owner "$OWNER_FILTER" --argjson ov "$overrides" \
-			'.[] | select(type == "string") | select(startswith($owner + "/"))
-			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1] | ascii_downcase]) != null) | not)' \
-			"$MANIFEST" || return 1
-	fi
+	jq -r --argjson all "$ALL_OWNERS" --arg owner "$OWNER_FILTER" --argjson ov "$overrides" \
+		'.[] | select(type == "string") | select($all or startswith($owner + "/"))
+		| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1] | ascii_downcase]) != null) | not)' \
+		"$MANIFEST" || return 1
 	# Overlay entries are an explicit per-machine opt-in: no owner filter.
 	[ -z "$REPO_OVERLAY" ] || jq -r '.[]' "$REPO_OVERLAY"
 }
