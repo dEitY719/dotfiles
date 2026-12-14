@@ -158,9 +158,10 @@ fi
 
 # Non-Claude backend (#2542): append the full model.id so the onprem wrapper
 # (e.g. "Sonnet 5.5" mapped to Qwen3.8-27B) reads apart from the aws one. A
-# "claude*" id (Bedrock claude-*, gateway claudecode-*) keeps the old line.
+# "claude*" id (claude-*, gateway claudecode-*) keeps the old line, and so does
+# a display_name that already is the id (never "X(X)").
 # Appended after the emoji pick so the id cannot change the glyph.
-if [[ -n "$model_display" && -n "$model_id" && "$model_id" != claude* ]]; then
+if [[ -n "$model_display" && -n "$model_id" && "$model_id" != claude* && "$model_id" != "$model_display" ]]; then
     model_name="${model_name}(${model_id})"
 fi
 
