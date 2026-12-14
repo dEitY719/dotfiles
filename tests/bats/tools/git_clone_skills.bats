@@ -753,6 +753,38 @@ _write_repo_overlay() {
     assert_output --partial "Failed: 3"
 }
 
+@test "git-clone-skills.sh overlay value with a manifest repo name replaces that manifest slug (#2544)" {
+    _write_manifest
+    _setup_stub_path
+    _make_fake_remote "alpha-skills"
+    _make_fake_remote "gamma-skills"
+    _write_repo_overlay '{"alpha-alt": "myfork/alpha-skills"}'
+    local target="${TEST_TEMP_HOME}/skills"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    assert_output --partial "Cloned: 2"
+    refute_output --partial "already used by another repository"
+    grep -q "myfork/alpha-skills" "$GIT_CALL_LOG"
+    ! grep -q "dEitY719/alpha-skills" "$GIT_CALL_LOG"
+}
+
+@test "git-clone-skills.sh malformed overlay values do not override manifest slugs (#2544)" {
+    _write_manifest
+    _setup_stub_path
+    _write_repo_overlay '{"bad": "x/y/alpha-skills", "dot": "corp/.gamma-skills"}'
+    local target="${TEST_TEMP_HOME}/skills"
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --dry-run
+    assert_failure
+    assert_output --partial "https://github.com/dEitY719/alpha-skills.git"
+    assert_output --partial "https://github.com/dEitY719/gamma-skills.git"
+    assert_output --partial "Malformed manifest entry (expected <owner>/<repo>): x/y/alpha-skills"
+    assert_output --partial "Failed: 2"
+}
+
 
 # --- monorepo work copy (#2533 F-1/F-2) --------------------------------------
 # skills-monorepo.json next to the manifest names the monorepo; repos found

@@ -93,7 +93,8 @@ Options:
 Repo overlay (optional, per machine, gitignored):
   skills-workspace-repos.local.json next to the manifest adds repositories,
   same shape as the manifest, e.g. {"delta": "corp/delta-skills"}; the key
-  is only a label. Its entries skip the owner filter.
+  is only a label. Its entries skip the owner filter. An entry with the same
+  repo name as a manifest entry replaces it (clone a fork or mirror instead).
 
 Folder map (optional, per machine, gitignored):
   skills-workspace.local.json next to the manifest maps a repo name to the
@@ -183,17 +184,36 @@ if [ ! -r "$MANIFEST" ]; then
 	exit 1
 fi
 
+# Plain-name allowlist for owners, repo names and folders: rejects '/', '..',
+# absolute paths and leading dots (git-pull-skills skips hidden folders).
+FOLDER_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+
 # _read_repo_slugs — emit the manifest's "<owner>/<repo>" values, one per line.
 #
 # Non-string values are ignored so a future manifest that grows nested objects
 # cannot turn into bogus clone targets. sort -u collapses two marketplaces that
 # happen to name the same repository.
+#
+# Override (#2544): a well-formed overlay value whose <repo> part equals a
+# manifest slug's <repo> part replaces that manifest slug, so a fork or mirror
+# can be cloned without a folder clash. Malformed overlay values take no part
+# (the slug loop still reports them).
 _read_repo_slugs() {
+	local overrides='[]'
+	if [ -n "$REPO_OVERLAY" ]; then
+		overrides="$(jq -c --arg re "$FOLDER_RE" \
+			'[.[] | split("/") | select(length == 2 and all(.[]; test($re))) | .[1]]' \
+			"$REPO_OVERLAY")" || return 1
+	fi
 	if $ALL_OWNERS; then
-		jq -r '.[] | select(type == "string")' "$MANIFEST" || return 1
+		jq -r --argjson ov "$overrides" \
+			'.[] | select(type == "string")
+			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1]]) != null) | not)' \
+			"$MANIFEST" || return 1
 	else
-		jq -r --arg owner "$OWNER_FILTER" \
-			'.[] | select(type == "string") | select(startswith($owner + "/"))' \
+		jq -r --arg owner "$OWNER_FILTER" --argjson ov "$overrides" \
+			'.[] | select(type == "string") | select(startswith($owner + "/"))
+			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1]]) != null) | not)' \
 			"$MANIFEST" || return 1
 	fi
 	# Overlay entries are an explicit per-machine opt-in: no owner filter.
@@ -222,11 +242,9 @@ if ! REPO_SLUGS="$(_read_repo_slugs 2>/dev/null | LC_ALL=C sort -u)"; then
 	exit 1
 fi
 
-# Folder map (#2241): validated up front so a bad entry aborts before any
-# directory is created. Plain-name allowlist rejects '/', '..', absolute
-# paths and leading dots (git-pull-skills skips hidden folders).
+# Folder map (#2241): validated up front (FOLDER_RE) so a bad entry aborts
+# before any directory is created.
 FOLDER_MAP="$(dirname "$MANIFEST")/skills-workspace.local.json"
-FOLDER_RE='^[A-Za-z0-9][A-Za-z0-9._-]*$'
 if [ -e "$FOLDER_MAP" ]; then
 	if ! jq -e 'type == "object" and all(.[]; type == "string")' "$FOLDER_MAP" >/dev/null 2>&1; then
 		ux_error "Folder map must be a JSON object of \"<repo>\": \"<folder>\" strings: $FOLDER_MAP"
