@@ -43,6 +43,13 @@ teardown() {
     assert_output --partial '🐰 Haiku 4.5 ┊'
 }
 
+@test "statusline model id: display_name equal to the id is not repeated" {
+    _render_plain '{"model":{"id":"Qwen3.8-27B","display_name":"Qwen3.8-27B"}}'
+    assert_success
+    assert_output --partial '🧠 Qwen3.8-27B ┊'
+    refute_output --partial 'Qwen3.8-27B('
+}
+
 @test "statusline model id: absent display_name shows the id once, no parentheses" {
     _render_plain '{"model":{"id":"Qwen3.8-27B"}}'
     assert_success
