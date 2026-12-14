@@ -95,6 +95,8 @@ Repo overlay (optional, per machine, gitignored):
   same shape as the manifest, e.g. {"delta": "corp/delta-skills"}; the key
   is only a label. Its entries skip the owner filter. An entry with the same
   repo name as a manifest entry replaces it (clone a fork or mirror instead).
+  Existing clones keep their origin, and repos the monorepo provides are not
+  cloned; both are warned about.
 
 Folder map (optional, per machine, gitignored):
   skills-workspace.local.json next to the manifest maps a repo name to the
@@ -202,22 +204,27 @@ _read_repo_slugs() {
 	local overrides='[]'
 	if [ -n "$REPO_OVERLAY" ]; then
 		overrides="$(jq -c --arg re "$FOLDER_RE" \
-			'[.[] | split("/") | select(length == 2 and all(.[]; test($re))) | .[1]]' \
+			'[.[] | split("/") | select(length == 2 and all(.[]; test($re))) | .[1] | ascii_downcase]' \
 			"$REPO_OVERLAY")" || return 1
 	fi
 	if $ALL_OWNERS; then
 		jq -r --argjson ov "$overrides" \
 			'.[] | select(type == "string")
-			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1]]) != null) | not)' \
+			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1] | ascii_downcase]) != null) | not)' \
 			"$MANIFEST" || return 1
 	else
 		jq -r --arg owner "$OWNER_FILTER" --argjson ov "$overrides" \
 			'.[] | select(type == "string") | select(startswith($owner + "/"))
-			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1]]) != null) | not)' \
+			| select(split("/") as $p | ($p | length) == 2 and ($ov | index([$p[1] | ascii_downcase]) != null) | not)' \
 			"$MANIFEST" || return 1
 	fi
 	# Overlay entries are an explicit per-machine opt-in: no owner filter.
 	[ -z "$REPO_OVERLAY" ] || jq -r '.[]' "$REPO_OVERLAY"
+}
+
+# _in_overlay <slug> — rc 0 when the repo overlay names exactly <slug>.
+_in_overlay() {
+	[ -n "$REPO_OVERLAY" ] && jq -e --arg s "$1" 'any(.[]; . == $s)' "$REPO_OVERLAY" >/dev/null
 }
 
 # Repo overlay (#2244): skills-workspace-repos.local.json next to the manifest
@@ -481,7 +488,11 @@ while IFS= read -r slug; do
 	TOTAL=$((TOTAL + 1))
 
 	if [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/$MONO_PLUGINS/$repo_name" ]; then
-		ux_info "$repo_name: in monorepo $MONO_REPO (skipped)"
+		if _in_overlay "$slug"; then
+			ux_warning "$repo_name: overlay $slug not cloned, monorepo $MONO_REPO provides this repo (see skills-monorepo.local.json)"
+		else
+			ux_info "$repo_name: in monorepo $MONO_REPO (skipped)"
+		fi
 		IN_MONO=$((IN_MONO + 1))
 		continue
 	fi
@@ -490,7 +501,7 @@ while IFS= read -r slug; do
 	[ -z "$FOLDER_MAP" ] || folder="$(jq -r --arg r "$repo_name" '.[$r] // $r' "$FOLDER_MAP")"
 	case "$USED_FOLDERS" in
 	*"|$folder|"*)
-		ux_warning "$repo_name: folder '$folder' is already used by another repository (fix ${FOLDER_MAP:-skills-workspace.local.json})"
+		ux_warning "$repo_name: folder '$folder' is already used by another repository (fix ${FOLDER_MAP:-skills-workspace.local.json}${REPO_OVERLAY:+ or $REPO_OVERLAY})"
 		FAILED=$((FAILED + 1))
 		continue
 		;;
@@ -505,6 +516,19 @@ while IFS= read -r slug; do
 		ux_warning "$repo_name: $dest_dir exists but is not a git repository (remove it manually and re-run)"
 		FAILED=$((FAILED + 1))
 		continue
+	fi
+	# An existing clone keeps its origin, so an overlay fork/mirror (#2544) would
+	# silently not apply: say so. The origin URL is not printed (may hold a token).
+	existing="$dest_dir"
+	[ -e "$existing/.git" ] || existing="$TARGET_DIR/$repo_name"
+	if [ -e "$existing/.git" ] && _in_overlay "$slug"; then
+		origin="$(git -C "$existing" config --get remote.origin.url 2>/dev/null)"
+		case "${origin%.git}" in
+		*[:/]"$slug") ;;
+		*/"$repo_name")
+			ux_warning "$repo_name: $existing origin is not overlay $slug (switch by hand: git -C $existing remote set-url origin $clone_url)"
+			;;
+		esac
 	fi
 	# A clone kept under the default name from before the map existed would
 	# otherwise be cloned a second time, duplicating its skills in the workspace.
