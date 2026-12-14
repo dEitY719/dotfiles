@@ -25,6 +25,13 @@ teardown() {
     assert_output --partial '🎼 Sonnet 5.5(Qwen3.8-27B) ┊'
 }
 
+@test "statusline model id: the appended id never changes the emoji" {
+    # The id names another family; the glyph must still follow display_name.
+    _render_plain '{"model":{"id":"Haiku-distill-7B","display_name":"Opus 5.5"}}'
+    assert_success
+    assert_output --partial '🎭 Opus 5.5(Haiku-distill-7B) ┊'
+}
+
 @test "statusline model id: claude-* id renders display name only" {
     _render_plain '{"model":{"id":"claude-sonnet-5-5","display_name":"Sonnet 5.5"}}'
     assert_success
