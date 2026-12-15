@@ -908,6 +908,24 @@ _write_repo_overlay() {
     assert_output --partial "Failed: 0"
 }
 
+@test "git-clone-skills.sh does not clone a mapped repo again when it is present under the overlay spelling (#2548)" {
+    _write_manifest
+    _setup_stub_path
+    _make_fake_remote "gamma-skills"
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "${target}/Alpha-Skills"
+    "$REAL_GIT" -C "${target}/Alpha-Skills" init -q
+    "$REAL_GIT" -C "${target}/Alpha-Skills" remote add origin "https://github.com/myfork/Alpha-Skills.git"
+    _write_folder_map '{"alpha-skills": "alpha"}'
+    _write_repo_overlay '{"a": "myfork/Alpha-Skills"}'
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    assert_output --partial "already cloned as 'Alpha-Skills'"
+    [ ! -e "${target}/alpha" ]
+}
+
 @test "git-clone-skills.sh never advises repointing an unrelated clone in a mapped folder (#2548)" {
     _write_manifest
     _setup_stub_path

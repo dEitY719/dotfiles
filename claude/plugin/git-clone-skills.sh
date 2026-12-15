@@ -523,7 +523,7 @@ while IFS= read -r slug; do
 	fi
 
 	folder="$repo_name"
-	[ -z "$FOLDER_MAP" ] || folder="$(jq -r --arg r "$repo_name" --arg o "$ov_name" '.[$r] // .[$o] // $r' "$FOLDER_MAP")"
+	[ -z "$FOLDER_MAP" ] || folder="$(jq -r --arg r "$repo_name" '.[$r] // $r' "$FOLDER_MAP")"
 	case "$USED_FOLDERS" in
 	*"|$folder|"*)
 		ux_warning "$repo_name: folder '$folder' is already used by another repository (fix ${FOLDER_MAP:-skills-workspace.local.json}${REPO_OVERLAY:+ or $REPO_OVERLAY})"
@@ -608,7 +608,7 @@ while IFS= read -r slug; do
 	ux_success "$repo_name: cloned from $clone_url"
 	CLONED=$((CLONED + 1))
 
-	$NO_UPSTREAM || _register_upstream "$repo_owner" "$repo_name" "$dest_dir"
+	$NO_UPSTREAM || _register_upstream "$repo_owner" "$ov_name" "$dest_dir"
 done <<EOF
 $REPO_SLUGS
 EOF
