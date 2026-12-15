@@ -3,9 +3,11 @@
 # shell-common/tools/custom/lib/claude_accounts_sync.sh
 # claude-accounts sync / unsync (issue #2525): external installers (GSD,
 # graphify, ...) run without CLAUDE_CONFIG_DIR land only in ~/.claude. sync
-# fans ~/.claude/skills/* (SKILL.md), ~/.claude/agents/*.md and the hooks of
-# ~/.claude/settings.json that the SSOT claude/settings.json lacks out into
-# every enabled account; unsync takes back exactly that.
+# fans ~/.claude/skills/* (SKILL.md), ~/.claude/agents/*.md, ~/.claude/rules/*
+# (*.md files and dirs) and the hooks of ~/.claude/settings.json that the SSOT
+# claude/settings.json lacks out into every enabled account; unsync takes back
+# exactly that. Rules are fanned out because a CLAUDE_CONFIG_DIR account does
+# not load ~/.claude/rules.
 #
 # Source-only, no interactive guard. Function definitions only.
 #
@@ -65,7 +67,7 @@ _claude_sync_plugin_names() {
 # _cws_root / _cws_rroot come from _claude_ws_roots (claude_accounts_skills.sh).
 # shellcheck disable=SC2154
 
-# _claude_sync_kind <plan|apply|list> <skills|agents> <account kind dir> <verbose>
+# _claude_sync_kind <plan|apply|list> <skills|agents|rules> <account kind dir> <verbose>
 # Counts into _cs_linked / _cs_skipped / _cs_conflict / _cs_pdup; _cs_fail=1 on a
 # failed link. Names in _cs_dupes (plugin-provided) are skipped: linking them
 # would add an un-namespaced duplicate of the plugin skill/agent.
@@ -77,6 +79,15 @@ _claude_sync_kind() {
         _claude_sync_match "$_csk_n" || continue
         case "$2" in
             skills) [ -f "$_csk_e/SKILL.md" ] || continue ;;
+            rules)
+                # A *.md file or a whole dir (rules/common/) linked as one unit;
+                # dot entries (.git) are never rules.
+                case "$_csk_n" in .*) continue ;; esac
+                if [ ! -d "$_csk_e" ]; then
+                    case "$_csk_n" in *.md) ;; *) continue ;; esac
+                    [ -f "$_csk_e" ] || continue
+                fi
+                ;;
             *)
                 # Agent definitions open with YAML frontmatter; skip stray docs
                 # (README.md, AGENTS.md) that share the directory.
@@ -263,7 +274,7 @@ _claude_sync_hooks() {
 }
 
 # _claude_sync_run <sync|unsync> <plan|apply|list> "<kinds>" <verbose> [quiet]
-# kinds is space-padded (" skills agents hooks "). quiet (setup) drops the
+# kinds is space-padded (" skills agents rules hooks "). quiet (setup) drops the
 # header, the no-op notices and the summary of accounts that did not change.
 # Totals: _cs_hooks_total. rc 1 only when a link or a write failed.
 _claude_sync_run() {
@@ -278,7 +289,7 @@ _claude_sync_run() {
         return 0
     fi
     if [ -z "${5-}" ]; then
-        ux_header "claude-accounts $1 - ~/.claude skills/agents/hooks into every account (#2525)"
+        ux_header "claude-accounts $1 - ~/.claude skills/agents/rules/hooks into every account (#2525)"
         [ "$2" = plan ] && ux_info "Mode: dry-run (no files will be modified) - add --apply to make changes"
     fi
     _claude_ws_roots
@@ -307,13 +318,20 @@ _claude_sync_run() {
         if [ "$_cs_mfrc" = 0 ] && [ "$2" != list ]; then
             _claude_sync_records "$1" "$2" "$3" "$4"
         fi
-        for _cs_k in skills agents; do
+        for _cs_k in skills agents rules; do
             case "$3" in *" $_cs_k "*) ;; *) continue ;; esac
             if [ "$1" = unsync ]; then
-                [ "$_cs_mfrc" = 1 ] && _claude_unsync_kind "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
+                # rules postdate the manifest, so there is no pre-#2530 fallback.
+                [ "$_cs_mfrc" = 1 ] && [ "$_cs_k" != rules ] &&
+                    _claude_unsync_kind "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
+            elif [ "$_cs_k" = rules ] && [ -L "$_cs_cdir/rules" ]; then
+                # A linked rules/ (e.g. to ~/.claude/rules) is the user's own fan-out.
+                ux_warning "  refuse: $_cs_cdir/rules is a symlink, not written"
+                _cs_conflict=$((_cs_conflict + 1))
             else
+                # No plugin provides rules.
                 _cs_dupes=" "
-                [ "${_cs_include_dupes:-0}" = 1 ] ||
+                [ "${_cs_include_dupes:-0}" = 1 ] || [ "$_cs_k" = rules ] ||
                     _cs_dupes=$(_claude_sync_plugin_names "$_cs_k" "$_cs_cdir")
                 _claude_sync_kind "$2" "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
             fi
@@ -363,7 +381,7 @@ _claude_sync_main() {
     shift
     _csm_mode=plan
     _csm_v=0
-    _csm_only="skills,agents,hooks"
+    _csm_only="skills,agents,rules,hooks"
     _cs_include_dupes=0
     _cs_match=""
     while [ $# -gt 0 ]; do
@@ -399,18 +417,18 @@ _claude_sync_main() {
         _csm_k="${_csm_rest%%,*}"
         _csm_rest="${_csm_rest#*,}"
         case "$_csm_k" in
-            skills | agents | hooks) _csm_kinds="$_csm_kinds$_csm_k " ;;
+            skills | agents | rules | hooks) _csm_kinds="$_csm_kinds$_csm_k " ;;
             "") ;;
-            *) ux_error "Unknown --only kind: $_csm_k (skills, agents, hooks)"; return 1 ;;
+            *) ux_error "Unknown --only kind: $_csm_k (skills, agents, rules, hooks)"; return 1 ;;
         esac
     done
     _claude_sync_run "$_csm_cmd" "$_csm_mode" "$_csm_kinds" "$_csm_v"
 }
 
-# claude_accounts_sync [--apply] [--only skills,agents,hooks] [--match <glob>] [--include-plugin-dupes] [-v] | --list
+# claude_accounts_sync [--apply] [--only skills,agents,rules,hooks] [--match <glob>] [--include-plugin-dupes] [-v] | --list
 claude_accounts_sync() { _claude_sync_main sync "$@"; }
 
-# claude_accounts_unsync [--only skills,agents,hooks] [--match <glob>] [-v]
+# claude_accounts_unsync [--only skills,agents,rules,hooks] [--match <glob>] [-v]
 claude_accounts_unsync() { _claude_sync_main unsync "$@"; }
 
 # _claude_sync_setup — run by claude_accounts_init: read-only. A dry-run
@@ -419,9 +437,9 @@ claude_accounts_unsync() { _claude_sync_main unsync "$@"; }
 _claude_sync_setup() {
     _cs_include_dupes=0
     _cs_match=""
-    _claude_sync_run sync plan " skills agents hooks " 0 quiet || return 0
+    _claude_sync_run sync plan " skills agents rules hooks " 0 quiet || return 0
     if [ "${_cs_total:-0}" -gt 0 ]; then
-        ux_info "Accounts are out of sync with ~/.claude skills/agents/hooks (missing or stale) - run: claude-accounts sync --apply"
+        ux_info "Accounts are out of sync with ~/.claude skills/agents/rules/hooks (missing or stale) - run: claude-accounts sync --apply"
     fi
     return 0
 }

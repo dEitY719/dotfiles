@@ -123,12 +123,16 @@ def manifest_cli(op: str, mf: Path, stdin: str = "") -> tuple[int, str]:
     return proc.returncode, proc.stdout
 
 
-def test_manifest_links_roundtrip_rejects_paths_outside_skills_and_agents(tmp_path: Path) -> None:
+def test_manifest_links_roundtrip_rejects_paths_outside_skills_agents_rules(tmp_path: Path) -> None:
     mf = tmp_path / "mf.json"
     assert manifest_cli("links", mf) == (1, "")
-    lines = "skills/x\t/s/x\nagents/y.md\t/s/y.md\nskills/../../etc\t/e\n../z\t/z\nskills/..\t/d\nnotab\n"
+    lines = (
+        "skills/x\t/s/x\nagents/y.md\t/s/y.md\nrules/r.md\t/s/r.md\nrules/sub\t/s/sub\n"
+        "skills/../../etc\t/e\n../z\t/z\nskills/..\t/d\nrules/..\t/d\nhooks/h\t/h\nnotab\n"
+    )
     assert manifest_cli("set-links", mf, lines) == (0, "")
-    assert manifest_cli("links", mf) == (0, "agents/y.md\t/s/y.md\nskills/x\t/s/x\n")
+    expected = "agents/y.md\t/s/y.md\nrules/r.md\t/s/r.md\nrules/sub\t/s/sub\nskills/x\t/s/x\n"
+    assert manifest_cli("links", mf) == (0, expected)
     mf.write_text("{broken")
     assert manifest_cli("links", mf)[0] == 2
 
