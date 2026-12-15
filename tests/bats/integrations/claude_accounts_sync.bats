@@ -546,3 +546,90 @@ PY
     assert_output --partial "Nothing to do"
     assert_output --partial "work: linked=0 skipped=2 conflict=0 plugin-dup=0 hooks=0"
 }
+
+# --- rules: ~/.claude/rules/* (*.md files and whole dirs) into every account ---
+
+# seed_rules — a.md and the sub/ dir are rules; b.txt and the dot-dir are not.
+seed_rules() {
+    mkdir -p "$SRC/rules/sub" "$SRC/rules/.git"
+    printf '# a\n' >"$SRC/rules/a.md"
+    printf 'not a rule\n' >"$SRC/rules/b.txt"
+    printf '# c\n' >"$SRC/rules/sub/c.md"
+}
+
+@test "rules: dry-run plans *.md files and dirs, changes nothing" {
+    seed_rules
+    local before
+    before="$(snap)"
+    ca sync --only rules
+    assert_success
+    assert_output --partial "personal: linked=2"
+    [ "$(snap)" = "$before" ]
+    [ ! -e "$P/rules" ] && [ ! -e "$K/rules" ]
+}
+
+@test "rules: --apply links *.md and dirs, skips non-md and dot entries, records them" {
+    seed_rules
+    ca sync --apply
+    assert_success
+    local a
+    for a in "$P" "$K"; do
+        [ "$(readlink "$a/rules/a.md")" = "$SRC/rules/a.md" ]
+        [ "$(readlink "$a/rules/sub")" = "$SRC/rules/sub" ]
+        [ -f "$a/rules/sub/c.md" ]
+        [ ! -e "$a/rules/b.txt" ] && [ ! -e "$a/rules/.git" ]
+    done
+    run python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))["links"]))' "$P/$MF"
+    assert_output "['agents/y.md', 'rules/a.md', 'rules/sub', 'skills/x']"
+}
+
+@test "rules: --only rules touches neither skills, agents nor hooks" {
+    seed_rules
+    ca sync --apply --only rules
+    assert_success
+    [ -L "$P/rules/a.md" ]
+    [ ! -e "$P/skills" ] && [ ! -e "$P/agents" ] && [ ! -e "$K/settings.local.json" ]
+    cmp "$P/settings.local.json" "$HOME/personal.orig.json"
+}
+
+@test "rules: a real file in the account rules/ is kept as a conflict" {
+    seed_rules
+    mkdir -p "$P/rules"
+    printf 'mine\n' >"$P/rules/a.md"
+    ca sync --apply --only rules
+    assert_success
+    assert_output --partial "real file/dir"
+    assert_output --partial "conflict=1"
+    [ ! -L "$P/rules/a.md" ] && [ "$(cat "$P/rules/a.md")" = mine ]
+    [ -L "$K/rules/a.md" ]
+}
+
+@test "rules: a symlinked account rules/ dir is refused, never written through" {
+    seed_rules
+    mkdir -p "$HOME/shared-rules"
+    ln -s "$HOME/shared-rules" "$P/rules"
+    ca sync --apply --only rules
+    assert_success
+    assert_output --partial "refuse: $P/rules is a symlink"
+    assert_output --partial "conflict=1"
+    [ -z "$(ls -A "$HOME/shared-rules")" ]
+    [ -L "$K/rules/a.md" ]
+}
+
+@test "rules: a rule gone from ~/.claude is pruned; unsync removes exactly the recorded links" {
+    seed_rules
+    ca sync --apply
+    assert_success
+    rm -f "$SRC/rules/a.md"
+    ca sync
+    assert_output --partial "would prune: $P/rules/a.md"
+    ca sync --apply
+    assert_success
+    [ ! -L "$P/rules/a.md" ] && [ -L "$P/rules/sub" ]
+    printf 'mine\n' >"$P/rules/manual.md"
+    ca unsync --only rules
+    assert_success
+    [ ! -L "$P/rules/sub" ] && [ ! -L "$K/rules/sub" ]
+    [ -f "$P/rules/manual.md" ]
+    [ -L "$P/skills/x" ] && [ -L "$P/agents/y.md" ]
+}

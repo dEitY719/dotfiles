@@ -1,7 +1,7 @@
 """Per-account manifest of what `claude-accounts sync` created (#2530).
 
 <account dir>/.claude-accounts-sync.json holds {"links": {...}, "hooks": [...]}:
-links map "<skills|agents>/<name>" (relative to the account dir) to the target
+links map "<skills|agents|rules>/<name>" (relative to the account dir) to the target
 sync linked it to, hooks are [event, matcher, command] keys. unsync removes
 only these, and sync --apply prunes the ones whose source left ~/.claude. A
 missing key means nothing was recorded yet (an account synced before the
@@ -13,7 +13,7 @@ Usage: python3 -E -s -m dotfiles_tools.claude_accounts.manifest <op> <manifest>
              unrecorded
   set-links  replace the recorded links with the "<rel>\t<target>" lines of stdin
 
-A <rel> outside skills/ and agents/ (a path the shell would rm) is dropped on
+A <rel> outside skills/, agents/ and rules/ (a path the shell would rm) is dropped on
 both read and write.
 
 Exit 0 answered, 1 no links recorded, 2 bad usage or unreadable JSON.
@@ -28,8 +28,8 @@ import sys
 import tempfile
 from typing import Any
 
-# One entry directly under skills/ or agents/: no "/", never "." or "..".
-_REL = re.compile(r"(skills|agents)/(?!\.\.?$)[^/\t\n]+")
+# One entry directly under skills/, agents/ or rules/: no "/", never "." or "..".
+_REL = re.compile(r"(skills|agents|rules)/(?!\.\.?$)[^/\t\n]+")
 
 
 def valid_links(raw: object) -> dict[str, str]:
