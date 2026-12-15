@@ -648,3 +648,22 @@ seed_rules() {
     [ -L "$HOME/shared-rules/a.md" ]
     [ ! -L "$K/rules/a.md" ]
 }
+
+@test "rules: a symlinked ~/.claude/rules source is still synced" {
+    seed_rules
+    mv "$SRC/rules" "$HOME/real-rules"
+    ln -s "$HOME/real-rules" "$SRC/rules"
+    ca sync --apply --only rules
+    assert_success
+    [ -L "$P/rules/a.md" ] && [ -f "$P/rules/a.md" ]
+}
+
+@test "rules: an account rules/ already linked to ~/.claude/rules is in sync, not a conflict" {
+    seed_rules
+    ln -s "$SRC/rules" "$P/rules"
+    ca sync --apply --only rules
+    assert_success
+    refute_output --partial "refuse: $P/rules"
+    assert_output --partial "personal: linked=0 skipped=0 conflict=0"
+    [ -L "$K/rules/a.md" ]
+}
