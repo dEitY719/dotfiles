@@ -489,8 +489,26 @@ while IFS= read -r slug; do
 		continue
 	fi
 	TOTAL=$((TOTAL + 1))
+	# GitHub slugs are case-insensitive, so an overlay may spell the repo in
+	# another case (#2548): local names follow the manifest spelling, the clone
+	# URL keeps the overlay spelling, and a clone at either spelling is reused.
+	clone_url="https://$GH_TARGET_HOST/$slug.git"
+	ov_name="$repo_name"
+	[ -z "$REPO_OVERLAY" ] || repo_name="$(jq -r --arg r "$repo_name" \
+		'first(.[] | strings | split("/") | select(length == 2) | .[1] | select(ascii_downcase == ($r | ascii_downcase))) // $r' "$MANIFEST")"
 
-	if [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/$MONO_PLUGINS/$repo_name" ]; then
+	# Matched against the plugins_dir listing, not one path, so overlay-only
+	# entries in another case are found on case-sensitive filesystems too.
+	in_mono=false
+	if [ -n "$MONO_DIR" ]; then
+		shopt -s nocasematch
+		for d in "$MONO_DIR/$MONO_PLUGINS"/*/; do
+			d="${d%/}"
+			[[ "${d##*/}" == "$repo_name" ]] && in_mono=true && break
+		done
+		shopt -u nocasematch
+	fi
+	if $in_mono; then
 		if _in_overlay "$slug"; then
 			ux_info "$repo_name: in monorepo $MONO_REPO (skipped; overlay entry kept as standalone fallback)"
 		else
@@ -501,7 +519,7 @@ while IFS= read -r slug; do
 	fi
 
 	folder="$repo_name"
-	[ -z "$FOLDER_MAP" ] || folder="$(jq -r --arg r "$repo_name" '.[$r] // $r' "$FOLDER_MAP")"
+	[ -z "$FOLDER_MAP" ] || folder="$(jq -r --arg r "$repo_name" --arg o "$ov_name" '.[$r] // .[$o] // $r' "$FOLDER_MAP")"
 	case "$USED_FOLDERS" in
 	*"|$folder|"*)
 		ux_warning "$repo_name: folder '$folder' is already used by another repository (fix ${FOLDER_MAP:-skills-workspace.local.json}${REPO_OVERLAY:+ or $REPO_OVERLAY})"
@@ -511,7 +529,10 @@ while IFS= read -r slug; do
 	esac
 	USED_FOLDERS="$USED_FOLDERS$folder|"
 	dest_dir="$TARGET_DIR/$folder"
-	clone_url="https://$GH_TARGET_HOST/$repo_owner/$repo_name.git"
+	# An unmapped clone made earlier under the overlay spelling is this repo.
+	if [ "$folder" = "$repo_name" ] && [ ! -e "$dest_dir" ] && [ -e "$TARGET_DIR/$ov_name/.git" ]; then
+		dest_dir="$TARGET_DIR/$ov_name"
+	fi
 
 	# Idempotency: an existing git repo is reported and never modified. A
 	# non-repo directory is a broken leftover: fail loudly, never delete.
@@ -524,6 +545,7 @@ while IFS= read -r slug; do
 	# silently not apply: say so. The origin URL is not printed (may hold a token).
 	existing="$dest_dir"
 	[ -e "$existing/.git" ] || existing="$TARGET_DIR/$repo_name"
+	[ -e "$existing/.git" ] || existing="$TARGET_DIR/$ov_name"
 	if [ -e "$existing/.git" ] && _in_overlay "$slug"; then
 		origin="$(git -C "$existing" config --get remote.origin.url 2>/dev/null)"
 		origin="${origin%/}"
@@ -537,17 +559,23 @@ while IFS= read -r slug; do
 	fi
 	# A clone kept under the default name from before the map existed would
 	# otherwise be cloned a second time, duplicating its skills in the workspace.
-	if [ "$folder" != "$repo_name" ] && [ ! -e "$dest_dir" ] && [ -e "$TARGET_DIR/$repo_name/.git" ]; then
-		ux_warning "$repo_name: already cloned as '$repo_name' (mapped folder '$folder' not created; rename the folder or drop the map entry)"
-		ALREADY=$((ALREADY + 1))
-		continue
+	if [ "$folder" != "$repo_name" ] && [ ! -e "$dest_dir" ]; then
+		for d in "$repo_name" "$ov_name"; do
+			[ -e "$TARGET_DIR/$d/.git" ] || continue
+			ux_warning "$repo_name: already cloned as '$d' (mapped folder '$folder' not created; rename the folder or drop the map entry)"
+			ALREADY=$((ALREADY + 1))
+			continue 2
+		done
 	fi
 	# A mapped folder holding some other repository's clone must not pass as
 	# "already present": this repo would silently never be cloned.
 	if [ "$folder" != "$repo_name" ] && [ -e "$dest_dir" ]; then
-		case "$(git -C "$dest_dir" config --get remote.origin.url 2>/dev/null)" in
-		*/"$repo_name" | */"$repo_name".git) ;;
+		origin="$(git -C "$dest_dir" config --get remote.origin.url 2>/dev/null)"
+		shopt -s nocasematch
+		case "$origin" in
+		*/"$repo_name" | */"$repo_name".git) shopt -u nocasematch ;;
 		*)
+			shopt -u nocasematch
 			ux_warning "$repo_name: mapped folder $dest_dir holds a different repository (fix ${FOLDER_MAP})"
 			FAILED=$((FAILED + 1))
 			continue

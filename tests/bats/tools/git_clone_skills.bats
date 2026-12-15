@@ -850,6 +850,64 @@ _write_repo_overlay() {
     refute_output --partial "WARN"
 }
 
+@test "git-clone-skills.sh skips a monorepo member an overlay spells in another case (#2548)" {
+    _write_manifest
+    _setup_stub_path
+    _write_monorepo_config
+    mkdir -p "${TEST_TEMP_HOME}/skills/.git" "${TEST_TEMP_HOME}/skills/plugins/alpha-skills" \
+        "${TEST_TEMP_HOME}/skills/plugins/delta-skills"
+    # alpha replaces a manifest slug; delta is overlay-only (no manifest spelling).
+    _write_repo_overlay '{"a": "myfork/Alpha-Skills", "d": "corp/Delta-Skills"}'
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --dry-run
+    assert_success
+    assert_output --partial "alpha-skills: in monorepo dEitY719/skills"
+    assert_output --partial "Delta-Skills: in monorepo dEitY719/skills"
+    refute_output --partial "myfork/Alpha-Skills.git"
+    refute_output --partial "corp/Delta-Skills.git"
+}
+
+@test "git-clone-skills.sh reuses a clone at the overlay spelling instead of cloning again (#2548)" {
+    _write_manifest
+    _setup_stub_path
+    _make_fake_remote "gamma-skills"
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "${target}/Alpha-Skills"
+    "$REAL_GIT" -C "${target}/Alpha-Skills" init -q
+    "$REAL_GIT" -C "${target}/Alpha-Skills" remote add origin "https://github.com/myfork/Alpha-Skills.git"
+    _write_repo_overlay '{"a": "myfork/Alpha-Skills"}'
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    assert_output --partial "alpha-skills: already present (skipped)"
+    refute_output --partial "origin is not overlay"
+    refute_output --partial "Alpha-Skills.git ->"
+    [ ! -e "${target}/alpha-skills" ] || [ "${target}/alpha-skills" -ef "${target}/Alpha-Skills" ]
+    run grep -c "clone https://github.com/myfork" "$GIT_CALL_LOG"
+    assert_output "0"
+}
+
+@test "git-clone-skills.sh accepts a mapped folder whose origin spells the repo in another case (#2548)" {
+    _write_manifest
+    _setup_stub_path
+    _make_fake_remote "gamma-skills"
+    local target="${TEST_TEMP_HOME}/skills"
+    mkdir -p "${target}/alpha"
+    "$REAL_GIT" -C "${target}/alpha" init -q
+    "$REAL_GIT" -C "${target}/alpha" remote add origin "https://github.com/myfork/Alpha-Skills.git"
+    _write_folder_map '{"alpha-skills": "alpha"}'
+    _write_repo_overlay '{"a": "myfork/Alpha-Skills"}'
+
+    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
+        --manifest "$MANIFEST" --target "$target" --no-upstream
+    assert_success
+    refute_output --partial "holds a different repository"
+    assert_output --partial "alpha-skills: already present (skipped)"
+    assert_output --partial "Failed: 0"
+}
+
 
 # --- monorepo work copy (#2533 F-1/F-2) --------------------------------------
 # skills-monorepo.json next to the manifest names the monorepo; repos found
