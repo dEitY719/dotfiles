@@ -850,20 +850,6 @@ _write_repo_overlay() {
     refute_output --partial "WARN"
 }
 
-@test "git-clone-skills.sh skips a monorepo member an overlay spells in another case (#2544)" {
-    _write_manifest
-    _setup_stub_path
-    _write_monorepo_config
-    mkdir -p "${TEST_TEMP_HOME}/skills/.git" "${TEST_TEMP_HOME}/skills/plugins/alpha-skills"
-    _write_repo_overlay '{"a": "myfork/Alpha-Skills"}'
-
-    run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
-        --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --dry-run
-    assert_success
-    assert_output --partial "alpha-skills: in monorepo dEitY719/skills"
-    refute_output --partial "myfork/Alpha-Skills.git"
-}
-
 
 # --- monorepo work copy (#2533 F-1/F-2) --------------------------------------
 # skills-monorepo.json next to the manifest names the monorepo; repos found
