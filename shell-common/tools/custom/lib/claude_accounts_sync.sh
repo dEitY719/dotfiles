@@ -177,7 +177,10 @@ _claude_sync_records() {
         [ -n "$_csr_rel" ] || continue
         _csr_link="$_cs_cdir/$_csr_rel"
         case "$3" in *" ${_csr_rel%%/*} "*) _csr_in=1 ;; *) _csr_in=0 ;; esac
+        # A rules/ replaced by a symlink is the user's own fan-out: rm through it
+        # would delete entries of the linked directory, so keep the record.
         if [ "$_csr_in" = 0 ] || ! _claude_sync_match "${_csr_rel#*/}" ||
+            { [ "${_csr_rel%%/*}" = rules ] && [ -L "$_cs_cdir/rules" ]; } ||
             { [ "$1" = sync ] && [ -e "$HOME/.claude/$_csr_rel" ]; }; then
             _cs_keep="$_cs_keep$_csr_rel	$_csr_target
 "
@@ -325,9 +328,13 @@ _claude_sync_run() {
                 [ "$_cs_mfrc" = 1 ] && [ "$_cs_k" != rules ] &&
                     _claude_unsync_kind "$_cs_k" "$_cs_cdir/$_cs_k" "$4"
             elif [ "$_cs_k" = rules ] && [ -L "$_cs_cdir/rules" ]; then
-                # A linked rules/ (e.g. to ~/.claude/rules) is the user's own fan-out.
-                ux_warning "  refuse: $_cs_cdir/rules is a symlink, not written"
-                _cs_conflict=$((_cs_conflict + 1))
+                # A linked rules/ (e.g. to ~/.claude/rules) is the user's own fan-out;
+                # only a conflict when there is something to sync (and quiet setup,
+                # run on every claude-accounts setup, stays silent).
+                if [ -d "$HOME/.claude/rules" ] && [ -z "$_cs_quiet" ]; then
+                    ux_warning "  refuse: $_cs_cdir/rules is a symlink, not written"
+                    _cs_conflict=$((_cs_conflict + 1))
+                fi
             else
                 # No plugin provides rules.
                 _cs_dupes=" "

@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/bats/integrations/claude_accounts_sync.bats
 # claude-accounts sync / unsync (issue #2525): propagate what external
-# installers put only in ~/.claude (skills, agents, hooks) into every account.
+# installers put only in ~/.claude (skills, agents, rules, hooks) into every account.
 
 load '../test_helper'
 
@@ -632,4 +632,19 @@ seed_rules() {
     [ ! -L "$P/rules/sub" ] && [ ! -L "$K/rules/sub" ]
     [ -f "$P/rules/manual.md" ]
     [ -L "$P/skills/x" ] && [ -L "$P/agents/y.md" ]
+}
+
+@test "rules: unsync never removes through an account rules/ later replaced by a symlink" {
+    seed_rules
+    ca sync --apply --only rules
+    assert_success
+    # The user swaps rules/ for their own fan-out dir holding an identical link.
+    mkdir -p "$HOME/shared-rules"
+    ln -s "$SRC/rules/a.md" "$HOME/shared-rules/a.md"
+    rm -rf "$P/rules"
+    ln -s "$HOME/shared-rules" "$P/rules"
+    ca unsync --only rules
+    assert_success
+    [ -L "$HOME/shared-rules/a.md" ]
+    [ ! -L "$K/rules/a.md" ]
 }
