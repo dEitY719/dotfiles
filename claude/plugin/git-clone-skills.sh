@@ -95,8 +95,8 @@ Repo overlay (optional, per machine, gitignored):
   same shape as the manifest, e.g. {"delta": "corp/delta-skills"}; the key
   is only a label. Its entries skip the owner filter. An entry with the same
   repo name as a manifest entry replaces it (clone a fork or mirror instead).
-  Existing clones keep their origin, and repos the monorepo provides are not
-  cloned; both are warned about.
+  Existing clones keep their origin (warned about), and repos the monorepo
+  provides are not cloned (the entry stays as a standalone fallback).
 
 Folder map (optional, per machine, gitignored):
   skills-workspace.local.json next to the manifest maps a repo name to the
@@ -491,7 +491,7 @@ while IFS= read -r slug; do
 
 	if [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/$MONO_PLUGINS/$repo_name" ]; then
 		if _in_overlay "$slug"; then
-			ux_warning "$repo_name: overlay $slug not cloned, monorepo $MONO_REPO provides this repo (see skills-monorepo.local.json)"
+			ux_info "$repo_name: in monorepo $MONO_REPO (skipped; overlay entry kept as standalone fallback)"
 		else
 			ux_info "$repo_name: in monorepo $MONO_REPO (skipped)"
 		fi

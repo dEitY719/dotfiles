@@ -836,7 +836,7 @@ _write_repo_overlay() {
     assert_output --partial "origin is not overlay myfork/alpha-skills"
 }
 
-@test "git-clone-skills.sh warns that an overlay fork of a monorepo member is not cloned (#2544)" {
+@test "git-clone-skills.sh reports an overlay fork of a monorepo member as INFO, not WARN (#2546)" {
     _write_manifest
     _setup_stub_path
     _write_monorepo_config
@@ -846,7 +846,8 @@ _write_repo_overlay() {
     run env PATH="$STUB_BIN" bash "$SCRIPT_UNDER_TEST" \
         --manifest "$MANIFEST" --target "${TEST_TEMP_HOME}/skills" --dry-run
     assert_success
-    assert_output --partial "overlay myfork/alpha-skills not cloned"
+    assert_output --partial "alpha-skills: in monorepo dEitY719/skills (skipped; overlay entry kept as standalone fallback)"
+    refute_output --partial "WARN"
 }
 
 
