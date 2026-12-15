@@ -4,6 +4,8 @@
 #
 #   1. claude/plugin/git-clone-skills.sh      — manifest 의 누락 repo clone (idempotent, --dry-run 만 전달)
 #   2. claude/plugin/git-pull-skills.sh "$@"  — workspace repo pull
+#   2b. claude/plugin/git-subtree-pull-skills.sh — opt-in (SKILLS_SYNC_SUBTREE_PULL=1, #2550):
+#                                               monorepo plugins/<repo> 에 upstream 변경을 로컬 merge (push 안 함)
 #   3. claude/setup.sh                        — 계정 디렉토리 링크 + 남은 평면 스킬 링크 정리
 #                                               (스킬 자체는 4·5단계 plugin store 에서 로드)
 #   4. claude/plugin/update-plugins.sh        — Claude Code plugin store 갱신
@@ -34,7 +36,7 @@
 # 실행하고 합성은 건너뛴다. claude CLI 가 없는 PC 에서 4단계는 실패가 아닌
 # 건너뜀이다 (restore.sh --skip-without-claude).
 #
-# --only <step> 은 한 스텝만 실행한다 (clone pull setup restore-plugins
+# --only <step> 은 한 스텝만 실행한다 (clone pull subtree-pull setup restore-plugins
 # update-plugins restore-check ssot; 예: skills-sync --only restore-check).
 # 인자는 부작용 전에 검증한다 — 위 옵션과 git-pull-skills 옵션
 # (--all-branches, --target) 외는 exit 2, 스텝 이름이면 --only 를 안내한다.
@@ -52,7 +54,7 @@ source "${DOTFILES_ROOT}/shell-common/tools/ux_lib/ux_lib.sh"
 source "${DOTFILES_ROOT}/shell-common/tools/ux_lib/step_runner.sh"
 
 # --only 값 = 스텝 이름 (실행 순서). restore-plugins 는 --restore 스텝이다.
-US_STEPS="clone pull setup restore-plugins update-plugins restore-check ssot"
+US_STEPS="clone pull subtree-pull setup restore-plugins update-plugins restore-check ssot"
 
 _us_help() {
     ux_usage "skills-sync" "[-v|--verbose] [--dry-run] [--restore] [--only <step>] [git-pull-skills options]" \
@@ -61,6 +63,7 @@ _us_help() {
     ux_bullet "--restore: restore missing plugins before update (default is read-only drift check only)"
     ux_bullet "--dry-run: preview clone/pull/update/check; with --restore, preview installation too; skip synthesis"
     ux_bullet "--only <step>: run just that one step — ${US_STEPS// /, }"
+    ux_bullet "SKILLS_SYNC_SUBTREE_PULL=1: after pull, merge each monorepo plugin's upstream repo locally (subtree-pull, opt-in, never pushes)"
     ux_bullet "--jobs <N>: repos / marketplaces synced in parallel by pull and update-plugins (default 4, DOTFILES_SKILLS_JOBS)"
     ux_bullet "git-pull-skills options (passed to pull): --all-branches, --target <dir> (see: claude/plugin/git-pull-skills.sh --help)"
 }
@@ -72,7 +75,7 @@ _us_bad_arg() {
     ux_error "$1"
     word="${word#"${word%%[!-]*}"}" # leading dashes off: --check reads as check
     case "$word" in
-    clone | pull | setup | ssot | update-plugins | restore-plugins | restore-check) step="$word" ;;
+    clone | pull | subtree-pull | setup | ssot | update-plugins | restore-plugins | restore-check) step="$word" ;;
     restore | check) step="restore-check" ;;
     update | plugins) step="update-plugins" ;;
     synthesis | setup-skills-ssot) step="ssot" ;;
@@ -204,6 +207,17 @@ _us_digest() {
             fi
         fi
         ;;
+    git-subtree-pull-skills*)
+        n=$(_us_count "Upstream merged")
+        if [ -z "$n" ]; then n=$(_us_count "Upstream changes available"); fi
+        up=$(_us_count "Manual pull needed")
+        if [ -n "$n" ] && [ "$n" != 0 ]; then
+            STEP_DIGEST="upstream 반영 $n"
+            if [ -n "$(_us_count "Upstream merged")" ]; then STEP_DIGEST="$STEP_DIGEST (push 대기)"; fi
+            STEP_DETAIL=$(_us_items '([^[:space:]]+): merged upstream .*$/\1')
+        fi
+        if [ -n "$up" ] && [ "$up" != 0 ]; then STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }수동 pull 필요 $up"; fi
+        ;;
     restore-plugins*)
         # restore.sh's plain (non-TTY) ux_success has no ✅/OK: prefix, so the
         # per-item lines are matched with the prefix optional, not via _us_items.
@@ -322,6 +336,7 @@ _us_hint() {
     fi
     case "$1" in
     git-clone-skills*) ux_bullet_sub "manifest(claude/plugin/marketplaces.json) 와 네트워크/인증 확인" ;;
+    git-subtree-pull-skills*) ux_bullet_sub "모노레포 clone 상태와 git-subtree 설치 확인 — claude/plugin/git-subtree-pull-skills.sh --dry-run" ;;
     git-pull-skills*) ux_bullet_sub "충돌/분기된 repo 확인 — skills-sync --dry-run 으로 대상 미리보기" ;;
     restore-plugins*)
         # A permanent failure never heals on a re-run: show its fix instead (#2453).
@@ -338,6 +353,7 @@ _us_hint() {
 # Planned steps, in run order — numbered "n/total" in verbose mode, so an
 # --only run reads 1/1 instead of borrowing its full-run position.
 planned=(clone pull)
+if [ "${SKILLS_SYNC_SUBTREE_PULL:-0}" = 1 ]; then planned+=(subtree-pull); fi
 if [ "$dry_run" != 1 ]; then planned+=(setup); fi
 if [ "$restore" = 1 ]; then planned+=(restore-plugins); fi
 planned+=(update-plugins restore-check)
@@ -451,12 +467,19 @@ if _us_want pull; then
     _us_step "git-pull-skills$sfx" critical \
         "${DOTFILES_ROOT}/claude/plugin/git-pull-skills.sh" ${pull_args[@]+"${pull_args[@]}"}
 fi
+subtree_rc=0
+if _us_want subtree-pull; then
+    # Optional: a conflict is a per-repo WARN inside; only a broken run fails.
+    _us_step "git-subtree-pull-skills$sfx" optional \
+        "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" ${pull_args[@]+"${pull_args[@]}"}
+    subtree_rc=$STEP_LAST_RC
+fi
 if _us_want setup; then
     _us_step claude/setup.sh critical "${DOTFILES_ROOT}/claude/setup.sh"
 fi
 # 선택 설치/갱신/점검 실패(네트워크 등)는 합성을 막지 않는다 — 끝까지 진행한
 # 뒤 첫 비0 종료 코드로 끝낸다.
-final_rc=0
+final_rc=$subtree_rc
 if _us_want restore-plugins; then
     restore_args=(--skip-without-claude)
     [ "$dry_run" = 1 ] && restore_args=(--dry-run)
@@ -466,7 +489,7 @@ if _us_want restore-plugins; then
     export RESTORE_FAILURE_REPORT="$US_RESTORE_REPORT"
     _us_step "restore-plugins$sfx" optional \
         "${DOTFILES_ROOT}/claude/plugin/restore.sh" "${restore_args[@]}"
-    final_rc=$STEP_LAST_RC
+    if [ "$final_rc" = 0 ]; then final_rc=$STEP_LAST_RC; fi
     unset RESTORE_FAILURE_REPORT
 fi
 if _us_want update-plugins; then

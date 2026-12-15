@@ -12,6 +12,7 @@ gitignored `*.local.json`), 아래 표는 **코드가 어디에 사는가** 를 
 scripts/update-skills.sh                          (skills-sync: 기본 6단계 + --restore 시 설치 단계)
  ├─ claude/plugin/git-clone-skills.sh ── marketplaces.json, skills-workspace{,-repos}.local.json, lib/gh_host.sh
  ├─ claude/plugin/git-pull-skills.sh
+ ├─ claude/plugin/git-subtree-pull-skills.sh ── marketplaces.json, skills-monorepo.json (opt-in SKILLS_SYNC_SUBTREE_PULL=1, #2550)
  ├─ claude/setup.sh ── tools/custom/lib/claude_accounts_skills.sh (_claude_prune_workspace_skills)
  ├─ claude/plugin/update-plugins.sh ── marketplaces.json, plugins.json
  ├─ claude/plugin/restore.sh --check ── lib/claude_plugin_manifest.sh (읽기 전용 drift 점검, #2366)
