@@ -494,8 +494,12 @@ while IFS= read -r slug; do
 	# URL keeps the overlay spelling, and a clone at either spelling is reused.
 	clone_url="https://$GH_TARGET_HOST/$slug.git"
 	ov_name="$repo_name"
-	! _in_overlay "$slug" || repo_name="$(jq -r --arg r "$repo_name" \
-		'first(.[] | strings | split("/") | select(length == 2) | .[1] | select(ascii_downcase == ($r | ascii_downcase))) // $r' "$MANIFEST")"
+	in_ov=false
+	if _in_overlay "$slug"; then
+		in_ov=true
+		repo_name="$(jq -r --arg r "$repo_name" \
+			'first(.[] | strings | split("/") | select(length == 2) | .[1] | select(ascii_downcase == ($r | ascii_downcase))) // $r' "$MANIFEST")"
+	fi
 
 	# Matched against the plugins_dir listing, not one path, so overlay-only
 	# entries in another case are found on case-sensitive filesystems too.
@@ -509,7 +513,7 @@ while IFS= read -r slug; do
 		shopt -u nocasematch
 	fi
 	if $in_mono; then
-		if _in_overlay "$slug"; then
+		if $in_ov; then
 			ux_info "$repo_name: in monorepo $MONO_REPO (skipped; overlay entry kept as standalone fallback)"
 		else
 			ux_info "$repo_name: in monorepo $MONO_REPO (skipped)"
@@ -548,22 +552,21 @@ while IFS= read -r slug; do
 		origin="$(git -C "$dest_dir" config --get remote.origin.url 2>/dev/null)"
 		origin="${origin%/}"
 		shopt -s nocasematch
-		case "$origin" in
-		*/"$repo_name" | */"$repo_name".git) shopt -u nocasematch ;;
-		*)
-			shopt -u nocasematch
+		same=false
+		case "$origin" in */"$repo_name" | */"$repo_name".git) same=true ;; esac
+		shopt -u nocasematch
+		if ! $same; then
 			ux_warning "$repo_name: mapped folder $dest_dir holds a different repository (fix ${FOLDER_MAP})"
 			FAILED=$((FAILED + 1))
 			continue
-			;;
-		esac
+		fi
 	fi
 	# An existing clone keeps its origin, so an overlay fork/mirror (#2544) would
 	# silently not apply: say so. The origin URL is not printed (may hold a token).
 	existing="$dest_dir"
 	[ -e "$existing/.git" ] || existing="$TARGET_DIR/$repo_name"
 	[ -e "$existing/.git" ] || existing="$TARGET_DIR/$ov_name"
-	if [ -e "$existing/.git" ] && _in_overlay "$slug"; then
+	if [ -e "$existing/.git" ] && $in_ov; then
 		origin="$(git -C "$existing" config --get remote.origin.url 2>/dev/null)"
 		origin="${origin%/}"
 		# GitHub slugs are case-insensitive, like the override match above.
