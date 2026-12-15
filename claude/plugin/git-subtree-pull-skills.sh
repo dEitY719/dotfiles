@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# claude/plugin/git-subtree-pull-skills.sh
+#
+# Merge each plugin's upstream repository into the skills monorepo clone
+# (#2550): for every plugins/<repo> folder whose <repo> the tracked manifest
+# (marketplaces.json) names as "<owner>/<repo>", fetch the upstream default
+# branch and "git subtree merge" it into plugins/<repo>.
+#
+# - Upstream URLs are absolute (https://github.com/<owner>/<repo>.git, or the
+#   manifest's own URL value); the monorepo clone's host is never consulted.
+# - Idempotent: an upstream tip already in HEAD's history makes no commit.
+# - A conflict aborts that repo's merge (tree restored) and is listed as
+#   "manual pull needed"; the other repos still run.
+# - Never pushes: merges stay local, the summary says how many await a push.
+# Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
+set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+UX_LIB="$SCRIPT_DIR/../../shell-common/tools/ux_lib/ux_lib.sh"
+if [ -t 1 ] && [ -r "$UX_LIB" ]; then
+	# shellcheck source=../../shell-common/tools/ux_lib/ux_lib.sh
+	source "$UX_LIB"
+else
+	ux_header() { printf '\n=== %s ===\n' "$1"; }
+	ux_section() { printf '\n--- %s ---\n' "$1"; }
+	ux_success() { printf 'OK: %s\n' "$1"; }
+	ux_error() { printf 'ERR: %s\n' "$1" >&2; }
+	ux_warning() { printf 'WARN: %s\n' "$1"; }
+	ux_info() { printf 'INFO: %s\n' "$1"; }
+	ux_bullet() { printf '  * %s\n' "$1"; }
+fi
+
+TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
+MANIFEST="$SCRIPT_DIR/marketplaces.json"
+DRY_RUN=false
+
+_usage() {
+	cat <<USAGE
+Usage: git-subtree-pull-skills.sh [options]
+
+Merge upstream changes of each monorepo plugins/<repo> registered in the
+tracked manifest (claude/plugin/marketplaces.json) via git subtree. Local
+merge commits only, never pushed. Conflicting repos are aborted and listed.
+
+Options:
+  --dry-run             Report which plugins have upstream changes; merge nothing
+  --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
+  --all-branches        Accepted for git-pull-skills.sh compatibility (ignored)
+  -h, --help, help      Show this help message
+USAGE
+}
+
+while [ $# -gt 0 ]; do
+	case "$1" in
+	--dry-run) DRY_RUN=true ;;
+	--all-branches) ;;
+	--target)
+		if [ -z "${2:-}" ]; then
+			ux_error "--target requires a directory argument."
+			exit 2
+		fi
+		TARGET_DIR="$2"
+		shift
+		;;
+	--target=*) TARGET_DIR="${1#*=}" ;;
+	-h | --help | help)
+		_usage
+		exit 0
+		;;
+	*)
+		ux_error "Unknown argument: $1"
+		_usage >&2
+		exit 2
+		;;
+	esac
+	shift
+done
+
+if ! command -v jq >/dev/null 2>&1; then
+	ux_error "jq is required to read the plugin manifest but was not found in PATH."
+	exit 1
+fi
+
+# _monorepo_config <dir> — same reader as git-pull-skills.sh (each script stays
+# runnable as a single copied file): "<owner>/<repo><TAB><plugins_dir>".
+_monorepo_config() {
+	local files=() line repo plugins re='^[A-Za-z0-9][A-Za-z0-9._-]*$'
+	[ ! -e "$1/skills-monorepo.json" ] || files+=("$1/skills-monorepo.json")
+	[ ! -e "$1/skills-monorepo.local.json" ] || files+=("$1/skills-monorepo.local.json")
+	[ ${#files[@]} -gt 0 ] || return 0
+	line="$(jq -rs 'if all(type == "object") then add | "\(.repo // "")\t\(.plugins_dir // "plugins")" else error end' \
+		"${files[@]}" 2>/dev/null)" || return 1
+	repo="${line%%$'\t'*}" plugins="${line#*$'\t'}"
+	[ -n "$repo" ] || return 0
+	[[ "${repo%%/*}" =~ $re ]] && [[ "${repo#*/}" =~ $re ]] && [[ "$plugins" =~ $re ]] || return 1
+	printf '%s\t%s\n' "$repo" "$plugins"
+}
+
+if ! MONO_LINE="$(_monorepo_config "$SCRIPT_DIR")"; then
+	ux_error "Invalid skills-monorepo config in $SCRIPT_DIR"
+	exit 1
+fi
+if [ -z "$MONO_LINE" ]; then
+	ux_info "No skills-monorepo config: nothing to subtree-pull (skipped)"
+	exit 0
+fi
+PLUGINS="${MONO_LINE#*$'\t'}"
+TARGET_DIR="${TARGET_DIR%/}"
+MONO_DIR=""
+if [ -e "$TARGET_DIR/.git" ]; then
+	MONO_DIR="$TARGET_DIR"
+elif [ -e "$TARGET_DIR-monorepo/.git" ]; then
+	MONO_DIR="$TARGET_DIR-monorepo"
+fi
+if [ -z "$MONO_DIR" ] || [ ! -d "$MONO_DIR/$PLUGINS" ]; then
+	ux_info "No monorepo clone with $PLUGINS/ at $TARGET_DIR: nothing to subtree-pull (skipped)"
+	exit 0
+fi
+
+# git-subtree is a #!/bin/sh script; under dash its recursion hits
+# "Maximum function recursion depth (1000)" on long histories, so run it with
+# bash; it refuses to run unless GIT_EXEC_PATH is set and leads PATH (as
+# "git subtree" would arrange).
+EXEC_PATH="$(git --exec-path)"
+if [ ! -f "$EXEC_PATH/git-subtree" ]; then
+	ux_error "git-subtree not found in $EXEC_PATH (install git's contrib subtree)."
+	exit 1
+fi
+_subtree() { PATH="$EXEC_PATH:$PATH" GIT_EXEC_PATH="$EXEC_PATH" bash "$EXEC_PATH/git-subtree" "$@"; }
+
+ux_header "Git Subtree Pull Skills: $MONO_DIR"
+if $DRY_RUN; then ux_info "Mode: DRY-RUN (no merges)"; fi
+
+# The merge needs a clean tracked tree on a branch; untracked nested clones
+# (repos outside the monorepo, #2533) are fine.
+if [ -z "$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)" ]; then
+	ux_warning "$MONO_DIR: detached HEAD (subtree pull skipped)"
+	exit 0
+fi
+if [ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] ||
+	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+	ux_warning "$MONO_DIR: uncommitted changes or a merge in progress (subtree pull skipped)"
+	exit 0
+fi
+
+# Targets: manifest value "<owner>/<repo>" (or a git URL) whose <repo> is a
+# folder under plugins/ (case-insensitive, like GitHub slugs). Overlay-only
+# repos are not in the tracked manifest, so they are never targets.
+TARGETS=()
+declare -A SEEN=()
+while IFS= read -r val; do
+	[ -n "$val" ] || continue
+	if [[ "$val" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
+		url="https://github.com/$val.git"
+	elif [[ "$val" == *://* || "$val" == *@*:* ]]; then
+		url="$val"
+	else
+		continue
+	fi
+	repo="${val##*[/:]}"
+	repo="${repo%.git}"
+	for dir in "$MONO_DIR/$PLUGINS"/*/; do
+		dir="${dir%/}"
+		name="${dir##*/}"
+		[ "${name,,}" = "${repo,,}" ] || continue
+		# A nested clone (own .git) is a separate repo, not a subtree member.
+		[ ! -e "$dir/.git" ] || continue
+		[ -z "${SEEN[$name]:-}" ] || continue
+		SEEN[$name]=1
+		TARGETS+=("$name"$'\t'"$url")
+	done
+done < <(jq -r '.[] | select(type == "string")' "$MANIFEST" 2>/dev/null)
+
+MERGED=0
+UP_TO_DATE=0
+FAILED=0
+MANUAL=()
+
+# _restore <sha> — undo a failed merge; the tree was clean before it began.
+_restore() {
+	git -C "$MONO_DIR" merge --abort >/dev/null 2>&1 || true
+	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$1" ] ||
+		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
+		git -C "$MONO_DIR" reset -q --hard "$1" >/dev/null 2>&1 || true
+	fi
+}
+
+for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
+	name="${t%%$'\t'*}" url="${t#*$'\t'}"
+	prefix="$PLUGINS/$name"
+	if ! err="$(GIT_TERMINAL_PROMPT=0 git -C "$MONO_DIR" fetch -q "$url" HEAD 2>&1)"; then
+		ux_warning "$name: upstream fetch failed ($url): $(printf '%s\n' "$err" | tail -n 1)"
+		FAILED=$((FAILED + 1))
+		continue
+	fi
+	tip="$(git -C "$MONO_DIR" rev-parse FETCH_HEAD)"
+	# Up to date when upstream adds nothing: same tree, tip already merged, or
+	# (the monorepo publishes mirrors with "subtree split") tip contained in
+	# the split of HEAD — that last check walks history, so it runs last.
+	if [ "$(git -C "$MONO_DIR" rev-parse "$tip^{tree}")" = "$(git -C "$MONO_DIR" rev-parse -q --verify "HEAD:$prefix" 2>/dev/null)" ] ||
+		git -C "$MONO_DIR" merge-base --is-ancestor "$tip" HEAD 2>/dev/null ||
+		{ split="$(cd "$MONO_DIR" && _subtree split -q --prefix="$prefix" HEAD 2>/dev/null)" &&
+			git -C "$MONO_DIR" merge-base --is-ancestor "$tip" "$split" 2>/dev/null; }; then
+		ux_success "$name: up-to-date with upstream"
+		UP_TO_DATE=$((UP_TO_DATE + 1))
+		continue
+	fi
+	if $DRY_RUN; then
+		ux_info "$name: upstream changes available (dry-run)"
+		MERGED=$((MERGED + 1))
+		continue
+	fi
+	start="$(git -C "$MONO_DIR" rev-parse HEAD)"
+	if out="$(cd "$MONO_DIR" && _subtree merge --prefix="$prefix" -m "Merge upstream $url into $prefix" "$tip" 2>&1)"; then
+		ux_success "$name: merged upstream ($url)"
+		MERGED=$((MERGED + 1))
+	else
+		conflict=false
+		if [ -n "$(git -C "$MONO_DIR" ls-files -u 2>/dev/null)" ]; then conflict=true; fi
+		_restore "$start"
+		if $conflict; then
+			ux_warning "$name: merge conflict — aborted, manual pull needed"
+		else
+			ux_warning "$name: subtree merge failed — $(printf '%s\n' "$out" | tail -n 1)"
+		fi
+		MANUAL+=("$name")
+	fi
+done
+
+ux_section "Summary"
+ux_bullet "Targets: ${#TARGETS[@]}"
+if $DRY_RUN; then
+	ux_bullet "Upstream changes available: $MERGED"
+else
+	ux_bullet "Upstream merged: $MERGED"
+fi
+ux_bullet "Up to date: $UP_TO_DATE"
+ux_bullet "Fetch failed: $FAILED"
+ux_bullet "Manual pull needed: ${#MANUAL[@]}"
+if [ ${#MANUAL[@]} -gt 0 ]; then
+	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> main"
+fi
+if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
+	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기 (git -C $MONO_DIR push). 모노레포 marketplace 검증이 실패하면 직접 확인"
+fi
+exit 0

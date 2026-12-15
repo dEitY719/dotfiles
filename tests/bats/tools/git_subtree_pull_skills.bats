@@ -1,0 +1,150 @@
+#!/usr/bin/env bats
+# tests/bats/tools/git_subtree_pull_skills.bats
+# Validate claude/plugin/git-subtree-pull-skills.sh (#2550): upstream changes of
+# monorepo plugins/<repo> merged locally via git subtree — idempotent, a
+# conflict aborts only that repo, never pushes, targets = tracked manifest.
+
+load '../test_helper'
+
+SCRIPT_UNDER_TEST="${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh"
+
+setup() {
+    setup_isolated_home
+    export GIT_AUTHOR_NAME=T GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=T GIT_COMMITTER_EMAIL=t@example.com
+    EP="$(git --exec-path)"
+    PDIR="$TEST_TEMP_HOME/dotfiles/claude/plugin"
+    MONO="$TEST_TEMP_HOME/skills"
+    mkdir -p "$PDIR"
+    cp "$SCRIPT_UNDER_TEST" "$PDIR/"
+    printf '{"repo": "o/skills", "plugins_dir": "plugins"}\n' >"$PDIR/skills-monorepo.json"
+    git init -q -b main "$MONO"
+    git -C "$MONO" commit -q --allow-empty -m init
+}
+
+teardown() {
+    teardown_isolated_home
+}
+
+# _upstream <name> — bare upstream repo with one commit; prints its URL.
+_upstream() {
+    local bare="$TEST_TEMP_HOME/up/$1.git" wt="$TEST_TEMP_HOME/upwt/$1"
+    git init -q --bare -b main "$bare"
+    git clone -q "$bare" "$wt" 2>/dev/null
+    printf 'v1\n' >"$wt/a.txt"
+    git -C "$wt" add a.txt
+    git -C "$wt" commit -q -m v1
+    git -C "$wt" push -q origin HEAD:main
+    printf 'file://%s\n' "$bare"
+}
+
+# _upstream_commit <name> <content> — push a new a.txt to the upstream.
+_upstream_commit() {
+    local wt="$TEST_TEMP_HOME/upwt/$1"
+    printf '%s\n' "$2" >"$wt/a.txt"
+    git -C "$wt" commit -q -am "$2"
+    git -C "$wt" push -q origin HEAD:main
+}
+
+# _add <name> <url> — subtree-add the upstream as plugins/<name>.
+_add() {
+    (cd "$MONO" && PATH="$EP:$PATH" GIT_EXEC_PATH="$EP" bash "$EP/git-subtree" add -q --prefix="plugins/$1" "$2" main) >"$TEST_TEMP_HOME/add.log" 2>&1 || { cat "$TEST_TEMP_HOME/add.log"; return 1; }
+}
+
+_run() {
+    run bash "$PDIR/git-subtree-pull-skills.sh" --target "$MONO" "$@"
+}
+
+@test "git-subtree-pull-skills.sh passes bash syntax check and shows help" {
+    run bash -n "$SCRIPT_UNDER_TEST"
+    assert_success
+    run bash "$SCRIPT_UNDER_TEST" --help
+    assert_success
+    assert_output --partial "Usage: git-subtree-pull-skills.sh"
+    run bash "$SCRIPT_UNDER_TEST" --bogus
+    assert_failure 2
+}
+
+@test "idempotent: no upstream change makes no commit, a change merges once" {
+    local url head
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    head=$(git -C "$MONO" rev-parse HEAD)
+    _run
+    assert_success
+    assert_output --partial "Up to date: 1"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+
+    _upstream_commit a-skills v2
+    _run --dry-run
+    assert_output --partial "Upstream changes available: 1"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+    _run
+    assert_success
+    assert_output --partial "Upstream merged: 1"
+    assert_output --partial "push 대기"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "v2"
+    head=$(git -C "$MONO" rev-parse HEAD)
+    _run
+    assert_output --partial "Upstream merged: 0"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+}
+
+@test "a mirror published by subtree split of the monorepo is up to date, not re-merged" {
+    local url head sha
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    printf 'mono\n' >"$MONO/plugins/a-skills/b.txt"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m mono
+    sha=$(cd "$MONO" && PATH="$EP:$PATH" GIT_EXEC_PATH="$EP" bash "$EP/git-subtree" split -q --prefix=plugins/a-skills HEAD)
+    git -C "$MONO" push -q "$url" "$sha:refs/heads/main"
+    # Diverge the tree so only the split ancestry can prove "up to date".
+    printf 'later\n' >"$MONO/plugins/a-skills/c.txt"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m later
+    head=$(git -C "$MONO" rev-parse HEAD)
+    _run
+    assert_success
+    assert_output --partial "Up to date: 1"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+}
+
+@test "a conflict aborts that repo only, leaves a clean tree, lists it, and never pushes" {
+    local a b head
+    a=$(_upstream a-skills)
+    b=$(_upstream b-skills)
+    _add a-skills "$a"
+    _add b-skills "$b"
+    printf '{"a-skills": "%s", "b-skills": "%s"}\n' "$a" "$b" >"$PDIR/marketplaces.json"
+    printf 'local\n' >"$MONO/plugins/a-skills/a.txt"
+    git -C "$MONO" commit -q -am local
+    _upstream_commit a-skills remote
+    _upstream_commit b-skills v2
+    _run
+    assert_success
+    assert_output --partial "a-skills: merge conflict"
+    assert_output --partial "Manual pull needed: 1"
+    assert_output --partial "수동 pull 필요: a-skills"
+    assert_output --partial "Upstream merged: 1"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "local"
+    assert_equal "$(cat "$MONO/plugins/b-skills/a.txt")" "v2"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+    run git -C "$MONO" rev-parse -q --verify MERGE_HEAD
+    assert_failure
+    head=$(git -C "$TEST_TEMP_HOME/up/a-skills.git" rev-parse main)
+    assert_equal "$head" "$(git -C "$TEST_TEMP_HOME/upwt/a-skills" rev-parse HEAD)"
+}
+
+@test "only tracked-manifest repos present under plugins/ are targets; a dirty monorepo is skipped" {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    mkdir -p "$MONO/plugins/overlay-skills"
+    printf '{"a-skills": "%s", "other": "o/not-in-monorepo"}\n' "$url" >"$PDIR/marketplaces.json"
+    _run
+    assert_output --partial "Targets: 1"
+    printf 'dirty\n' >>"$MONO/plugins/a-skills/a.txt"
+    _run
+    assert_success
+    assert_output --partial "subtree pull skipped"
+}

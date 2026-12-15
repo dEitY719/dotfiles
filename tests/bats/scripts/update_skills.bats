@@ -25,6 +25,7 @@ _make_fake_root() {
     ln -s "${DOTFILES_ROOT}/shell-common/tools/ux_lib" "$FAKE_ROOT/shell-common/tools/ux_lib"
     _stub "$FAKE_ROOT/claude/plugin/git-clone-skills.sh" clone "$clone_rc"
     _stub "$FAKE_ROOT/claude/plugin/git-pull-skills.sh" pull "$pull_rc"
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0
     _stub "$FAKE_ROOT/claude/setup.sh" claude-setup 0
     _stub "$FAKE_ROOT/claude/plugin/restore.sh" restore "$restore_rc"
     _stub "$FAKE_ROOT/claude/plugin/update-plugins.sh" update-plugins "$plugins_rc"
@@ -40,7 +41,7 @@ _stub() {
 setup() {
     setup_isolated_home
     export TMPDIR="$TEST_TEMP_HOME"
-    unset SKILLS_SYNC_VERBOSE
+    unset SKILLS_SYNC_VERBOSE SKILLS_SYNC_SUBTREE_PULL
 }
 
 teardown() {
@@ -68,6 +69,31 @@ claude-setup
 update-plugins
 restore --check
 skills-ssot"
+}
+
+@test "SKILLS_SYNC_SUBTREE_PULL=1 opts into subtree-pull right after pull, with pull's args and a digest (#2550)" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\n  * Upstream merged: 1\n  * Manual pull needed: 0\n'
+    SKILLS_SYNC_SUBTREE_PULL=1 run "$FAKE_ROOT/scripts/update-skills.sh" --all-branches
+    assert_success
+    assert_output --partial "upstream 반영 1 (push 대기)"
+    assert_output --partial "a-skills"
+    run cat "$CALL_LOG"
+    assert_output "clone
+pull --all-branches
+subtree-pull --all-branches
+claude-setup
+update-plugins
+restore --check
+skills-ssot"
+    # A per-repo conflict is a warning, never a failed sync.
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'WARN: b-skills: merge conflict — aborted, manual pull needed\n  * Manual pull needed: 1\n'
+    SKILLS_SYNC_SUBTREE_PULL=1 run "$FAKE_ROOT/scripts/update-skills.sh"
+    assert_success
+    assert_output --partial "b-skills: merge conflict"
+    run grep -c '^skills-ssot' "$CALL_LOG"
+    assert_output 1
 }
 
 @test "update-skills.sh still runs setup-skills-ssot when update-plugins fails, then fails" {
@@ -505,7 +531,7 @@ claude-setup"
 
 @test "--only maps every step name to its sub-script" {
     local pair
-    for pair in clone:clone pull:pull setup:claude-setup update-plugins:update-plugins \
+    for pair in clone:clone pull:pull subtree-pull:subtree-pull setup:claude-setup update-plugins:update-plugins \
         "restore-check:restore --check" "restore-plugins:restore --skip-without-claude" ssot:skills-ssot; do
         _make_fake_root 0
         run "$FAKE_ROOT/scripts/update-skills.sh" --only "${pair%%:*}"
@@ -532,7 +558,7 @@ claude-setup"
     run "$FAKE_ROOT/scripts/update-skills.sh" -h
     assert_success
     assert_output --partial "--only <step>"
-    assert_output --partial "clone, pull, setup, restore-plugins, update-plugins, restore-check, ssot"
+    assert_output --partial "clone, pull, subtree-pull, setup, restore-plugins, update-plugins, restore-check, ssot"
 }
 
 @test "summary explains repo-vs-plugin update mismatch in one info line" {
