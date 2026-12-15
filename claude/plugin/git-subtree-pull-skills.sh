@@ -134,10 +134,19 @@ if $DRY_RUN; then ux_info "Mode: DRY-RUN (no merges)"; fi
 
 # The merge needs a clean tracked tree on a branch; untracked nested clones
 # (repos outside the monorepo, #2533) are fine.
-if [ -z "$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)" ]; then
+BRANCH="$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)"
+case "$BRANCH" in
+main | master) ;;
+'')
 	ux_warning "$MONO_DIR: detached HEAD (subtree pull skipped)"
 	exit 0
-fi
+	;;
+*)
+	# Upstream merges belong on the branch that gets pushed, not a work branch.
+	ux_warning "$MONO_DIR: on branch '$BRANCH', not main (subtree pull skipped)"
+	exit 0
+	;;
+esac
 if [ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] ||
 	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
 	ux_warning "$MONO_DIR: uncommitted changes or a merge in progress (subtree pull skipped)"
@@ -148,7 +157,8 @@ fi
 # folder under plugins/ (case-insensitive, like GitHub slugs). Overlay-only
 # repos are not in the tracked manifest, so they are never targets.
 TARGETS=()
-declare -A SEEN=()
+seen=$'\n'
+shopt -s nocasematch # bash 3.2 has no ${x,,}; folds the folder == repo match below
 while IFS= read -r val; do
 	[ -n "$val" ] || continue
 	if [[ "$val" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
@@ -163,19 +173,29 @@ while IFS= read -r val; do
 	for dir in "$MONO_DIR/$PLUGINS"/*/; do
 		dir="${dir%/}"
 		name="${dir##*/}"
-		[ "${name,,}" = "${repo,,}" ] || continue
+		[[ "$name" == "$repo" ]] || continue
 		# A nested clone (own .git) is a separate repo, not a subtree member.
 		[ ! -e "$dir/.git" ] || continue
-		[ -z "${SEEN[$name]:-}" ] || continue
-		SEEN[$name]=1
+		[[ "$seen" != *$'\n'"$name"$'\n'* ]] || continue
+		seen+="$name"$'\n'
 		TARGETS+=("$name"$'\t'"$url")
 	done
 done < <(jq -r '.[] | select(type == "string")' "$MANIFEST" 2>/dev/null)
+shopt -u nocasematch
 
 MERGED=0
 UP_TO_DATE=0
 FAILED=0
 MANUAL=()
+
+# Cap each fetch like git-pull-skills.sh: an unreachable host must not hang the
+# whole skills-sync. shortcut: no retry/backoff, add one if the network is flaky.
+TIMEOUT_CMD=()
+if command -v timeout >/dev/null 2>&1; then
+	TIMEOUT_CMD=(timeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
+elif command -v gtimeout >/dev/null 2>&1; then
+	TIMEOUT_CMD=(gtimeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
+fi
 
 # _restore <sha> — undo a failed merge; the tree was clean before it began.
 _restore() {
@@ -189,7 +209,7 @@ _restore() {
 for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	name="${t%%$'\t'*}" url="${t#*$'\t'}"
 	prefix="$PLUGINS/$name"
-	if ! err="$(GIT_TERMINAL_PROMPT=0 git -C "$MONO_DIR" fetch -q "$url" HEAD 2>&1)"; then
+	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q "$url" HEAD 2>&1)"; then
 		ux_warning "$name: upstream fetch failed ($url): $(printf '%s\n' "$err" | tail -n 1)"
 		FAILED=$((FAILED + 1))
 		continue
@@ -239,7 +259,7 @@ ux_bullet "Up to date: $UP_TO_DATE"
 ux_bullet "Fetch failed: $FAILED"
 ux_bullet "Manual pull needed: ${#MANUAL[@]}"
 if [ ${#MANUAL[@]} -gt 0 ]; then
-	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> main"
+	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> <default-branch>"
 fi
 if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
 	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기 (git -C $MONO_DIR push). 모노레포 marketplace 검증이 실패하면 직접 확인"
