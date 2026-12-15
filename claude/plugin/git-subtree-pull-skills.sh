@@ -6,8 +6,9 @@
 # (marketplaces.json) names as "<owner>/<repo>", fetch the upstream default
 # branch and "git subtree merge" it into plugins/<repo>.
 #
-# - Upstream URLs are absolute (https://github.com/<owner>/<repo>.git, or the
-#   manifest's own URL value); the monorepo clone's host is never consulted.
+# - Upstream URLs are absolute (https://<host>/<owner>/<repo>.git with the
+#   setup-mode host git-clone-skills.sh uses, default github.com, or the
+#   manifest's own URL value); the monorepo clone's URL is never consulted.
 # - Idempotent: an upstream tip already in HEAD's history makes no commit.
 # - A conflict aborts that repo's merge (tree restored) and is listed as
 #   "manual pull needed"; the other repos still run.
@@ -30,6 +31,17 @@ else
 	ux_info() { printf 'INFO: %s\n' "$1"; }
 	ux_bullet() { printf '  * %s\n' "$1"; }
 fi
+
+# Upstream host: the same setup-mode SSOT git-clone-skills.sh clones with
+# (#1403), never the monorepo clone's own URL; github.com is the fallback.
+GH_HOST_LIB="${SHELL_COMMON:-$SCRIPT_DIR/../../shell-common}/lib/gh_host.sh"
+if [ -r "$GH_HOST_LIB" ]; then
+	# shellcheck source=../../shell-common/lib/gh_host.sh
+	. "$GH_HOST_LIB"
+fi
+UPSTREAM_HOST=""
+if command -v _gh_resolve_host >/dev/null 2>&1; then UPSTREAM_HOST="$(_gh_resolve_host)"; fi
+[ -n "$UPSTREAM_HOST" ] || UPSTREAM_HOST="github.com"
 
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
@@ -79,6 +91,10 @@ done
 
 if ! command -v jq >/dev/null 2>&1; then
 	ux_error "jq is required to read the plugin manifest but was not found in PATH."
+	exit 1
+fi
+if ! MANIFEST_VALUES="$(jq -r '.[] | select(type == "string")' "$MANIFEST" 2>/dev/null)"; then
+	ux_error "Cannot read the plugin manifest: $MANIFEST"
 	exit 1
 fi
 
@@ -157,12 +173,14 @@ fi
 # folder under plugins/ (case-insensitive, like GitHub slugs). Overlay-only
 # repos are not in the tracked manifest, so they are never targets.
 TARGETS=()
+AMBIGUOUS=$'\n'
 seen=$'\n'
 shopt -s nocasematch # bash 3.2 has no ${x,,}; folds the folder == repo match below
 while IFS= read -r val; do
-	[ -n "$val" ] || continue
+	# A leading dash would reach git fetch as an option.
+	case "$val" in '' | -*) continue ;; esac
 	if [[ "$val" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
-		url="https://github.com/$val.git"
+		url="https://$UPSTREAM_HOST/$val.git"
 	elif [[ "$val" == *://* || "$val" == *@*:* ]]; then
 		url="$val"
 	else
@@ -176,11 +194,17 @@ while IFS= read -r val; do
 		[[ "$name" == "$repo" ]] || continue
 		# A nested clone (own .git) is a separate repo, not a subtree member.
 		[ ! -e "$dir/.git" ] || continue
-		[[ "$seen" != *$'\n'"$name"$'\n'* ]] || continue
+		if [[ "$seen" == *$'\n'"$name"$'\n'* ]]; then
+			[[ "$AMBIGUOUS" == *$'\n'"$name"$'\n'* ]] && continue
+			# Two manifest repos share this folder name: never guess the upstream.
+			ux_warning "$name: more than one manifest entry names this folder (skipped)"
+			AMBIGUOUS+="$name"$'\n'
+			continue
+		fi
 		seen+="$name"$'\n'
 		TARGETS+=("$name"$'\t'"$url")
 	done
-done < <(jq -r '.[] | select(type == "string")' "$MANIFEST" 2>/dev/null)
+done <<<"$MANIFEST_VALUES"
 shopt -u nocasematch
 
 MERGED=0
@@ -206,10 +230,18 @@ _restore() {
 	fi
 }
 
+# Batch ssh never prompts (a passphrase prompt would hang the sync unseen),
+# unless the user set their own ssh command — same rule as git-pull-skills.sh.
+if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
+	! git -C "$MONO_DIR" config --get core.sshCommand >/dev/null 2>&1; then
+	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
+fi
+
 for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	name="${t%%$'\t'*}" url="${t#*$'\t'}"
+	[[ "$AMBIGUOUS" != *$'\n'"$name"$'\n'* ]] || continue
 	prefix="$PLUGINS/$name"
-	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q "$url" HEAD 2>&1)"; then
+	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q -- "$url" HEAD 2>&1)"; then
 		ux_warning "$name: upstream fetch failed ($url): $(printf '%s\n' "$err" | tail -n 1)"
 		FAILED=$((FAILED + 1))
 		continue
