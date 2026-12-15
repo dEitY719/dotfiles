@@ -72,7 +72,8 @@ _claude_sync_plugin_names() {
 # failed link. Names in _cs_dupes (plugin-provided) are skipped: linking them
 # would add an un-namespaced duplicate of the plugin skill/agent.
 _claude_sync_kind() {
-    _csk_entries="$(find "$HOME/.claude/$2" -mindepth 1 -maxdepth 1 2>/dev/null | sort)"
+    # -H: a symlinked ~/.claude/<kind> (dotfiles-managed) is listed, not skipped.
+    _csk_entries="$(find -H "$HOME/.claude/$2" -mindepth 1 -maxdepth 1 2>/dev/null | sort)"
     while IFS= read -r _csk_e; do
         [ -n "$_csk_e" ] || continue
         _csk_n="${_csk_e##*/}"
@@ -331,7 +332,9 @@ _claude_sync_run() {
                 # A linked rules/ (e.g. to ~/.claude/rules) is the user's own fan-out;
                 # only a conflict when there is something to sync (and quiet setup,
                 # run on every claude-accounts setup, stays silent).
-                if [ -d "$HOME/.claude/rules" ] && [ -z "$_cs_quiet" ]; then
+                # One already resolving to ~/.claude/rules is in sync, not a conflict.
+                if [ -d "$HOME/.claude/rules" ] && [ -z "$_cs_quiet" ] &&
+                    [ "$(readlink -f "$_cs_cdir/rules")" != "$(readlink -f "$HOME/.claude/rules")" ]; then
                     ux_warning "  refuse: $_cs_cdir/rules is a symlink, not written"
                     _cs_conflict=$((_cs_conflict + 1))
                 fi
