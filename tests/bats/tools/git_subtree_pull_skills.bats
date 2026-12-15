@@ -135,6 +135,42 @@ _run() {
     assert_equal "$head" "$(git -C "$TEST_TEMP_HOME/upwt/a-skills" rev-parse HEAD)"
 }
 
+@test "fetch failure, ambiguous folder names and option-like values never stop the other repos" {
+    local a b
+    a=$(_upstream a-skills)
+    b=$(_upstream b-skills)
+    _add a-skills "$a"
+    _add b-skills "$b"
+    _upstream_commit a-skills v2
+    printf '{"a": "%s", "b1": "%s", "b2": "o/b-skills", "x": "--upload-pack=x@h:b-skills", "gone": "file:///nonexistent/c-skills.git"}\n' "$a" "$b" >"$PDIR/marketplaces.json"
+    mkdir -p "$MONO/plugins/c-skills" && printf 'c\n' >"$MONO/plugins/c-skills/f" && git -C "$MONO" add . && git -C "$MONO" commit -q -m c
+    _run
+    assert_success
+    assert_output --partial "b-skills: more than one manifest entry names this folder (skipped)"
+    assert_output --partial "c-skills: upstream fetch failed"
+    assert_output --partial "Fetch failed: 1"
+    assert_output --partial "Upstream merged: 1"
+    refute_output --partial "upload-pack"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "v2"
+}
+
+@test "a folder that is not a subtree member is never reported up to date once upstream changes" {
+    local url
+    url=$(_upstream a-skills)
+    mkdir -p "$MONO/plugins/a-skills"
+    cp "$TEST_TEMP_HOME/upwt/a-skills/a.txt" "$MONO/plugins/a-skills/"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m copy
+    printf '{"a": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    _run
+    assert_output --partial "Up to date: 1"
+    _upstream_commit a-skills v2
+    _run
+    assert_success
+    refute_output --partial "Up to date: 1"
+    assert_output --partial "Manual pull needed: 1"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+}
+
 @test "only tracked-manifest repos present under plugins/ are targets; a dirty monorepo is skipped" {
     local url
     url=$(_upstream a-skills)
@@ -151,6 +187,10 @@ _run() {
     _run
     assert_success
     assert_output --partial "not main (subtree pull skipped)"
+    git -C "$MONO" switch -q main
+    git -C "$MONO" switch -q --detach
+    _run
+    assert_output --partial "detached HEAD (subtree pull skipped)"
     git -C "$MONO" switch -q main
     printf 'dirty\n' >>"$MONO/plugins/a-skills/a.txt"
     _run

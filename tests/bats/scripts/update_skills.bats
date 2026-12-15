@@ -94,6 +94,13 @@ skills-ssot"
     assert_output --partial "b-skills: merge conflict"
     run grep -c '^skills-ssot' "$CALL_LOG"
     assert_output 1
+    # A broken step (non-zero exit) is optional: later steps run, the sync ends non-zero.
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 1
+    SKILLS_SYNC_SUBTREE_PULL=1 run "$FAKE_ROOT/scripts/update-skills.sh"
+    assert_failure 1
+    run grep -c '^skills-ssot' "$CALL_LOG"
+    assert_output 1
 }
 
 @test "update-skills.sh still runs setup-skills-ssot when update-plugins fails, then fails" {
