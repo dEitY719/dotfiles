@@ -143,6 +143,15 @@ _run() {
     printf '{"a-skills": "%s", "other": "o/not-in-monorepo"}\n' "$url" >"$PDIR/marketplaces.json"
     _run
     assert_output --partial "Targets: 1"
+    # Folder match is case-insensitive, like GitHub slugs.
+    printf '{"x": "%s"}\n' "${url/a-skills/A-Skills}" >"$PDIR/marketplaces.json"
+    _run
+    assert_output --partial "Targets: 1"
+    git -C "$MONO" switch -q -c work
+    _run
+    assert_success
+    assert_output --partial "not main (subtree pull skipped)"
+    git -C "$MONO" switch -q main
     printf 'dirty\n' >>"$MONO/plugins/a-skills/a.txt"
     _run
     assert_success

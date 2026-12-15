@@ -212,8 +212,11 @@ _us_digest() {
         if [ -z "$n" ]; then n=$(_us_count "Upstream changes available"); fi
         up=$(_us_count "Manual pull needed")
         if [ -n "$n" ] && [ "$n" != 0 ]; then
-            STEP_DIGEST="upstream 반영 $n"
-            if [ -n "$(_us_count "Upstream merged")" ]; then STEP_DIGEST="$STEP_DIGEST (push 대기)"; fi
+            if [ -n "$(_us_count "Upstream merged")" ]; then
+                STEP_DIGEST="upstream 반영 $n (push 대기)"
+            else
+                STEP_DIGEST="upstream 변경 있음 $n"
+            fi
             STEP_DETAIL=$(_us_items '([^[:space:]]+): merged upstream .*$/\1')
         fi
         if [ -n "$up" ] && [ "$up" != 0 ]; then STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }수동 pull 필요 $up"; fi
