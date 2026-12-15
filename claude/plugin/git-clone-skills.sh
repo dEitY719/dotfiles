@@ -96,7 +96,8 @@ Repo overlay (optional, per machine, gitignored):
   is only a label. Its entries skip the owner filter. An entry with the same
   repo name as a manifest entry replaces it (clone a fork or mirror instead).
   Existing clones keep their origin (warned about), and repos the monorepo
-  provides are not cloned (the entry stays as a standalone fallback).
+  provides are not cloned (the entry is the standalone fallback once the
+  monorepo config no longer provides the repo).
 
 Folder map (optional, per machine, gitignored):
   skills-workspace.local.json next to the manifest maps a repo name to the
@@ -488,9 +489,6 @@ while IFS= read -r slug; do
 		continue
 	fi
 	TOTAL=$((TOTAL + 1))
-	# An overlay may spell the repo in another case (#2544): name local folders
-	# as the manifest does. The clone URL keeps the overlay spelling ($slug).
-	[ -z "$REPO_OVERLAY" ] || repo_name="$(jq -r --arg r "$repo_name" 'first(.[] | strings | split("/")[1] // empty | select(ascii_downcase == ($r | ascii_downcase))) // $r' "$MANIFEST")"
 
 	if [ -n "$MONO_DIR" ] && [ -d "$MONO_DIR/$MONO_PLUGINS/$repo_name" ]; then
 		if _in_overlay "$slug"; then
@@ -513,7 +511,7 @@ while IFS= read -r slug; do
 	esac
 	USED_FOLDERS="$USED_FOLDERS$folder|"
 	dest_dir="$TARGET_DIR/$folder"
-	clone_url="https://$GH_TARGET_HOST/$slug.git"
+	clone_url="https://$GH_TARGET_HOST/$repo_owner/$repo_name.git"
 
 	# Idempotency: an existing git repo is reported and never modified. A
 	# non-repo directory is a broken leftover: fail loudly, never delete.
@@ -547,12 +545,9 @@ while IFS= read -r slug; do
 	# A mapped folder holding some other repository's clone must not pass as
 	# "already present": this repo would silently never be cloned.
 	if [ "$folder" != "$repo_name" ] && [ -e "$dest_dir" ]; then
-		origin="$(git -C "$dest_dir" config --get remote.origin.url 2>/dev/null)"
-		shopt -s nocasematch
-		case "$origin" in
-		*/"$repo_name" | */"$repo_name".git) shopt -u nocasematch ;;
+		case "$(git -C "$dest_dir" config --get remote.origin.url 2>/dev/null)" in
+		*/"$repo_name" | */"$repo_name".git) ;;
 		*)
-			shopt -u nocasematch
 			ux_warning "$repo_name: mapped folder $dest_dir holds a different repository (fix ${FOLDER_MAP})"
 			FAILED=$((FAILED + 1))
 			continue
