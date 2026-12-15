@@ -494,7 +494,7 @@ while IFS= read -r slug; do
 	# URL keeps the overlay spelling, and a clone at either spelling is reused.
 	clone_url="https://$GH_TARGET_HOST/$slug.git"
 	ov_name="$repo_name"
-	[ -z "$REPO_OVERLAY" ] || repo_name="$(jq -r --arg r "$repo_name" \
+	! _in_overlay "$slug" || repo_name="$(jq -r --arg r "$repo_name" \
 		'first(.[] | strings | split("/") | select(length == 2) | .[1] | select(ascii_downcase == ($r | ascii_downcase))) // $r' "$MANIFEST")"
 
 	# Matched against the plugins_dir listing, not one path, so overlay-only
@@ -530,7 +530,7 @@ while IFS= read -r slug; do
 	USED_FOLDERS="$USED_FOLDERS$folder|"
 	dest_dir="$TARGET_DIR/$folder"
 	# An unmapped clone made earlier under the overlay spelling is this repo.
-	if [ "$folder" = "$repo_name" ] && [ ! -e "$dest_dir" ] && [ -e "$TARGET_DIR/$ov_name/.git" ]; then
+	if [ "$folder" = "$repo_name" ] && [ ! -e "$dest_dir/.git" ] && [ -e "$TARGET_DIR/$ov_name/.git" ]; then
 		dest_dir="$TARGET_DIR/$ov_name"
 	fi
 
@@ -540,6 +540,23 @@ while IFS= read -r slug; do
 		ux_warning "$repo_name: $dest_dir exists but is not a git repository (remove it manually and re-run)"
 		FAILED=$((FAILED + 1))
 		continue
+	fi
+	# A mapped folder holding some other repository's clone must not pass as
+	# "already present": this repo would silently never be cloned. Checked before
+	# the overlay warning, which would otherwise advise repointing that clone.
+	if [ "$folder" != "$repo_name" ] && [ -e "$dest_dir" ]; then
+		origin="$(git -C "$dest_dir" config --get remote.origin.url 2>/dev/null)"
+		origin="${origin%/}"
+		shopt -s nocasematch
+		case "$origin" in
+		*/"$repo_name" | */"$repo_name".git) shopt -u nocasematch ;;
+		*)
+			shopt -u nocasematch
+			ux_warning "$repo_name: mapped folder $dest_dir holds a different repository (fix ${FOLDER_MAP})"
+			FAILED=$((FAILED + 1))
+			continue
+			;;
+		esac
 	fi
 	# An existing clone keeps its origin, so an overlay fork/mirror (#2544) would
 	# silently not apply: say so. The origin URL is not printed (may hold a token).
@@ -566,21 +583,6 @@ while IFS= read -r slug; do
 			ALREADY=$((ALREADY + 1))
 			continue 2
 		done
-	fi
-	# A mapped folder holding some other repository's clone must not pass as
-	# "already present": this repo would silently never be cloned.
-	if [ "$folder" != "$repo_name" ] && [ -e "$dest_dir" ]; then
-		origin="$(git -C "$dest_dir" config --get remote.origin.url 2>/dev/null)"
-		shopt -s nocasematch
-		case "$origin" in
-		*/"$repo_name" | */"$repo_name".git) shopt -u nocasematch ;;
-		*)
-			shopt -u nocasematch
-			ux_warning "$repo_name: mapped folder $dest_dir holds a different repository (fix ${FOLDER_MAP})"
-			FAILED=$((FAILED + 1))
-			continue
-			;;
-		esac
 	fi
 	if [ -e "$dest_dir" ]; then
 		ux_info "$repo_name: already present (skipped)"
