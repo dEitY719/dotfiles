@@ -59,7 +59,7 @@ host_file() {
     local f="${PKG_DIR}/packages.d/$1.txt"
     if [ ! -f "$f" ]; then
         ux_error "호스트 목록 없음: $f (그 PC 에서 apt/packages.sh export 후 커밋)" >&2
-        ux_info "있는 호스트: $(basename -s .txt "${PKG_DIR}"/packages.d/*.txt 2>/dev/null | tr '\n' ' ')" >&2
+        ux_info "있는 호스트: $(find "${PKG_DIR}/packages.d" -maxdepth 1 -name '*.txt' -printf '%f\n' 2>/dev/null | sed 's/\.txt$//' | sort | tr '\n' ' ')" >&2
         return 1
     fi
     printf '%s\n' "$f"
@@ -108,6 +108,7 @@ cmd_export() {
     }
     local out="${PKG_DIR}/packages.d/${HOST}.txt" body suite="${APT_PACKAGES_SUITE:-unknown}"
     mkdir -p "${PKG_DIR}/packages.d"
+    [ -f "${PKG_DIR}/base-${suite}.txt" ] || ux_warning "base-${suite}.txt 없음 — 기본 패키지까지 기록됨 (docker run --rm ubuntu:${suite} apt-mark showmanual 로 생성)"
     body="$(local_list)"
     {
         printf '# apt manual packages of %s (%s), minus apt/base-%s.txt.\n' "$HOST" "$suite" "$suite"
@@ -173,7 +174,7 @@ cmd_install() {
     fi
     target="$(read_list "$f")"
     if [ -z "$target" ]; then
-        ux_warning "${src} 목록이 비어 있음 — apt/packages.sh export 후 promote 로 채우기"
+        ux_info "${src} 목록이 비어 있음 — apt/packages.sh export 후 promote 로 채우기"
         return 0
     fi
     missing="$(only_in <(printf '%s\n' "$target") <(installed_list))"
@@ -203,7 +204,7 @@ cmd_install() {
         if [ ${#avail[@]} -eq 0 ]; then
             :
         elif [ "$DRY_RUN" -eq 1 ]; then
-            ux_info "설치될 ${#avail[@]}개 (--dry-run, ${src} 기준):"
+            ux_info "설치될 ${#avail[@]}개 (--dry-run, ${src} 기준, 현재 apt 캐시 기준 — 오래됐으면 sudo apt-get update 후 재실행):"
             for p in "${avail[@]}"; do ux_bullet "$p"; done
         elif $sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y "${avail[@]}" </dev/null; then
             ux_success "설치 완료 ${#avail[@]}개: ${avail[*]}"

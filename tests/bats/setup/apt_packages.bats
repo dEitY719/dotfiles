@@ -139,6 +139,24 @@ host() { printf '%s\n' "${@:2}" >"$APT_PACKAGES_DIR/packages.d/$1.txt"; }
     assert_output "$(printf 'jq\ntmux')"
 }
 
+@test "promote: a adds the rest without asking, q stops" {
+    host pc-a a1 a2 a3
+    run bash "$APT_SH" promote --from pc-a <<<"$(printf 'n\na\n')"
+    assert_success
+    run grep -v '^#' "$APT_PACKAGES_DIR/packages.txt"
+    assert_output "$(printf 'a2\na3')"
+    : >"$APT_PACKAGES_DIR/packages.txt"
+    run bash "$APT_SH" promote --from pc-a <<<"$(printf 'y\nq\n')"
+    run grep -v '^#' "$APT_PACKAGES_DIR/packages.txt"
+    assert_output 'a1'
+}
+
+@test "diff with no snapshots names no bogus host" {
+    run bash "$APT_SH" diff nope
+    assert_failure
+    refute_output --partial '*'
+}
+
 @test "promote --dry-run changes nothing" {
     host pc-a jq tmux
     run bash "$APT_SH" promote --from pc-a --dry-run

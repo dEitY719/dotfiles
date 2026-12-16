@@ -39,4 +39,6 @@ its next `./setup.sh`.
 - **setup never prompts.** `setup.sh` needs root or passwordless sudo; otherwise
   it warns with `apt/packages.sh install` to run by hand. Always exits 0.
 - Output only through `ux_lib`.
-- Refresh a base file: `docker run --rm ubuntu:<suite> apt-mark showmanual`.
+- Refresh a base file: `docker run --rm ubuntu:<suite> apt-mark showmanual`. A WSL distro marks more
+  packages manual than the docker image; if a first `export` shows base noise, append those names to
+  `base-<suite>.txt` and commit.
