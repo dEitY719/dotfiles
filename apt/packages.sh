@@ -180,13 +180,14 @@ cmd_install() {
     if [ -z "$missing" ]; then
         ux_success "${src} 기준 모두 설치됨 ($(printf '%s\n' "$target" | count)개)"
     else
-        if [ "$(id -u)" -ne 0 ]; then
+        # dry-run never uses sudo, so it must not bail out on missing sudo/password.
+        if [ "$DRY_RUN" -eq 0 ] && [ "$(id -u)" -ne 0 ]; then
             if ! command -v sudo >/dev/null 2>&1; then
                 ux_warning "sudo 없음 — apt 패키지 설치를 건너뜀"
                 return 0
             fi
             sudo=sudo
-            if [ "$DRY_RUN" -eq 0 ] && [ -n "${APT_PACKAGES_NONINTERACTIVE:-}" ] && ! sudo -n true 2>/dev/null; then
+            if [ -n "${APT_PACKAGES_NONINTERACTIVE:-}" ] && ! sudo -n true 2>/dev/null; then
                 ux_warning "sudo 비밀번호 필요 — 설치 안 함, 직접 실행: apt/packages.sh install"
                 return 0
             fi
@@ -245,6 +246,8 @@ cmd_promote() {
     fi
     mapfile -t list <<<"$cands"
     ux_info "후보 ${#list[@]}개 — y 추가 / N 건너뜀 / a 나머지 전부 추가 / q 중단"
+    # A hand-edited packages.txt may lack a trailing newline; do not glue onto its last line.
+    [ -z "$(tail -c1 "$SSOT" 2>/dev/null)" ] || printf '\n' >>"$SSOT"
     for p in "${list[@]}"; do
         if [ "$ans" != a ]; then
             ux_info "$p ? [y/N/a/q]"
