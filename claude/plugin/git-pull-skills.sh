@@ -164,6 +164,7 @@ SKIPPED_BRANCH=0
 SKIPPED_NOT_GIT=0
 FAILED=0
 SKIPPED_UPSTREAM=0
+PUSH_PENDING=0
 
 # Fetch hardening (#2512): a proxied link to github.com drops fetches now and
 # then, so retry with backoff, cap each attempt, and never wait on a prompt.
@@ -457,6 +458,8 @@ _process_repo() {
 	if [ "$base_sha" = "$remote_sha" ]; then
 		ux_info "$repo_name: local is ahead of $remote_ref ($branch)"
 		_count UP_TO_DATE
+		# One line per unpushed commit: _pool_flush sums lines, not values (#2556).
+		git -C "$repo_dir" rev-list "$remote_ref..HEAD" 2>/dev/null | sed 's/.*/PUSH_PENDING/' >>"$RES_FILE"
 		return 0
 	fi
 
@@ -518,7 +521,7 @@ while IFS= read -r repo_dir; do
 done < <(find "$TARGET_DIR" -mindepth 1 -maxdepth 1 -type d ! -name '.*' | LC_ALL=C sort)
 TOTAL=${#REPO_DIRS[@]}
 
-POOL_COUNTERS="UPDATED UP_TO_DATE SKIPPED_DIRTY SKIPPED_BRANCH SKIPPED_NOT_GIT SKIPPED_UPSTREAM FAILED"
+POOL_COUNTERS="UPDATED UP_TO_DATE SKIPPED_DIRTY SKIPPED_BRANCH SKIPPED_NOT_GIT SKIPPED_UPSTREAM PUSH_PENDING FAILED"
 # Parallel jobs have their output buffered, so a credential prompt would hang
 # unseen: fail that fetch instead (#2198 review). ssh prompts: _batch_ssh.
 if [ "$JOBS" -gt 1 ]; then
@@ -538,6 +541,7 @@ ux_bullet "Skipped (dirty): $SKIPPED_DIRTY"
 ux_bullet "Skipped (non-main / detached): $SKIPPED_BRANCH"
 ux_bullet "Skipped (not git): $SKIPPED_NOT_GIT"
 [ -z "$MONO_DIR" ] || ux_bullet "Skipped (in monorepo): $SKIPPED_MONO"
+[ "$PUSH_PENDING" -eq 0 ] || ux_bullet "Push pending (commits): $PUSH_PENDING"
 if [ "$SKIPPED_UPSTREAM" -gt 0 ]; then
 	ux_warning "Upstream fetch failed (origin-only sync): $SKIPPED_UPSTREAM"
 fi
