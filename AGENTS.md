@@ -73,6 +73,7 @@ From the /correct audit (#2367, #2368) — each rule pairs with the check that f
 - **[Obsidian](./obsidian/AGENTS.md)** — standalone `obsidian` command · **[agy](./agy/AGENTS.md)** — Antigravity CLI integration
 - **avatar/** — public-safe issue-watcher watch list (`watched-repos.public.json`, HOME-relative `rel`); `avatar-watched-repos` renders it per PC (#2285)
 - **[Global Packages](./global-packages/AGENTS.md)** — global CLI tool sync across PCs (uv tools)
+- **[apt](./apt/AGENTS.md)** — apt package list compare/sync across WSL PCs (`apt/packages.sh`)
 - **[mcporter](./mcporter/AGENTS.md)** — mcporter exa server key injection
 
 <!-- my-share:changelog:begin -->

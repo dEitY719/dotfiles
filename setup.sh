@@ -12,6 +12,7 @@
 #   - git/setup.sh: Sets up git configuration
 #   - claude/setup.sh: Manages Claude Code settings via symlinks
 #   - global-packages/setup.sh: Installs missing global uv tools (uv-tools.txt)
+#   - apt/setup.sh: Installs missing apt packages (apt/packages.txt)
 #   - mcporter/setup.sh: Points mcporter's exa server at ${EXA_API_KEY:-} (.enc.env)
 #
 # See docs/.ssot/one-click-setup.md for the full step list and idempotency rules
@@ -162,6 +163,7 @@ main() {
     # .vscode/base.json → live VS Code settings (#586); exits 1 without VS Code.
     step_run vscode-settings optional ./.vscode/sync-push.sh
     step_run global-packages optional ./global-packages/setup.sh # global uv tools 동기화, 삭제 안 함
+    step_run apt-packages optional ./apt/setup.sh                # apt/packages.txt 수렴, 삭제 안 함 (#2558)
     step_run mcporter optional ./mcporter/setup.sh               # exa 키를 .enc.env placeholder 로 (#2106)
     step_run ssh optional ./ssh/setup.sh
     step_run gh optional ./gh/setup.sh
