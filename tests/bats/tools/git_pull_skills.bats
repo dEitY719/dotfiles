@@ -114,8 +114,34 @@ teardown() {
     assert_output --partial "ahead-skill: local is ahead of origin/main (main)"
     assert_output --partial "Push pending (commits): 2"
 
+    # Diverged: the rebase leaves its 1 local commit unpushed, so it counts too.
+    git clone "$remote" "${TEST_TEMP_HOME}/other" >/dev/null 2>&1
+    git clone "$remote" "$skills/div-skill" >/dev/null 2>&1
+    git -C "$skills/div-skill" config user.name Test
+    git -C "$skills/div-skill" config user.email test@example.com
+    (
+        cd "${TEST_TEMP_HOME}/other" || exit 1
+        echo r >remote.txt && git add remote.txt
+        git -c user.name=T -c user.email=t@e commit -m remote-side >/dev/null 2>&1
+        git push origin main >/dev/null 2>&1
+        cd "$skills/div-skill" || exit 1
+        echo l >local.txt && git add local.txt
+        git commit -m local-side >/dev/null 2>&1
+    )
+    run bash "$SCRIPT_UNDER_TEST" --target "$skills" --jobs 4
+    assert_success
+    assert_output --partial "div-skill: updated via rebase (origin/main)"
+    assert_output --partial "Push pending (commits): 3"
+    # Now both are strictly ahead: a sequential run sums the same total.
+    run bash "$SCRIPT_UNDER_TEST" --target "$skills" --jobs 1
+    assert_success
+    assert_output --partial "Push pending (commits): 3"
+
     # In sync: no Push pending line at all.
     git -C "$skills/ahead-skill" push origin main >/dev/null 2>&1
+    git -C "$skills/div-skill" pull --rebase origin main >/dev/null 2>&1
+    git -C "$skills/div-skill" push origin main >/dev/null 2>&1
+    git -C "$skills/ahead-skill" pull origin main >/dev/null 2>&1
     run bash "$SCRIPT_UNDER_TEST" --target "$skills"
     assert_success
     refute_output --partial "Push pending"

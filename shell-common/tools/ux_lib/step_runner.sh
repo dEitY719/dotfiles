@@ -29,7 +29,9 @@
 #                    (STEP_LAST_RC already holds the step's exit code)
 #   STEP_DIGEST_FN   on success (exit 0): "$STEP_DIGEST_FN" "<label>" may set
 #                    STEP_DIGEST from $STEP_OUT -> "✅ <label> (<t>s) — <digest>"
-#                    (warning path: "⚠️ <label> (<t>s) — 경고 N줄 · <digest>", #2556)
+#                    (warning path: "⚠️ <label> (<t>s) — 경고 N줄 · <digest>", #2556;
+#                    so it runs on every exit-0 step: keep it cheap, and any
+#                    global it sets must stay valid when the step warned)
 #                    and, on clean success only, STEP_DETAIL (newline-separated items) -> one dim,
 #                    2-space indented ux_detail line per item under the
 #                    success line, capped at STEP_DETAIL_MAX (#2337)

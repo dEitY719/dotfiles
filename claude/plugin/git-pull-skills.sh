@@ -307,6 +307,17 @@ POOL_DIR="$(mktemp -d)" || {
 trap 'rm -rf "$POOL_DIR"' EXIT
 # --- end job pool ------------------------------------------------------------
 
+# _count_push_pending <dir> <ref> — one PUSH_PENDING per commit of <dir> not
+# yet on <ref>: this script never pushes a diverged or ahead repo (#2556).
+_count_push_pending() {
+	local n
+	n="$(git -C "$1" rev-list --count "$2..HEAD" 2>/dev/null)" || n=0
+	while [ "${n:-0}" -gt 0 ]; do
+		_count PUSH_PENDING
+		n=$((n - 1))
+	done
+}
+
 # _process_repo <dir> — sync one repository. Repos share no state, so this is
 # safe to run concurrently (#2198).
 _process_repo() {
@@ -458,8 +469,7 @@ _process_repo() {
 	if [ "$base_sha" = "$remote_sha" ]; then
 		ux_info "$repo_name: local is ahead of $remote_ref ($branch)"
 		_count UP_TO_DATE
-		# One line per unpushed commit: _pool_flush sums lines, not values (#2556).
-		git -C "$repo_dir" rev-list "$remote_ref..HEAD" 2>/dev/null | sed 's/.*/PUSH_PENDING/' >>"$RES_FILE"
+		_count_push_pending "$repo_dir" "$remote_ref"
 		return 0
 	fi
 
@@ -482,9 +492,11 @@ _process_repo() {
 	elif $upstream_down && git -C "$repo_dir" merge --no-edit "$remote_ref" >/dev/null 2>&1; then
 		ux_success "$repo_name: updated via merge ($remote_ref)"
 		_count UPDATED
+		_count_push_pending "$repo_dir" "$remote_ref"
 	elif ! $upstream_down && git -C "$repo_dir" rebase "$remote_ref" >/dev/null 2>&1; then
 		ux_success "$repo_name: updated via rebase ($remote_ref)"
 		_count UPDATED
+		_count_push_pending "$repo_dir" "$remote_ref"
 	else
 		# Abort a half-done rebase or merge to keep the repo clean
 		git -C "$repo_dir" rebase --abort >/dev/null 2>&1 || true
