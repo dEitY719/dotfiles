@@ -105,6 +105,14 @@ _runner() {
     assert_output --regexp '^✅ d \([0-9]+\.[0-9]s\) — 갱신 0 / 최신 1$'
 }
 
+@test "runner: STEP_DIGEST_FN digest is appended to the warning line too, without detail lines (#2556)" {
+    _runner "_dg() { STEP_DIGEST='upstream 반영 1 (push 대기)'; STEP_DETAIL=item-x; }; STEP_DIGEST_FN=_dg; step_run w optional '$STUBS/warn.sh'"
+    assert_success
+    assert_output --regexp '⚠️  w \([0-9]+\.[0-9]s\) — 경고 1줄 · upstream 반영 1 \(push 대기\)'
+    assert_output --partial "fix me with X"
+    refute_output --partial "item-x"
+}
+
 @test "runner: unwritable TMPDIR falls back to verbose with one warning" {
     run bash -c "source '$ROOT_SETUP'; TMPDIR='$STUBS/no/such/dir' step_init t 0; echo \"v=\$STEP_VERBOSE log=\$STEP_LOG\""
     assert_success

@@ -27,9 +27,10 @@
 #   STEP_RERUN       re-run command for non-script steps (default: "")
 #   STEP_HINT_FN     on failure: "$STEP_HINT_FN" "<label>" prints extra hints
 #                    (STEP_LAST_RC already holds the step's exit code)
-#   STEP_DIGEST_FN   on clean success: "$STEP_DIGEST_FN" "<label>" may set
+#   STEP_DIGEST_FN   on success (exit 0): "$STEP_DIGEST_FN" "<label>" may set
 #                    STEP_DIGEST from $STEP_OUT -> "✅ <label> (<t>s) — <digest>"
-#                    and STEP_DETAIL (newline-separated items) -> one dim,
+#                    (warning path: "⚠️ <label> (<t>s) — 경고 N줄 · <digest>", #2556)
+#                    and, on clean success only, STEP_DETAIL (newline-separated items) -> one dim,
 #                    2-space indented ux_detail line per item under the
 #                    success line, capped at STEP_DETAIL_MAX (#2337)
 #   STEP_DETAIL_MAX  max detail lines per step (default 10); past it the last
@@ -138,18 +139,19 @@ step_run() {
 
     if [ "$rc" -eq 0 ]; then
         warns=$(grep -E '⚠|❌|^WARN:|^ERR:' "$STEP_OUT" || true)
+        # The digest is the step's result summary, so a warning must not hide it (#2556).
+        STEP_DIGEST=""
+        STEP_DETAIL=""
+        if [ -n "$STEP_DIGEST_FN" ]; then
+            "$STEP_DIGEST_FN" "$label" || { STEP_DIGEST=""; STEP_DETAIL=""; }
+        fi
         if [ -z "$warns" ]; then
-            STEP_DIGEST=""
-            STEP_DETAIL=""
-            if [ -n "$STEP_DIGEST_FN" ]; then
-                "$STEP_DIGEST_FN" "$label" || { STEP_DIGEST=""; STEP_DETAIL=""; }
-            fi
             if [ -n "$STEP_DIGEST" ]; then suffix=" — $STEP_DIGEST"; fi
             ux_success "$label ($dt)$suffix"
             if [ -n "$STEP_DETAIL" ]; then _step_print_detail; fi
             return 0
         fi
-        ux_warning "$label ($dt) — 경고 $(grep -c . <<<"$warns")줄"
+        ux_warning "$label ($dt) — 경고 $(grep -c . <<<"$warns")줄${STEP_DIGEST:+ · $STEP_DIGEST}"
         while IFS= read -r line; do
             ux_bullet_sub "${line#"${line%%[![:space:]]*}"}"
         done < <(head -n 10 <<<"$warns")

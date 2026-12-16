@@ -103,6 +103,23 @@ skills-ssot"
     assert_output 1
 }
 
+@test "subtree-pull merge + conflicts: one warning line carries both the merge and the manual-pull digest (#2556)" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\nWARN: b-skills: merge conflict — aborted, manual pull needed\nWARN: c-skills: merge conflict — aborted, manual pull needed\n  * Upstream merged: 1\n  * Manual pull needed: 2\n'
+    SKILLS_SYNC_SUBTREE_PULL=1 run "$FAKE_ROOT/scripts/update-skills.sh"
+    assert_success
+    assert_output --regexp '⚠️  git-subtree-pull-skills \([0-9]+\.[0-9]s\) — 경고 2줄 · upstream 반영 1 \(push 대기\) / 수동 pull 필요 2'
+    assert_output --partial "b-skills: merge conflict"
+}
+
+@test "git-pull-skills digest shows unpushed local commits as push 대기 (#2556)" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-pull-skills.sh" pull 0 'ℹ️  mono: local is ahead of origin/main (main)\n  ◆ Updated: 0\n  ◆ Up to date: 1\n  ◆ Push pending (commits): 9\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh"
+    assert_success
+    assert_output --regexp '✅ git-pull-skills \([0-9]+\.[0-9]s\) — 갱신 0 / 최신 1 / push 대기 9'
+}
+
 @test "update-skills.sh still runs setup-skills-ssot when update-plugins fails, then fails" {
     _make_fake_root 0 0 1
     run "$FAKE_ROOT/scripts/update-skills.sh"

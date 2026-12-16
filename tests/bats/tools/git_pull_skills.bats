@@ -94,6 +94,33 @@ teardown() {
     [ "$(cat "${local_repo}/file.txt")" = "v2" ]
 }
 
+@test "git-pull-skills.sh counts unpushed commits of an ahead repo as Push pending (#2556)" {
+    local skills="${TEST_TEMP_HOME}/skills" remote="${TEST_TEMP_HOME}/ahead.git"
+    mkdir -p "$skills"
+    git init --bare -b main "$remote" >/dev/null 2>&1
+    git clone "$remote" "$skills/ahead-skill" >/dev/null 2>&1
+    (
+        cd "$skills/ahead-skill" || exit 1
+        git config user.name Test
+        git config user.email test@example.com
+        git checkout -b main >/dev/null 2>&1
+        git commit --allow-empty -m base >/dev/null 2>&1
+        git push origin main >/dev/null 2>&1
+        git commit --allow-empty -m one >/dev/null 2>&1
+        git commit --allow-empty -m two >/dev/null 2>&1
+    )
+    run bash "$SCRIPT_UNDER_TEST" --target "$skills"
+    assert_success
+    assert_output --partial "ahead-skill: local is ahead of origin/main (main)"
+    assert_output --partial "Push pending (commits): 2"
+
+    # In sync: no Push pending line at all.
+    git -C "$skills/ahead-skill" push origin main >/dev/null 2>&1
+    run bash "$SCRIPT_UNDER_TEST" --target "$skills"
+    assert_success
+    refute_output --partial "Push pending"
+}
+
 @test "git-pull-skills.sh skips dirty repository" {
     local test_skills_dir="${TEST_TEMP_HOME}/skills"
     mkdir -p "$test_skills_dir"

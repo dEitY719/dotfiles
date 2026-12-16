@@ -194,6 +194,9 @@ _us_digest() {
         up=$(_us_count "Up to date")
         if [ -n "$n" ] && [ -n "$up" ]; then
             STEP_DIGEST="갱신 $n / 최신 $up"
+            # Unpushed local commits (e.g. a subtree-pull merge) stay visible (#2556).
+            odd=$(_us_count "Push pending \\(commits\\)")
+            if [ -n "$odd" ] && [ "$odd" != 0 ]; then STEP_DIGEST="$STEP_DIGEST / push 대기 $odd"; fi
             # Detail only under a digest; dry-run ("Updates available") has no
             # "updated via" lines, so it shows the count alone.
             if [ "$n" != 0 ]; then
