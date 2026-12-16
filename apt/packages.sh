@@ -273,21 +273,10 @@ usage() {
 }
 
 case "${1:-}" in
-export)
+export | diff | install | promote)
+    cmd="cmd_$1"
     shift
-    cmd_export "$@"
-    ;;
-diff)
-    shift
-    cmd_diff "$@"
-    ;;
-install)
-    shift
-    cmd_install "$@"
-    ;;
-promote)
-    shift
-    cmd_promote "$@"
+    "$cmd" "$@"
     ;;
 -h | --help | help | "") usage ;;
 *)
