@@ -174,7 +174,7 @@ _us_items() {
 # A missing/changed Summary or per-item format just drops the digest/detail.
 # shellcheck disable=SC2317  # reached only via the STEP_*_FN callbacks
 _us_digest() {
-    local n up odd merged
+    local n up odd merged pending
     # Strip SGR (\e[..m) and charset selects (\e(B — part of `tput sgr0` on
     # xterm-like TERMs, which ux_lib emits even when output is redirected).
     _US_CLEAN=$(sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\x1b[()][0-9A-Za-z]//g' "$STEP_OUT")
@@ -195,8 +195,8 @@ _us_digest() {
         if [ -n "$n" ] && [ -n "$up" ]; then
             STEP_DIGEST="갱신 $n / 최신 $up"
             # Unpushed local commits (e.g. a subtree-pull merge) stay visible (#2556).
-            odd=$(_us_count "Push pending \\(commits\\)")
-            if [ -n "$odd" ] && [ "$odd" != 0 ]; then STEP_DIGEST="$STEP_DIGEST / push 대기 $odd"; fi
+            pending=$(_us_count "Push pending \\(commits\\)")
+            if [ -n "$pending" ] && [ "$pending" != 0 ]; then STEP_DIGEST="$STEP_DIGEST / push 대기 $pending"; fi
             # Detail only under a digest; dry-run ("Updates available") has no
             # "updated via" lines, so it shows the count alone.
             if [ "$n" != 0 ]; then
