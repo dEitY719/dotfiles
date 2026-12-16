@@ -10,7 +10,7 @@ apt package-list sync across the 5 WSL PCs (#2558).
 | `packages.txt` | SSOT: packages every PC should have. One per line, `#` comments ok |
 | `packages.d/<hostname>.txt` | Per-PC snapshot written by `packages.sh export`; commit it |
 | `base-<suite>.txt` | `apt-mark showmanual` of docker `ubuntu:<suite>`; subtracted on export |
-| `packages.sh` | CLI: `export` / `diff` / `install` / `promote` |
+| `packages.sh` | CLI: `export` / `diff` / `install` / `promote` / `create-pr` |
 | `setup.sh` | Root `./setup.sh` step `apt-packages` (optional): `packages.sh install` |
 
 Tests: `tests/bats/setup/apt_packages.bats` (stubbed apt-mark/dpkg-query/apt-cache/apt-get/sudo).
@@ -22,6 +22,7 @@ packages.sh export                        # local list -> packages.d/$(hostname)
 packages.sh diff [<hostA> [<hostB>]]      # none: local vs SSOT; 1: local vs host; 2: any pair
 packages.sh install [--from <host>] [--dry-run]
 packages.sh promote [--from <host>] [--dry-run]   # y/N/a/q per candidate -> packages.txt
+packages.sh create-pr                     # export -> branch -> commit -> push -> PR (default branch only, no merge)
 ```
 
 "local" is the live `apt-mark showmanual` minus `base-<suite>.txt`; a named
