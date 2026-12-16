@@ -6,12 +6,15 @@
 #   diff [<hostA> [<hostB>]]        no arg: local vs SSOT; 1: local vs host; 2: any pair
 #   install [--from <host>] [--dry-run]   install what is missing locally
 #   promote [--from <host>] [--dry-run]   pick packages to append to packages.txt
+#   create-pr                       export, then branch/commit/push/PR the snapshot
 #
 # Never uninstalls. Unavailable packages (jammy/noble skew) and install
 # failures are ux_warning + continue. "local" in diff/promote is the live
 # apt-mark list; a named host is its committed packages.d snapshot.
 # Overrides (tests): APT_PACKAGES_DIR, APT_PACKAGES_HOST, APT_PACKAGES_SUITE.
 # APT_PACKAGES_NONINTERACTIVE=1 (apt/setup.sh): never prompt for a sudo password.
+# create-pr: export -> branch -> commit(this host's packages.d file only) -> push -> PR
+# (default branch only, never merges; mirrors `senv create-pr`).
 
 _SCRIPT_PATH="$(realpath "${BASH_SOURCE[0]}")"
 DOTFILES_ROOT="$(cd "$(dirname "$_SCRIPT_PATH")/.." && pwd)"
@@ -118,6 +121,99 @@ cmd_export() {
     ux_success "$(printf '%s' "$body" | count)개 → $out"
     git -C "$PKG_DIR" status --short -- "$out" 2>/dev/null
     return 0
+}
+
+# gh host for GHES setups; empty -> gh default.
+_pkg_gh_host() {
+    command -v _gh_resolve_host >/dev/null 2>&1 ||
+        . "${SHELL_COMMON:-${DOTFILES_ROOT}/shell-common}/lib/gh_host.sh" 2>/dev/null
+    if command -v _gh_resolve_host >/dev/null 2>&1; then _gh_resolve_host 2>/dev/null; fi
+}
+
+cmd_create_pr() {
+    if [ $# -gt 0 ]; then
+        ux_error "create-pr 는 인자 없음 (항상 export 후 PR)"
+        return 1
+    fi
+    command -v gh >/dev/null 2>&1 || {
+        ux_error "gh 없음"
+        return 1
+    }
+    local g=(git -C "$PKG_DIR") base cur ahead staged out branch title host url
+    "${g[@]}" rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
+        ux_error "git 저장소가 아님: $PKG_DIR"
+        return 1
+    }
+    base="$("${g[@]}" symbolic-ref -q --short refs/remotes/origin/HEAD 2>/dev/null)"
+    base="${base#origin/}"
+    [ -n "$base" ] || {
+        ux_error "기본 브랜치를 알 수 없음 (origin/HEAD 없음)"
+        ux_info "Next: git remote set-head origin -a"
+        return 1
+    }
+    cur="$("${g[@]}" symbolic-ref -q --short HEAD 2>/dev/null)"
+    if [ "$cur" != "$base" ]; then
+        ux_error "기본 브랜치(${base})에서 실행: 현재 '${cur:-detached HEAD}'"
+        ux_info "Next: git switch ${base}"
+        return 1
+    fi
+    "${g[@]}" fetch -q origin "$base" 2>/dev/null || ux_warning "origin/${base} fetch 실패 — 캐시된 ref 사용"
+    ahead="$("${g[@]}" rev-list --count "origin/${base}..HEAD" 2>/dev/null)" || {
+        ux_error "${base} 와 origin/${base} 비교 실패"
+        return 1
+    }
+    if [ "$ahead" -gt 0 ]; then
+        ux_error "${base} 에 push 안 된 커밋 ${ahead}개 — PR 에 섞임"
+        ux_info "Next: git push origin ${base}  (또는 브랜치로 옮기기)"
+        return 1
+    fi
+    if [ "$("${g[@]}" rev-list --count "HEAD..origin/${base}")" -gt 0 ]; then
+        ux_error "${base} 가 origin/${base} 보다 뒤처짐"
+        ux_info "Next: git pull --ff-only"
+        return 1
+    fi
+    staged="$("${g[@]}" diff --cached --name-only)"
+    if [ -n "$staged" ]; then
+        ux_error "staged 변경이 PR 에 섞임:"
+        printf '%s\n' "$staged" | while IFS= read -r p; do ux_bullet "$p"; done
+        ux_info "Next: git restore --staged <file>  (또는 먼저 커밋)"
+        return 1
+    fi
+
+    cmd_export >/dev/null || return 1
+    out="${PKG_DIR}/packages.d/${HOST}.txt"
+    if [ -z "$("${g[@]}" status --porcelain -- "$out")" ]; then
+        ux_info "변경 없음: ${HOST}.txt 가 이미 최신 — 할 일 없음"
+        return 0
+    fi
+
+    branch="chore/apt-packages-${HOST}-$(date +%Y%m%d-%H%M%S)"
+    title="chore(apt): ${HOST} apt 수동 설치 목록 갱신"
+    "${g[@]}" switch -c "$branch" >/dev/null 2>&1 || {
+        ux_error "브랜치 생성 실패: $branch"
+        return 1
+    }
+    "${g[@]}" add -- "$out"
+    "${g[@]}" commit -q -m "$title" -- "$out" || {
+        ux_error "commit 실패 (현재 ${branch})"
+        return 1
+    }
+    ux_success "커밋: ${branch}"
+    "${g[@]}" push -u origin HEAD || {
+        ux_error "push 실패 (${branch} 는 로컬에 커밋됨)"
+        return 1
+    }
+    host="$(_pkg_gh_host)"
+    url="$(
+        cd "$PKG_DIR" || exit 1
+        [ -z "$host" ] || export GH_HOST="$host"
+        gh pr create --base "$base" --head "$branch" --title "$title" \
+            --body "\`apt/packages.sh create-pr\` 로 ${HOST} 의 packages.d 스냅샷을 갱신했다. 변경은 ${HOST}.txt 한 파일뿐이다."
+    )" || {
+        ux_error "gh pr create 실패 (${branch} 는 push 됨)"
+        return 1
+    }
+    ux_success "PR: ${url}"
 }
 
 cmd_diff() {
@@ -266,16 +362,17 @@ cmd_promote() {
 }
 
 usage() {
-    ux_usage "apt/packages.sh" "<export|diff|install|promote> [args]" "PC 간 apt 수동 설치 패키지 비교·동기화 (#2558)"
+    ux_usage "apt/packages.sh" "<export|diff|install|promote|create-pr> [args]" "PC 간 apt 수동 설치 패키지 비교·동기화 (#2558)"
     ux_bullet "export                              로컬 목록 → apt/packages.d/${HOST}.txt"
     ux_bullet "diff [<hostA> [<hostB>]]            양방향 비교 (인자 없음: 로컬 vs packages.txt)"
     ux_bullet "install [--from <host>] [--dry-run] 로컬에 없는 패키지 설치 (기본: packages.txt)"
     ux_bullet "promote [--from <host>] [--dry-run] 후보를 골라 packages.txt 에 추가"
+    ux_bullet "create-pr                           export → 브랜치 → 커밋 → push → PR (기본 브랜치에서만)"
 }
 
 case "${1:-}" in
-export | diff | install | promote)
-    cmd="cmd_$1"
+export | diff | install | promote | create-pr)
+    cmd="cmd_${1//-/_}"
     shift
     "$cmd" "$@"
     ;;
