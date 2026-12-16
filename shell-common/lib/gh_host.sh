@@ -213,6 +213,45 @@ _gh_parse_owner_repo_url() {
     unset _gpu_url _gpu_slug _gpu_host
 }
 
+# _gh_ref_url <ref> <shorthand-host> — the one place a manifest repository
+# reference becomes a fetchable URL (#2554). Callers never compose
+# "https://<host>/<owner>/<repo>.git" or rewrite git@ themselves.
+#
+#   owner/repo            -> https://<shorthand-host>/owner/repo.git
+#   host/owner/repo...    -> https://host/owner/repo...  (3+ components)
+#   <scheme>://...        -> unchanged
+#   git@host:path         -> https://host/path  (read-only use: https suffices)
+#   anything else         -> empty output, return 1 (caller WARNs, never skips silently)
+#
+# Two components are always owner/repo, never host/repo: no "has a dot"
+# guess, so my.org/repo stays a shorthand. <shorthand-host> is mandatory
+# because the same owner/repo means different hosts in different manifests
+# (marketplaces.json: github.com; skills-workspace-repos*.json: the
+# setup-mode host); an empty host yields no URL rather than a guessed one.
+_gh_ref_url() {
+    _gru_ref="${1:-}"
+    _gru_host="${2:-}"
+    _gru_out=""
+    case "$_gru_ref" in
+    -*) ;;
+    *://*) _gru_out="$_gru_ref" ;;
+    git@?*:?*)
+        _gru_ref="${_gru_ref#git@}"
+        _gru_out="https://${_gru_ref%%:*}/${_gru_ref#*:}"
+        ;;
+    *[!A-Za-z0-9._/-]* | /* | */ | *//*) ;;
+    */*/*) _gru_out="https://$_gru_ref" ;;
+    */*) [ -z "$_gru_host" ] || _gru_out="https://$_gru_host/$_gru_ref.git" ;;
+    esac
+    unset _gru_ref _gru_host
+    if [ -z "$_gru_out" ]; then
+        unset _gru_out
+        return 1
+    fi
+    printf '%s\n' "$_gru_out"
+    unset _gru_out
+}
+
 # _gh_host_from_url — print the GitHub host a git remote URL points at.
 #
 # Answers a different question than `_gh_resolve_host`: that one maps the

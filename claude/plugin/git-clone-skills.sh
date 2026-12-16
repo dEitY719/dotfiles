@@ -64,6 +64,11 @@ else
 	GH_TARGET_HOST=""
 fi
 [ -n "$GH_TARGET_HOST" ] || GH_TARGET_HOST="github.com"
+# Clone URLs come only from _gh_ref_url (#2554); without it none can be built.
+if ! command -v _gh_ref_url >/dev/null 2>&1; then
+	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build clone URLs."
+	exit 1
+fi
 
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
@@ -387,7 +392,7 @@ _register_upstream() {
 		;;
 	esac
 
-	if git -C "$dir" remote add upstream "https://$GH_TARGET_HOST/$parent_slug.git" >/dev/null 2>&1; then
+	if git -C "$dir" remote add upstream "$(_gh_ref_url "$parent_slug" "$GH_TARGET_HOST")" >/dev/null 2>&1; then
 		ux_success "$repo: upstream remote added ($parent_slug)"
 		UPSTREAM_ADDED=$((UPSTREAM_ADDED + 1))
 	else
@@ -441,7 +446,7 @@ if [ -n "$MONO_REPO" ]; then
 		FAILED=$((FAILED + 1))
 		MONO_UNAVAILABLE=true
 	fi
-	mono_url="https://$GH_TARGET_HOST/$MONO_REPO.git"
+	mono_url="$(_gh_ref_url "$MONO_REPO" "$GH_TARGET_HOST")"
 	if $MONO_UNAVAILABLE; then
 		:
 	elif [ -e "$MONO_DIR/.git" ]; then
@@ -492,7 +497,7 @@ while IFS= read -r slug; do
 	# GitHub slugs are case-insensitive, so an overlay may spell the repo in
 	# another case (#2548): local names follow the manifest spelling, the clone
 	# URL keeps the overlay spelling, and a clone at either spelling is reused.
-	clone_url="https://$GH_TARGET_HOST/$slug.git"
+	clone_url="$(_gh_ref_url "$slug" "$GH_TARGET_HOST")"
 	ov_name="$repo_name"
 	in_ov=false
 	if _in_overlay "$slug"; then
