@@ -1,0 +1,4 @@
+# apt/packages.txt — SSOT of apt packages every PC should have (#2558).
+# One package per line; # comments and blank lines ignored.
+# Fill it with: apt/packages.sh export, then apt/packages.sh promote.
+# ./setup.sh (step apt-packages) installs what is missing; it never uninstalls.
