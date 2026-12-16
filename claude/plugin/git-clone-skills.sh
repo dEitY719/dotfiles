@@ -64,11 +64,6 @@ else
 	GH_TARGET_HOST=""
 fi
 [ -n "$GH_TARGET_HOST" ] || GH_TARGET_HOST="github.com"
-# Clone URLs come only from _gh_ref_url (#2554); without it none can be built.
-if ! command -v _gh_ref_url >/dev/null 2>&1; then
-	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build clone URLs."
-	exit 1
-fi
 
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
@@ -180,6 +175,12 @@ while [ $# -gt 0 ]; do
 		;;
 	esac
 done
+
+# Clone URLs come only from _gh_ref_url (#2554); without it none can be built.
+if ! command -v _gh_ref_url >/dev/null 2>&1; then
+	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build clone URLs."
+	exit 1
+fi
 
 if ! command -v jq >/dev/null 2>&1; then
 	ux_error "jq is required to read the plugin manifest but was not found in PATH."
@@ -361,7 +362,7 @@ USED_FOLDERS="|"
 # function's own warning path then swallowed.
 _register_upstream() {
 	local owner="$1" repo="$2" dir="$3"
-	local gh_json parent_slug
+	local gh_json parent_slug up_url
 
 	if git -C "$dir" config --get remote.upstream.url >/dev/null 2>&1; then
 		ux_info "$repo: upstream remote already configured (left as is)"
@@ -392,7 +393,11 @@ _register_upstream() {
 		;;
 	esac
 
-	if git -C "$dir" remote add upstream "$(_gh_ref_url "$parent_slug" "$GH_TARGET_HOST")" >/dev/null 2>&1; then
+	if ! up_url="$(_gh_ref_url "$parent_slug" "$GH_TARGET_HOST")"; then
+		ux_warning "$repo: unrecognized upstream reference '$parent_slug' (no upstream remote added)"
+		return 0
+	fi
+	if git -C "$dir" remote add upstream "$up_url" >/dev/null 2>&1; then
 		ux_success "$repo: upstream remote added ($parent_slug)"
 		UPSTREAM_ADDED=$((UPSTREAM_ADDED + 1))
 	else
@@ -446,7 +451,11 @@ if [ -n "$MONO_REPO" ]; then
 		FAILED=$((FAILED + 1))
 		MONO_UNAVAILABLE=true
 	fi
-	mono_url="$(_gh_ref_url "$MONO_REPO" "$GH_TARGET_HOST")"
+	if ! mono_url="$(_gh_ref_url "$MONO_REPO" "$GH_TARGET_HOST")"; then
+		ux_error "$MONO_REPO: unrecognized monorepo reference"
+		FAILED=$((FAILED + 1))
+		MONO_UNAVAILABLE=true
+	fi
 	if $MONO_UNAVAILABLE; then
 		:
 	elif [ -e "$MONO_DIR/.git" ]; then
@@ -497,7 +506,11 @@ while IFS= read -r slug; do
 	# GitHub slugs are case-insensitive, so an overlay may spell the repo in
 	# another case (#2548): local names follow the manifest spelling, the clone
 	# URL keeps the overlay spelling, and a clone at either spelling is reused.
-	clone_url="$(_gh_ref_url "$slug" "$GH_TARGET_HOST")"
+	if ! clone_url="$(_gh_ref_url "$slug" "$GH_TARGET_HOST")"; then
+		ux_warning "$slug: unrecognized repository reference (skipped)"
+		FAILED=$((FAILED + 1))
+		continue
+	fi
 	ov_name="$repo_name"
 	in_ov=false
 	if _in_overlay "$slug"; then

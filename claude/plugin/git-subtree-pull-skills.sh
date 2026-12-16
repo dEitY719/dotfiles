@@ -40,10 +40,6 @@ if [ -r "$GH_HOST_LIB" ]; then
 	# shellcheck source=../../shell-common/lib/gh_host.sh
 	. "$GH_HOST_LIB"
 fi
-if ! command -v _gh_ref_url >/dev/null 2>&1; then
-	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build upstream URLs."
-	exit 1
-fi
 
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
@@ -91,6 +87,10 @@ while [ $# -gt 0 ]; do
 	shift
 done
 
+if ! command -v _gh_ref_url >/dev/null 2>&1; then
+	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build upstream URLs."
+	exit 1
+fi
 if ! command -v jq >/dev/null 2>&1; then
 	ux_error "jq is required to read the plugin manifest but was not found in PATH."
 	exit 1
@@ -186,7 +186,8 @@ while IFS= read -r val; do
 		ux_warning "$val: unrecognized manifest reference (skipped)"
 		continue
 	fi
-	repo="${val##*[/:]}"
+	repo="${val%/}"
+	repo="${repo##*[/:]}"
 	repo="${repo%.git}"
 	for dir in "$MONO_DIR/$PLUGINS"/*/; do
 		dir="${dir%/}"
