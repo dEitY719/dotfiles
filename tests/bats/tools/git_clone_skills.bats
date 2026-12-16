@@ -1125,3 +1125,11 @@ _make_fake_monorepo() {
     assert_output --partial "git worktree repair"
     [ -d "${target}-monorepo/.git" ]
 }
+
+@test "#2554: git-clone-skills.sh fails closed without _gh_ref_url; --help still works" {
+    run env SHELL_COMMON="$TEST_TEMP_HOME/no-shell-common" bash "$SCRIPT_UNDER_TEST" --dry-run --target "$TEST_TEMP_HOME/ws"
+    assert_failure
+    assert_output --partial "_gh_ref_url not found"
+    run env SHELL_COMMON="$TEST_TEMP_HOME/no-shell-common" bash "$SCRIPT_UNDER_TEST" --help
+    assert_success
+}

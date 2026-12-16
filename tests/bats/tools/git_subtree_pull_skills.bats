@@ -227,3 +227,28 @@ _run() {
     assert_output --partial "not a ref: unrecognized manifest reference (skipped)"
     assert_output --partial "Targets: 1"
 }
+
+@test "#2554: host-prefixed and git@ manifest values fetch over https from their own host" {
+    local a b
+    a=$(_upstream a-skills)
+    b=$(_upstream b-skills)
+    _add a-skills "$a"
+    _add b-skills "$b"
+    _upstream_commit a-skills v2
+    # Distinct content: identical fixture commits would share a SHA across repos.
+    _upstream_commit b-skills v3
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/o/"
+    printf '{"a": "github.com/o/a-skills", "b": "git@github.com:o/b-skills.git"}\n' >"$PDIR/marketplaces.json"
+    _run
+    assert_success
+    assert_output --partial "a-skills: merged upstream (https://github.com/o/a-skills)"
+    assert_output --partial "b-skills: merged upstream (https://github.com/o/b-skills.git)"
+}
+
+@test "#2554: without _gh_ref_url the script fails closed; --help still works" {
+    run env SHELL_COMMON="$TEST_TEMP_HOME/no-shell-common" bash "$PDIR/git-subtree-pull-skills.sh" --target "$MONO"
+    assert_failure
+    assert_output --partial "_gh_ref_url not found"
+    run env SHELL_COMMON="$TEST_TEMP_HOME/no-shell-common" bash "$PDIR/git-subtree-pull-skills.sh" --help
+    assert_success
+}

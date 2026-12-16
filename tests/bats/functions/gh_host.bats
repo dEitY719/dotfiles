@@ -486,24 +486,34 @@ teardown() {
         assert_success
         assert_output "https://github.com/dEitY719/packaging-skills.git"
         $sh "$G"'_gh_ref_url mirror.example.invalid/aiagent/r-skills github.com'
+        assert_success
         assert_output "https://mirror.example.invalid/aiagent/r-skills"
         $sh "$G"'_gh_ref_url https://github.com/dev-team-404/r-skills github.com'
+        assert_success
         assert_output "https://github.com/dev-team-404/r-skills"
         $sh "$G"'_gh_ref_url git@github.com:dEitY719/git-skills.git mirror.example.invalid'
+        assert_success
         assert_output "https://github.com/dEitY719/git-skills.git"
     done
 }
 
 @test "#2554: _gh_ref_url uses the caller's shorthand host; my.org/repo is still a shorthand" {
     run_in_bash "$G"'_gh_ref_url o/r mirror.example.invalid'
+    assert_success
     assert_output "https://mirror.example.invalid/o/r.git"
     run_in_bash "$G"'_gh_ref_url my.org/repo github.com'
+    assert_success
     assert_output "https://github.com/my.org/repo.git"
+    # A .git suffix is not doubled; an absolute scp path is not doubled into //.
+    run_in_bash "$G"'_gh_ref_url o/r.git github.com'
+    assert_output "https://github.com/o/r.git"
+    run_in_bash "$G"'_gh_ref_url git@github.com:/o/r.git github.com'
+    assert_output "https://github.com/o/r.git"
 }
 
 @test "#2554: _gh_ref_url prints nothing and fails on an unrecognized form or no host" {
     local ref
-    for ref in single "a b/c" -x/y "o//r" /o/r o/r/ "git@:x" ""; do
+    for ref in single "a b/c" -x/y "o//r" /o/r o/r/ "git@:x" "git@h:/" "://x" "https://" "https://a b/c" "o/.git" ""; do
         run_in_bash "$G""_gh_ref_url '$ref' github.com"
         assert_failure
         assert_output ""

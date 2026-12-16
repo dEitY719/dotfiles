@@ -222,6 +222,7 @@ _gh_parse_owner_repo_url() {
 #   <scheme>://...        -> unchanged
 #   git@host:path         -> https://host/path  (read-only use: https suffices)
 #   anything else         -> empty output, return 1 (caller WARNs, never skips silently)
+#                            (whitespace, a leading dash, empty components)
 #
 # Two components are always owner/repo, never host/repo: no "has a dot"
 # guess, so my.org/repo stays a shorthand. <shorthand-host> is mandatory
@@ -233,17 +234,22 @@ _gh_ref_url() {
     _gru_host="${2:-}"
     _gru_out=""
     case "$_gru_ref" in
-    -*) ;;
-    *://*) _gru_out="$_gru_ref" ;;
+    -* | *[[:space:]]*) ;;
+    ?*://?*) _gru_out="$_gru_ref" ;;
     git@?*:?*)
         _gru_ref="${_gru_ref#git@}"
-        _gru_out="https://${_gru_ref%%:*}/${_gru_ref#*:}"
+        _gru_path="${_gru_ref#*:}"
+        _gru_path="${_gru_path#/}" # git@host:/o/r is the same repo as git@host:o/r
+        [ -z "$_gru_path" ] || _gru_out="https://${_gru_ref%%:*}/$_gru_path"
         ;;
     *[!A-Za-z0-9._/-]* | /* | */ | *//*) ;;
     */*/*) _gru_out="https://$_gru_ref" ;;
-    */*) [ -z "$_gru_host" ] || _gru_out="https://$_gru_host/$_gru_ref.git" ;;
+    */*)
+        _gru_ref="${_gru_ref%.git}" # o/r.git must not become .../o/r.git.git
+        case "$_gru_ref" in */?*) [ -z "$_gru_host" ] || _gru_out="https://$_gru_host/$_gru_ref.git" ;; esac
+        ;;
     esac
-    unset _gru_ref _gru_host
+    unset _gru_ref _gru_host _gru_path
     if [ -z "$_gru_out" ]; then
         unset _gru_out
         return 1
