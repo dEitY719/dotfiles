@@ -6,9 +6,10 @@
 # (marketplaces.json) names as "<owner>/<repo>", fetch the upstream default
 # branch and "git subtree merge" it into plugins/<repo>.
 #
-# - Upstream URLs are absolute (https://<host>/<owner>/<repo>.git with the
-#   setup-mode host git-clone-skills.sh uses, default github.com, or the
-#   manifest's own URL value); the monorepo clone's URL is never consulted.
+# - Upstream URLs are absolute: _gh_ref_url (lib/gh_host.sh) turns each
+#   manifest value into one. A marketplaces.json "<owner>/<repo>" shorthand
+#   always means github.com (gh / Claude Code convention), never the
+#   setup-mode host (#2554); the monorepo clone's URL is never consulted.
 # - Idempotent: an upstream tip already in HEAD's history makes no commit.
 # - A conflict aborts that repo's merge (tree restored) and is listed as
 #   "manual pull needed"; the other repos still run.
@@ -32,16 +33,17 @@ else
 	ux_bullet() { printf '  * %s\n' "$1"; }
 fi
 
-# Upstream host: the same setup-mode SSOT git-clone-skills.sh clones with
-# (#1403), never the monorepo clone's own URL; github.com is the fallback.
+# Manifest value -> upstream URL is _gh_ref_url's job (#2554): no URL is ever
+# composed here, so a missing helper is an error, not a guessed URL.
 GH_HOST_LIB="${SHELL_COMMON:-$SCRIPT_DIR/../../shell-common}/lib/gh_host.sh"
 if [ -r "$GH_HOST_LIB" ]; then
 	# shellcheck source=../../shell-common/lib/gh_host.sh
 	. "$GH_HOST_LIB"
 fi
-UPSTREAM_HOST=""
-if command -v _gh_resolve_host >/dev/null 2>&1; then UPSTREAM_HOST="$(_gh_resolve_host)"; fi
-[ -n "$UPSTREAM_HOST" ] || UPSTREAM_HOST="github.com"
+if ! command -v _gh_ref_url >/dev/null 2>&1; then
+	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build upstream URLs."
+	exit 1
+fi
 
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
@@ -179,11 +181,9 @@ shopt -s nocasematch # bash 3.2 has no ${x,,}; folds the folder == repo match be
 while IFS= read -r val; do
 	# A leading dash would reach git fetch as an option.
 	case "$val" in '' | -*) continue ;; esac
-	if [[ "$val" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]]; then
-		url="https://$UPSTREAM_HOST/$val.git"
-	elif [[ "$val" == *://* || "$val" == *@*:* ]]; then
-		url="$val"
-	else
+	# marketplaces.json shorthand is github.com's, whatever this PC's setup mode.
+	if ! url="$(_gh_ref_url "$val" github.com)"; then
+		ux_warning "$val: unrecognized manifest reference (skipped)"
 		continue
 	fi
 	repo="${val##*[/:]}"

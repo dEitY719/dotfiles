@@ -472,3 +472,56 @@ teardown() {
     run_in_zsh "$G"'_gh_host_is_github_com "https://ghes.example.com/mirrors/github.com/x.git"'
     assert_failure
 }
+
+# ---------------------------------------------------------------------------
+# #2554: _gh_ref_url — the single manifest-reference -> URL normalizer.
+# A two-component value is always owner/repo (no dot heuristic); the
+# shorthand host is the caller's declaration, never the setup-mode guess.
+# ---------------------------------------------------------------------------
+
+@test "#2554: _gh_ref_url normalizes the four reference forms (bash + zsh)" {
+    local sh
+    for sh in run_in_bash run_in_zsh; do
+        $sh "$G"'_gh_ref_url dEitY719/packaging-skills github.com'
+        assert_success
+        assert_output "https://github.com/dEitY719/packaging-skills.git"
+        $sh "$G"'_gh_ref_url mirror.example.invalid/aiagent/r-skills github.com'
+        assert_output "https://mirror.example.invalid/aiagent/r-skills"
+        $sh "$G"'_gh_ref_url https://github.com/dev-team-404/r-skills github.com'
+        assert_output "https://github.com/dev-team-404/r-skills"
+        $sh "$G"'_gh_ref_url git@github.com:dEitY719/git-skills.git mirror.example.invalid'
+        assert_output "https://github.com/dEitY719/git-skills.git"
+    done
+}
+
+@test "#2554: _gh_ref_url uses the caller's shorthand host; my.org/repo is still a shorthand" {
+    run_in_bash "$G"'_gh_ref_url o/r mirror.example.invalid'
+    assert_output "https://mirror.example.invalid/o/r.git"
+    run_in_bash "$G"'_gh_ref_url my.org/repo github.com'
+    assert_output "https://github.com/my.org/repo.git"
+}
+
+@test "#2554: _gh_ref_url prints nothing and fails on an unrecognized form or no host" {
+    local ref
+    for ref in single "a b/c" -x/y "o//r" /o/r o/r/ "git@:x" ""; do
+        run_in_bash "$G""_gh_ref_url '$ref' github.com"
+        assert_failure
+        assert_output ""
+    done
+    run_in_bash "$G"'_gh_ref_url o/r ""'
+    assert_failure
+    assert_output ""
+}
+
+@test "#2554: manifest URL composition and git@ rewrite live only in lib/gh_host.sh" {
+    offenders="$(git -C "$_BATS_REAL_DOTFILES_ROOT" ls-files '*.sh' |
+        while IFS= read -r f; do
+            grep -lE 'https://\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/\$\{?[A-Za-z_][A-Za-z0-9_]*\}?\.git|https://\$\{[A-Za-z_][A-Za-z0-9_]*%%:\*\}' \
+                "$_BATS_REAL_DOTFILES_ROOT/$f" 2>/dev/null
+        done | grep -v 'shell-common/lib/gh_host\.sh' || true)"
+    [ -z "$offenders" ] || {
+        echo "second copy of the manifest URL composition in: $offenders" >&2
+        return 1
+    }
+    grep -q '^_gh_ref_url()' "$_BATS_REAL_DOTFILES_ROOT/shell-common/lib/gh_host.sh"
+}

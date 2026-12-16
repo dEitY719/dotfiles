@@ -197,3 +197,33 @@ _run() {
     assert_success
     assert_output --partial "subtree pull skipped"
 }
+
+@test "#2554: marketplaces.json shorthand is fetched from github.com even when the setup-mode host is a mirror" {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    _upstream_commit a-skills v2
+    # Setup mode resolves _gh_resolve_host to a mirror host; that host must not leak in.
+    echo internal >"$HOME/.dotfiles-setup-mode"
+    export DOTFILES_GHES_HOST=mirror.example.invalid
+    # Offline: github.com resolves to the local bare repos, the mirror host to nothing.
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/o/"
+    git config --global url."file:///nonexistent/".insteadOf "https://mirror.example.invalid/"
+    printf '{"a": "o/a-skills"}\n' >"$PDIR/marketplaces.json"
+    _run
+    assert_success
+    assert_output --partial "a-skills: merged upstream (https://github.com/o/a-skills.git)"
+    refute_output --partial "mirror.example.invalid"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "v2"
+}
+
+@test "#2554: an unrecognized manifest value is warned about, never skipped silently" {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a": "%s", "bad": "not a ref"}\n' "$url" >"$PDIR/marketplaces.json"
+    _run
+    assert_success
+    assert_output --partial "not a ref: unrecognized manifest reference (skipped)"
+    assert_output --partial "Targets: 1"
+}
