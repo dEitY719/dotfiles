@@ -33,7 +33,8 @@
 #   monorepo-only changes, so
 #   --on-conflict upstream|ours lists the files and asks (unless --yes) first.
 #   A key with no plugins/<repo> folder is skipped: silently for the tracked file
-#   (it reaches every PC, #2571), with a warning for an overlay key (likely a typo).
+#   (it reaches every PC, #2571), with a warning for an overlay key (likely a typo)
+#   or for a tracked key whose folder differs only in case.
 # - --on-conflict (#2561), only for a repo whose subtree merge conflicts (a clean
 #   merge keeps monorepo edits): abort (default) as above; upstream lists the
 #   files, asks (unless --yes), merges with "-X subtree=<prefix> -X theirs" and
@@ -334,9 +335,10 @@ while IFS= read -r line; do
 	# Exact on-disk folder, not a nested clone. A missing folder is normal for a
 	# tracked key (the mapping reaches every PC, #2571) but a typo in the overlay.
 	if ! _subtree_folder "$name"; then
-		# -iname: a wrong-case or nested-clone folder is not "missing", so it warns.
+		# A folder differing only in case is a typo, not "missing": it warns. A nested
+		# clone of the exact name is a normal layout (#2533) and stays silent.
 		if [[ "$LOCAL_KEYS" == *$'\n'"$name"$'\n'* ]] ||
-			[ -n "$(find "$MONO_DIR/$PLUGINS" -maxdepth 1 -iname "$name")" ]; then
+			[ -n "$(find "$MONO_DIR/$PLUGINS" -mindepth 1 -maxdepth 1 -iname "$name" ! -name "$name")" ]; then
 			ux_warning "skills-upstream: no subtree folder $PLUGINS/$name (skipped)"
 		fi
 		continue

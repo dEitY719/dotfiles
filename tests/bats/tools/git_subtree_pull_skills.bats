@@ -559,6 +559,12 @@ _conflict_setup() {
     printf '{"F-Skills": "up/other"}\n' >"$PDIR/skills-upstream.json"
     _run --status
     assert_output --partial "skills-upstream: no subtree folder plugins/F-Skills (skipped)"
+    # A nested clone of the exact name (#2533) is not a typo: still silent.
+    mkdir -p "$MONO/plugins/n-skills/.git"
+    printf '{"n-skills": "up/other"}\n' >"$PDIR/skills-upstream.json"
+    _run --status
+    refute_output --partial "skills-upstream:"
+    rm -rf "$MONO/plugins/n-skills"
     printf '{"f-skills": "up/other", "f-skils": "up/other"}\n' >"$PDIR/skills-upstream.json"
     # A key from the PC overlay naming no subtree folder (typo) is still warned about.
     printf '{"f-skils": "up/other"}\n' >"$PDIR/skills-upstream.local.json"
