@@ -533,19 +533,32 @@ _conflict_setup() {
     assert_success
     assert_output --partial "f-skills: up-to-date with upstream"
     assert_output --partial "f-skills: up/other2 와 비교 (upstream 재지정)"
-    # A malformed value is warned about and skipped: the rules apply again.
+    # A malformed overlay value is warned about; the valid tracked value applies.
     printf '{"f-skills": "-bad value", "Bad name!": "up/other"}\n' >"$PDIR/skills-upstream.local.json"
     _run --status
-    assert_failure 1
+    assert_success
     assert_output --partial "skills-upstream: 'f-skills' -> '-bad value' is not <owner>/<repo> or a git URL (skipped)"
     assert_output --partial "skills-upstream: 'Bad name!'"
-    assert_output --partial "Fetch failed: 1"
-    # A non-object file is ignored with a warning; the tracked mapping still applies.
-    printf '["f-skills"]\n' >"$PDIR/skills-upstream.local.json"
+    assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
+    # No valid value anywhere: the folder is skipped, never sent to the default upstream.
+    rm -f "$PDIR/skills-upstream.local.json"
+    printf '{"f-skills": "-bad"}\n' >"$PDIR/skills-upstream.json"
     _run --status
     assert_success
-    assert_output --partial "Ignoring unreadable $PDIR/skills-upstream.local.json"
-    assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
+    assert_output --partial "Targets: 0"
+    assert_output --partial "Fetch failed: 0"
+    refute_output --partial "o/f-skills"
+    # A key naming no subtree folder (typo) is warned about.
+    printf '{"f-skills": "up/other", "f-skils": "up/other"}\n' >"$PDIR/skills-upstream.json"
+    _run --status
+    assert_success
+    assert_output --partial "skills-upstream: no subtree folder plugins/f-skils (skipped)"
+    # An unreadable file fails closed: the run stops before any fetch.
+    printf '["f-skills"]\n' >"$PDIR/skills-upstream.local.json"
+    _run --status
+    assert_failure 1
+    assert_output --partial "Unreadable $PDIR/skills-upstream.local.json"
+    refute_output --partial "Summary"
 }
 
 # _fork_conflict_setup — f-skills remapped to upstream "other" with a monorepo
