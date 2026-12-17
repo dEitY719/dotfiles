@@ -18,8 +18,8 @@ PASS가 아니다. 정책: docs/.ssot/issue-stage-contract.md
 -->
 - HEAD SHA: `<sha>`
 - AC 매핑: AC-1 → (구현 위치/방법), AC-2 → (구현 위치/방법)
-- [ ] UT/전체 게이트: `mise run pr-gate` PASS @ SHA
-- [ ] 수동 검증: (근거 한 줄) @ SHA
+- [ ] Lint + UT/전체 게이트: `mise run lint` · `mise run pr-gate` PASS @ SHA
+- [ ] 수동 검증: (근거 한 줄) 또는 `해당 없음` @ SHA
 - [ ] Docs: 갱신 문서 목록 또는 `해당 없음` · `mise run lint-docs` PASS @ SHA
 
 ## Related
