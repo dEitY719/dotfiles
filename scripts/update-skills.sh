@@ -155,6 +155,8 @@ for arg in ${subtree_args[@]+"${subtree_args[@]}"}; do
     case "$arg" in
     --on-conflict=abort | --on-conflict=upstream | --on-conflict=ours) ;;
     --on-conflict=*) _us_bad_arg "--on-conflict 허용값: abort, upstream, ours (입력: ${arg#*=})" ;;
+    # Empty, or the next option swallowed as the value: reject before clone/pull.
+    --plugin= | --plugin=-*) _us_bad_arg "--plugin 에 repo 이름이 필요합니다" ;;
     esac
 done
 # Read-only status: the subtree script's own table, no sync step runs (#2561).

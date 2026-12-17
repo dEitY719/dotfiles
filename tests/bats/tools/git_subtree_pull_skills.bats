@@ -317,7 +317,25 @@ _conflict_setup() {
     assert_failure 2
     _run --plugin
     assert_failure 2
+    _run --plugin= --on-conflict upstream --yes
+    assert_failure 2
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+}
+
+@test "#2561: a plugin test that rewrites a tracked file is reverted" {
+    A=$(_upstream a-skills)
+    _add a-skills "$A"
+    printf '{"a-skills": "%s"}\n' "$A" >"$PDIR/marketplaces.json"
+    printf '{"scripts": {"test": "x"}}\n' >"$MONO/plugins/a-skills/package.json"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m pkg
+    _upstream_commit a-skills v2
+    mkdir -p "$TEST_TEMP_HOME/bin"
+    printf '#!/bin/sh\necho dirty >>a.txt\n' >"$TEST_TEMP_HOME/bin/npm"
+    chmod +x "$TEST_TEMP_HOME/bin/npm"
+    PATH="$TEST_TEMP_HOME/bin:$PATH" _run
+    assert_success
+    assert_output --partial "plugin test changed tracked files (reverted)"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
 }
 
 @test "#2561: a folder marketplaces.json lacks is excluded with its reason, and --plugin reaches it via the monorepo owner" {

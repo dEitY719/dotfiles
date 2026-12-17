@@ -924,6 +924,10 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     assert_output --partial "--on-conflict 허용값"
     run "$FAKE_ROOT/scripts/update-skills.sh" --plugin
     assert_failure 2
+    run "$FAKE_ROOT/scripts/update-skills.sh" --plugin ""
+    assert_failure 2
+    run "$FAKE_ROOT/scripts/update-skills.sh" --plugin --yes
+    assert_failure 2
     [ ! -s "$CALL_LOG" ]
 }
 
