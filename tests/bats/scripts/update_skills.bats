@@ -908,3 +908,29 @@ _other_publishes() {
     assert_output --partial "진행 중인 rebase/am 이 있어"
     [ -d "$CO/.git/rebase-apply" ]
 }
+
+@test "#2561: --plugin/--on-conflict/--yes opt into subtree-pull and reach only it; bad policy exits 2" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 '  * Upstream merged: 0\n  * Manual pull needed: 0\n  * Excluded: 2\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" --plugin d-skills --on-conflict upstream --yes
+    assert_success
+    assert_output --partial "제외 2 (marketplaces.json 에 없음"
+    run grep -E '^(pull|subtree-pull)' "$CALL_LOG"
+    assert_output "pull
+subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" --on-conflict theirs
+    assert_failure 2
+    assert_output --partial "--on-conflict 허용값"
+    run "$FAKE_ROOT/scripts/update-skills.sh" --plugin
+    assert_failure 2
+    [ ! -s "$CALL_LOG" ]
+}
+
+@test "#2561: --upstream-status runs only the read-only subtree status, with --target and --plugin" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" --upstream-status --target /x --plugin a-skills
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --status --target /x --plugin=a-skills"
+}

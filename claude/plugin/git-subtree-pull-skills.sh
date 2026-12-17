@@ -14,6 +14,15 @@
 # - A conflict aborts that repo's merge (tree restored) and is listed as
 #   "manual pull needed"; the other repos still run.
 # - Never pushes: merges stay local, the summary says how many await a push.
+# - --plugin <repo>[,..] (#2561) limits the run to those folders and reaches a
+#   folder marketplaces.json does not name (upstream <monorepo-owner>/<repo>);
+#   without it such folders are listed as excluded, with the reason.
+# - --on-conflict (#2561): abort (default) as above; upstream merges with
+#   "-X subtree=<prefix> -X theirs", then forces plugins/<repo> to the upstream
+#   tip's tree (verified) after listing the files and asking (unless --yes);
+#   ours re-merges a conflicting repo with "-X ours".
+# - --status (#2561, skills-sync --upstream-status): read-only table of every
+#   plugins/<repo>; fetches objects only, no ref/tree change, any branch.
 # Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
 set -uo pipefail
 
@@ -44,6 +53,10 @@ fi
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
 DRY_RUN=false
+STATUS=false
+ON_CONFLICT=abort
+YES=false
+SELECTED=$'\n'
 
 _usage() {
 	cat <<USAGE
@@ -55,6 +68,12 @@ merge commits only, never pushed. Conflicting repos are aborted and listed.
 
 Options:
   --dry-run             Report which plugins have upstream changes; merge nothing
+  --status              Read-only: every plugins/<repo> vs its upstream (ahead / same / unknown)
+  --plugin <r>[,<r>..]  Only these plugins/<repo>; also ones marketplaces.json lacks
+                        (upstream <monorepo-owner>/<repo>). Unknown <repo>: exit 2
+  --on-conflict <p>     abort (default) | upstream (adopt the upstream tree, asks
+                        unless --yes) | ours (keep monorepo hunks on conflict)
+  --yes                 Do not ask before --on-conflict upstream overwrites files
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
   --all-branches        Accepted for git-pull-skills.sh compatibility (ignored)
   -h, --help, help      Show this help message
@@ -65,6 +84,34 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--dry-run) DRY_RUN=true ;;
 	--all-branches) ;;
+	--status) STATUS=true DRY_RUN=true ;;
+	--yes) YES=true ;;
+	--plugin | --on-conflict)
+		if [ -z "${2:-}" ]; then
+			ux_error "$1 requires a value."
+			exit 2
+		fi
+		set -- "$1=$2" "${@:3}"
+		continue
+		;;
+	--plugin=*)
+		IFS=, read -ra _sel <<<"${1#*=}"
+		for p in ${_sel[@]+"${_sel[@]}"}; do
+			if [[ ! "$p" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
+				ux_error "--plugin: invalid repo name '$p'"
+				exit 2
+			fi
+			SELECTED+="$p"$'\n'
+		done
+		;;
+	--on-conflict=*)
+		ON_CONFLICT="${1#*=}"
+		case "$ON_CONFLICT" in abort | upstream | ours) ;; *)
+			ux_error "--on-conflict: abort | upstream | ours (got '$ON_CONFLICT')"
+			exit 2
+			;;
+		esac
+		;;
 	--target)
 		if [ -z "${2:-}" ]; then
 			ux_error "--target requires a directory argument."
@@ -147,12 +194,27 @@ if [ ! -f "$EXEC_PATH/git-subtree" ]; then
 fi
 _subtree() { PATH="$EXEC_PATH:$PATH" GIT_EXEC_PATH="$EXEC_PATH" bash "$EXEC_PATH/git-subtree" "$@"; }
 
+# --plugin names a folder, never guesses one: a typo must not look like "nothing to do".
+while IFS= read -r p; do
+	[ -n "$p" ] || continue
+	if [ ! -d "$MONO_DIR/$PLUGINS/$p" ] || [ -e "$MONO_DIR/$PLUGINS/$p/.git" ]; then
+		ux_error "--plugin $p: no subtree folder $MONO_DIR/$PLUGINS/$p"
+		exit 2
+	fi
+done <<<"$SELECTED"
+MONO_OWNER="${MONO_LINE%%/*}"
+
 ux_header "Git Subtree Pull Skills: $MONO_DIR"
-if $DRY_RUN; then ux_info "Mode: DRY-RUN (no merges)"; fi
+if $STATUS; then
+	ux_info "Mode: STATUS (read-only)"
+elif $DRY_RUN; then
+	ux_info "Mode: DRY-RUN (no merges)"
+fi
 
 # The merge needs a clean tracked tree on a branch; untracked nested clones
 # (repos outside the monorepo, #2533) are fine.
 BRANCH="$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)"
+$STATUS && BRANCH=main # read-only: any branch, any tree state
 case "$BRANCH" in
 main | master) ;;
 '')
@@ -165,8 +227,8 @@ main | master) ;;
 	exit 0
 	;;
 esac
-if [ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] ||
-	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+if ! $STATUS && { [ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] ||
+	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; }; then
 	ux_warning "$MONO_DIR: uncommitted changes or a merge in progress (subtree pull skipped)"
 	exit 0
 fi
@@ -208,6 +270,30 @@ while IFS= read -r val; do
 done <<<"$MANIFEST_VALUES"
 shopt -u nocasematch
 
+# Folders no manifest entry names (#2561): --status and --plugin reach them via
+# <monorepo-owner>/<repo>; otherwise they are listed as excluded, never silently.
+EXCLUDED=()
+for dir in "$MONO_DIR/$PLUGINS"/*/; do
+	name="${dir%/}"
+	name="${name##*/}"
+	[ ! -e "$MONO_DIR/$PLUGINS/$name/.git" ] || continue
+	[[ "$seen" != *$'\n'"$name"$'\n'* ]] || continue
+	if $STATUS || [[ "$SELECTED" == *$'\n'"$name"$'\n'* ]]; then
+		url="$(_gh_ref_url "$MONO_OWNER/$name" github.com)" || continue
+		TARGETS+=("$name"$'\t'"$url")
+	elif [ "$SELECTED" = $'\n' ]; then
+		EXCLUDED+=("$name")
+	fi
+done
+# --plugin: everything not named is left alone.
+if [ "$SELECTED" != $'\n' ]; then
+	_kept=()
+	for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
+		[[ "$SELECTED" == *$'\n'"${t%%$'\t'*}"$'\n'* ]] && _kept+=("$t")
+	done
+	TARGETS=(${_kept[@]+"${_kept[@]}"})
+fi
+
 MERGED=0
 UP_TO_DATE=0
 FAILED=0
@@ -238,8 +324,57 @@ if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
 	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
 fi
 
+# _confirm <name> <files> — --on-conflict upstream overwrites monorepo edits:
+# ask on the terminal (summary mode hides stdout), refuse without one.
+_confirm() {
+	local ans
+	$YES && return 0
+	if [ ! -t 0 ] || ! { : >/dev/tty; } 2>/dev/null; then
+		ux_warning "$1: --on-conflict upstream needs --yes when not interactive (skipped)"
+		return 1
+	fi
+	printf '%s: upstream 으로 덮어쓸 파일:\n%s\n진행할까요? [y/N] ' "$1" "$2" >/dev/tty
+	read -r ans </dev/tty || ans=""
+	case "$ans" in y | Y | yes) return 0 ;; esac
+	ux_warning "$1: upstream 채택 취소 (skipped)"
+	return 1
+}
+
+# _adopt <name> <prefix> <tip> <url> <start> — merge with upstream winning
+# conflicts, then make <prefix> exactly the upstream tree in the same merge
+# commit: -X theirs keeps monorepo-only lines/files, which the issue rules out.
+_adopt() {
+	local name="$1" prefix="$2" tip="$3" url="$4" start="$5" files
+	files="$(git -C "$MONO_DIR" diff --name-only "$start:$prefix" "$tip" 2>/dev/null)"
+	ux_info "$name: upstream 채택 — 바뀌는 파일 $(grep -c . <<<"$files")개"
+	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$prefix/$f"; done <<<"$files"
+	_confirm "$name" "$files" || return 1
+	git -C "$MONO_DIR" merge -q --no-ff --no-commit --allow-unrelated-histories \
+		-X subtree="$prefix" -X theirs "$tip" >/dev/null 2>&1
+	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null || return 1
+	git -C "$MONO_DIR" rm -rqf --ignore-unmatch -- "$prefix" >/dev/null 2>&1 &&
+		git -C "$MONO_DIR" read-tree --prefix="$prefix/" -u "$tip" &&
+		[ -z "$(git -C "$MONO_DIR" ls-files -u)" ] &&
+		git -C "$MONO_DIR" commit -q -m "Merge upstream $url into $prefix (on-conflict: upstream)" || return 1
+	# Verify: prefix == upstream tip, nothing outside prefix touched.
+	[ "$(git -C "$MONO_DIR" rev-parse "HEAD:$prefix")" = "$(git -C "$MONO_DIR" rev-parse "$tip^{tree}")" ] &&
+		git -C "$MONO_DIR" diff --quiet "$start" HEAD -- . ":(exclude)$prefix" || return 1
+}
+
+# _plugin_test <name> — package.json "test" script, if any; a failure warns, the merge stays.
+_plugin_test() {
+	local d="$MONO_DIR/$PLUGINS/$1"
+	[ -f "$d/package.json" ] && command -v npm >/dev/null 2>&1 &&
+		jq -e '.scripts.test // empty' "$d/package.json" >/dev/null 2>&1 || return 0
+	if (cd "$d" && npm test >/dev/null 2>&1); then
+		ux_info "$1: plugin test passed"
+	else
+		ux_warning "$1: plugin test failed (merge kept — cd $d && npm test)"
+	fi
+}
+
 for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
-	name="${t%%$'\t'*}" url="${t#*$'\t'}"
+	name="${t%%$'\t'*}" url="${t#*$'\t'}" split=""
 	[[ "$AMBIGUOUS" != *$'\n'"$name"$'\n'* ]] || continue
 	prefix="$PLUGINS/$name"
 	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q -- "$url" HEAD 2>&1)"; then
@@ -260,17 +395,40 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		continue
 	fi
 	if $DRY_RUN; then
-		ux_info "$name: upstream changes available (dry-run)"
+		ahead="$(git -C "$MONO_DIR" rev-list --count "$tip" --not HEAD ${split:+"$split"} 2>/dev/null || echo "?")"
+		ux_info "$name: upstream changes available — upstream ${ahead}커밋 앞섬 (dry-run)"
 		MERGED=$((MERGED + 1))
 		continue
 	fi
 	start="$(git -C "$MONO_DIR" rev-parse HEAD)"
+	if [ "$ON_CONFLICT" = upstream ]; then
+		if _adopt "$name" "$prefix" "$tip" "$url" "$start"; then
+			ux_success "$name: merged upstream ($url, upstream tree adopted)"
+			MERGED=$((MERGED + 1))
+			_plugin_test "$name"
+		else
+			_restore "$start"
+			ux_warning "$name: upstream adoption not applied — manual pull needed"
+			MANUAL+=("$name")
+		fi
+		continue
+	fi
 	if out="$(cd "$MONO_DIR" && _subtree merge --prefix="$prefix" -m "Merge upstream $url into $prefix" "$tip" 2>&1)"; then
 		ux_success "$name: merged upstream ($url)"
 		MERGED=$((MERGED + 1))
+		_plugin_test "$name"
 	else
 		conflict=false
 		if [ -n "$(git -C "$MONO_DIR" ls-files -u 2>/dev/null)" ]; then conflict=true; fi
+		_restore "$start"
+		if $conflict && [ "$ON_CONFLICT" = ours ] &&
+			git -C "$MONO_DIR" merge -q --no-ff --allow-unrelated-histories -X subtree="$prefix" -X ours \
+				-m "Merge upstream $url into $prefix (on-conflict: ours)" "$tip" >/dev/null 2>&1; then
+			ux_success "$name: merged upstream ($url, conflicts kept as monorepo)"
+			MERGED=$((MERGED + 1))
+			_plugin_test "$name"
+			continue
+		fi
 		_restore "$start"
 		if $conflict; then
 			ux_warning "$name: merge conflict — aborted, manual pull needed"
@@ -291,6 +449,10 @@ fi
 ux_bullet "Up to date: $UP_TO_DATE"
 ux_bullet "Fetch failed: $FAILED"
 ux_bullet "Manual pull needed: ${#MANUAL[@]}"
+if [ ${#EXCLUDED[@]} -gt 0 ]; then
+	ux_bullet "Excluded: ${#EXCLUDED[@]}"
+	ux_info "제외: ${EXCLUDED[*]} (marketplaces.json 에 없음 — --plugin <repo> 로 지정)"
+fi
 if [ ${#MANUAL[@]} -gt 0 ]; then
 	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> <default-branch>"
 fi

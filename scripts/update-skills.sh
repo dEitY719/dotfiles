@@ -41,6 +41,8 @@
 # 인자는 부작용 전에 검증한다 — 위 옵션과 git-pull-skills 옵션
 # (--all-branches, --target) 외는 exit 2, 스텝 이름이면 --only 를 안내한다.
 # 요약 끝에 repo 갱신 수와 플러그인 갱신 수가 어긋난 이유를 한 줄 덧붙인다.
+# --upstream-status 는 2b 스크립트 --status (읽기 전용 표) 만 실행하고 끝난다. --plugin,
+# --on-conflict, --yes 는 2b 로만 전달되며 subtree-pull 스텝을 켠다 (#2561).
 # Alias: skills-sync (shell-common/aliases/skills_sync.sh)
 
 set -euo pipefail
@@ -64,6 +66,9 @@ _us_help() {
     ux_bullet "--dry-run: preview clone/pull/update/check; with --restore, preview installation too; skip synthesis"
     ux_bullet "--only <step>: run just that one step — ${US_STEPS// /, }"
     ux_bullet "SKILLS_SYNC_SUBTREE_PULL=1: after pull, merge each monorepo plugin's upstream repo locally (subtree-pull, opt-in, never pushes)"
+    ux_bullet "--upstream-status: read-only table of each monorepo plugins/<repo> vs its upstream, then exit"
+    ux_bullet "--plugin <repo>[,<repo>..]: subtree-pull only these (works without a marketplaces.json entry; unknown repo exits 2)"
+    ux_bullet "--on-conflict abort|upstream|ours [--yes]: subtree-pull conflict policy (default abort; upstream adopts the upstream tree after asking)"
     ux_bullet "--jobs <N>: repos / marketplaces synced in parallel by pull and update-plugins (default 4, DOTFILES_SKILLS_JOBS)"
     ux_bullet "git-pull-skills options (passed to pull): --all-branches, --target <dir> (see: claude/plugin/git-pull-skills.sh --help)"
 }
@@ -92,6 +97,8 @@ dry_run=0
 restore=0
 only=""
 pull_args=()
+subtree_args=()
+upstream_status=0
 prev=""
 for arg in "$@"; do
     # A --target value is git-pull-skills' own, even when it reads "-v"/"help".
@@ -112,9 +119,16 @@ for arg in "$@"; do
         prev=""
         continue
     fi
+    if [ "$prev" = --plugin ] || [ "$prev" = --on-conflict ]; then
+        subtree_args+=("$prev=$arg")
+        prev=""
+        continue
+    fi
     prev="$arg"
     case "$arg" in
-    --jobs | --only) ;;
+    --jobs | --only | --plugin | --on-conflict) ;;
+    --plugin=* | --on-conflict=* | --yes) subtree_args+=("$arg") ;;
+    --upstream-status) upstream_status=1 ;;
     --jobs=*) export DOTFILES_SKILLS_JOBS="${arg#*=}" ;;
     --only=*) only="${arg#*=}" ;;
     -h | --help | help)
@@ -136,7 +150,18 @@ for arg in "$@"; do
     *) _us_bad_arg "알 수 없는 인자: $arg" "$arg" ;;
     esac
 done
-case "$prev" in --only | --jobs | --target) _us_bad_arg "$prev 에 값이 필요합니다" ;; esac
+case "$prev" in --only | --jobs | --target | --plugin | --on-conflict) _us_bad_arg "$prev 에 값이 필요합니다" ;; esac
+for arg in ${subtree_args[@]+"${subtree_args[@]}"}; do
+    case "$arg" in
+    --on-conflict=abort | --on-conflict=upstream | --on-conflict=ours) ;;
+    --on-conflict=*) _us_bad_arg "--on-conflict 허용값: abort, upstream, ours (입력: ${arg#*=})" ;;
+    esac
+done
+# Read-only status: the subtree script's own table, no sync step runs (#2561).
+if [ "$upstream_status" = 1 ]; then
+    exec "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --status \
+        ${pull_args[@]+"${pull_args[@]}"} ${subtree_args[@]+"${subtree_args[@]}"}
+fi
 if [ -n "$only" ]; then
     case " $US_STEPS " in
     *" $only "*) ;;
@@ -223,6 +248,11 @@ _us_digest() {
             STEP_DETAIL=$(_us_items '([^[:space:]]+): merged upstream .*$/\1')
         fi
         if [ -n "$up" ] && [ "$up" != 0 ]; then STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }수동 pull 필요 $up"; fi
+        # Folders no manifest names are skipped; say so instead of hiding them (#2561).
+        up=$(_us_count "Excluded")
+        if [ -n "$up" ] && [ "$up" != 0 ]; then
+            STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }제외 $up (marketplaces.json 에 없음 — --plugin, --upstream-status)"
+        fi
         ;;
     restore-plugins*)
         # restore.sh's plain (non-TTY) ux_success has no ✅/OK: prefix, so the
@@ -359,7 +389,8 @@ _us_hint() {
 # Planned steps, in run order — numbered "n/total" in verbose mode, so an
 # --only run reads 1/1 instead of borrowing its full-run position.
 planned=(clone pull)
-if [ "${SKILLS_SYNC_SUBTREE_PULL:-0}" = 1 ]; then planned+=(subtree-pull); fi
+# --plugin / --on-conflict / --yes only mean something to subtree-pull: they opt in.
+if [ "${SKILLS_SYNC_SUBTREE_PULL:-0}" = 1 ] || [ ${#subtree_args[@]} -gt 0 ]; then planned+=(subtree-pull); fi
 if [ "$dry_run" != 1 ]; then planned+=(setup); fi
 if [ "$restore" = 1 ]; then planned+=(restore-plugins); fi
 planned+=(update-plugins restore-check)
@@ -477,7 +508,8 @@ subtree_rc=0
 if _us_want subtree-pull; then
     # Optional: a conflict is a per-repo WARN inside; only a broken run fails.
     _us_step "git-subtree-pull-skills$sfx" optional \
-        "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" ${pull_args[@]+"${pull_args[@]}"}
+        "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" ${pull_args[@]+"${pull_args[@]}"} \
+        ${subtree_args[@]+"${subtree_args[@]}"}
     subtree_rc=$STEP_LAST_RC
 fi
 if _us_want setup; then
