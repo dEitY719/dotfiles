@@ -96,6 +96,11 @@ while [ $# -gt 0 ]; do
 		;;
 	--plugin=*)
 		IFS=, read -ra _sel <<<"${1#*=}"
+		# An empty value (unset variable) must not widen the run to every plugin.
+		if [ ${#_sel[@]} -eq 0 ]; then
+			ux_error "--plugin requires a value."
+			exit 2
+		fi
 		for p in ${_sel[@]+"${_sel[@]}"}; do
 			if [[ ! "$p" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
 				ux_error "--plugin: invalid repo name '$p'"
@@ -197,7 +202,13 @@ _subtree() { PATH="$EXEC_PATH:$PATH" GIT_EXEC_PATH="$EXEC_PATH" bash "$EXEC_PATH
 # --plugin names a folder, never guesses one: a typo must not look like "nothing to do".
 while IFS= read -r p; do
 	[ -n "$p" ] || continue
-	if [ ! -d "$MONO_DIR/$PLUGINS/$p" ] || [ -e "$MONO_DIR/$PLUGINS/$p/.git" ]; then
+	# Glob for the on-disk spelling: -d alone accepts wrong case on macOS, and
+	# the case-sensitive filter below would then silently drop the target.
+	found=false
+	for d in "$MONO_DIR/$PLUGINS"/*/; do
+		[ "$d" != "$MONO_DIR/$PLUGINS/$p/" ] || found=true
+	done
+	if ! $found || [ -e "$MONO_DIR/$PLUGINS/$p/.git" ]; then
 		ux_error "--plugin $p: no subtree folder $MONO_DIR/$PLUGINS/$p"
 		exit 2
 	fi
@@ -333,7 +344,11 @@ _confirm() {
 		ux_warning "$1: --on-conflict upstream needs --yes when not interactive (skipped)"
 		return 1
 	fi
-	printf '%s: upstream 으로 덮어쓸 파일:\n%s\n진행할까요? [y/N] ' "$1" "$2" >/dev/tty
+	{
+		ux_warning "$1: upstream 으로 덮어쓸 파일:"
+		while IFS= read -r ans; do ux_bullet "$ans"; done <<<"$2"
+		ux_info "진행할까요? [y/N]"
+	} >/dev/tty
 	read -r ans </dev/tty || ans=""
 	case "$ans" in y | Y | yes) return 0 ;; esac
 	ux_warning "$1: upstream 채택 취소 (skipped)"
@@ -348,7 +363,14 @@ _adopt() {
 	files="$(git -C "$MONO_DIR" diff --name-only "$start:$prefix" "$tip" 2>/dev/null)"
 	ux_info "$name: upstream 채택 — 바뀌는 파일 $(grep -c . <<<"$files")개"
 	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$prefix/$f"; done <<<"$files"
-	_confirm "$name" "$files" || return 1
+	# rc 2 = nothing touched, so the caller must not roll back: the prompt may
+	# have waited long enough for the user to edit or commit in the monorepo.
+	_confirm "$name" "$files" || return 2
+	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$start" ] ||
+		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
+		ux_warning "$name: monorepo changed while waiting for confirmation (skipped)"
+		return 2
+	fi
 	git -C "$MONO_DIR" merge -q --no-ff --no-commit --allow-unrelated-histories \
 		-X subtree="$prefix" -X theirs "$tip" >/dev/null 2>&1
 	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null || return 1
@@ -366,10 +388,16 @@ _plugin_test() {
 	local d="$MONO_DIR/$PLUGINS/$1"
 	[ -f "$d/package.json" ] && command -v npm >/dev/null 2>&1 &&
 		jq -e '.scripts.test // empty' "$d/package.json" >/dev/null 2>&1 || return 0
-	if (cd "$d" && npm test >/dev/null 2>&1); then
+	# No stdin and a time cap: a watch-mode or prompting test would hang unseen.
+	if (cd "$d" && CI=true ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[0]}" 300} npm test </dev/null >/dev/null 2>&1); then
 		ux_info "$1: plugin test passed"
 	else
 		ux_warning "$1: plugin test failed (merge kept — cd $d && npm test)"
+	fi
+	# Tracked files the test rewrote would make the next plugin's merge fail.
+	if [ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no -- "$PLUGINS/$1")" ]; then
+		ux_warning "$1: plugin test changed tracked files (reverted)"
+		git -C "$MONO_DIR" checkout -q HEAD -- "$PLUGINS/$1"
 	fi
 }
 
@@ -402,12 +430,14 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	fi
 	start="$(git -C "$MONO_DIR" rev-parse HEAD)"
 	if [ "$ON_CONFLICT" = upstream ]; then
-		if _adopt "$name" "$prefix" "$tip" "$url" "$start"; then
+		rc=0
+		_adopt "$name" "$prefix" "$tip" "$url" "$start" || rc=$?
+		if [ "$rc" -eq 0 ]; then
 			ux_success "$name: merged upstream ($url, upstream tree adopted)"
 			MERGED=$((MERGED + 1))
 			_plugin_test "$name"
 		else
-			_restore "$start"
+			[ "$rc" -eq 2 ] || _restore "$start"
 			ux_warning "$name: upstream adoption not applied — manual pull needed"
 			MANUAL+=("$name")
 		fi
