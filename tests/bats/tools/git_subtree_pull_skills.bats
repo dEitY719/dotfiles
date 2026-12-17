@@ -332,7 +332,7 @@ _conflict_setup() {
     mkdir -p "$TEST_TEMP_HOME/bin"
     printf '#!/bin/sh\necho dirty >>a.txt\n' >"$TEST_TEMP_HOME/bin/npm"
     chmod +x "$TEST_TEMP_HOME/bin/npm"
-    PATH="$TEST_TEMP_HOME/bin:$PATH" _run
+    PATH="$TEST_TEMP_HOME/bin:$PATH" _run --plugin-test
     assert_success
     assert_output --partial "plugin test changed tracked files (reverted)"
     assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
@@ -386,4 +386,51 @@ _conflict_setup() {
     assert_output --partial "Upstream changes available: 1"
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
     assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "local"
+}
+
+@test "#2561: --on-conflict upstream leaves a cleanly merging repo's monorepo edits alone" {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    printf 'mono only\n' >"$MONO/plugins/a-skills/extra.txt"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m local
+    _upstream_commit a-skills v2
+    _run --on-conflict upstream --yes
+    assert_success
+    assert_output --partial "a-skills: merged upstream ($url)"
+    refute_output --partial "upstream 채택"
+    assert_equal "$(cat "$MONO/plugins/a-skills/extra.txt")" "mono only"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "v2"
+}
+
+@test "#2561: --on-conflict upstream without --yes and without a terminal changes nothing" {
+    _conflict_setup
+    run bash "$PDIR/git-subtree-pull-skills.sh" --target "$MONO" --on-conflict upstream </dev/null
+    assert_success
+    assert_output --partial "needs --yes when not interactive"
+    assert_output --partial "Manual pull needed: 1"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "local"
+}
+
+@test "#2561: --plugin-test is opt-in; a failing test warns and keeps the merge" {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    mkdir -p "$TEST_TEMP_HOME/bin"
+    printf '#!/bin/sh\necho ran >>"%s/npm.log"\nexit 1\n' "$TEST_TEMP_HOME" >"$TEST_TEMP_HOME/bin/npm"
+    chmod +x "$TEST_TEMP_HOME/bin/npm"
+    printf '{"scripts": {"test": "x"}}\n' >"$TEST_TEMP_HOME/upwt/a-skills/package.json"
+    git -C "$TEST_TEMP_HOME/upwt/a-skills" add package.json
+    _upstream_commit a-skills v2
+    PATH="$TEST_TEMP_HOME/bin:$PATH" _run
+    assert_success
+    [ ! -e "$TEST_TEMP_HOME/npm.log" ]
+    _upstream_commit a-skills v3
+    PATH="$TEST_TEMP_HOME/bin:$PATH" _run --plugin-test
+    assert_success
+    assert_output --partial "a-skills: plugin test failed (merge kept"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "v3"
 }

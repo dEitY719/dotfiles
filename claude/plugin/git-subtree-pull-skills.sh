@@ -17,10 +17,11 @@
 # - --plugin <repo>[,..] (#2561) limits the run to those folders and reaches a
 #   folder marketplaces.json does not name (upstream <monorepo-owner>/<repo>);
 #   without it such folders are listed as excluded, with the reason.
-# - --on-conflict (#2561): abort (default) as above; upstream merges with
-#   "-X subtree=<prefix> -X theirs", then forces plugins/<repo> to the upstream
-#   tip's tree (verified) after listing the files and asking (unless --yes);
-#   ours re-merges a conflicting repo with "-X ours".
+# - --on-conflict (#2561), only for a repo whose subtree merge conflicts (a clean
+#   merge keeps monorepo edits): abort (default) as above; upstream lists the
+#   files, asks (unless --yes), merges with "-X subtree=<prefix> -X theirs" and
+#   forces plugins/<repo> to the upstream tip's tree (verified); ours re-merges
+#   with "-X ours". --plugin-test (opt-in) runs the plugin's npm test after a merge.
 # - --status (#2561, skills-sync --upstream-status): read-only table of every
 #   plugins/<repo>; fetches objects only, no ref/tree change, any branch.
 # Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
@@ -54,6 +55,7 @@ TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
 DRY_RUN=false
 STATUS=false
+PLUGIN_TEST=false
 ON_CONFLICT=abort
 YES=false
 SELECTED=$'\n'
@@ -74,6 +76,8 @@ Options:
   --on-conflict <p>     abort (default) | upstream (adopt the upstream tree, asks
                         unless --yes) | ours (keep monorepo hunks on conflict)
   --yes                 Do not ask before --on-conflict upstream overwrites files
+  --plugin-test         After each merge run plugins/<repo>'s package.json test
+                        (npm test, 300s cap; failure only warns). Runs upstream code
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
   --all-branches        Accepted for git-pull-skills.sh compatibility (ignored)
   -h, --help, help      Show this help message
@@ -86,6 +90,7 @@ while [ $# -gt 0 ]; do
 	--all-branches) ;;
 	--status) STATUS=true DRY_RUN=true ;;
 	--yes) YES=true ;;
+	--plugin-test) PLUGIN_TEST=true ;;
 	--plugin | --on-conflict)
 		if [ -z "${2:-}" ]; then
 			ux_error "$1 requires a value."
@@ -216,6 +221,8 @@ done <<<"$SELECTED"
 MONO_OWNER="${MONO_LINE%%/*}"
 
 ux_header "Git Subtree Pull Skills: $MONO_DIR"
+MODE_TAG=dry-run
+$STATUS && MODE_TAG=status
 if $STATUS; then
 	ux_info "Mode: STATUS (read-only)"
 elif $DRY_RUN; then
@@ -383,10 +390,11 @@ _adopt() {
 		git -C "$MONO_DIR" diff --quiet "$start" HEAD -- . ":(exclude)$prefix" || return 1
 }
 
-# _plugin_test <name> — package.json "test" script, if any; a failure warns, the merge stays.
+# _plugin_test <name> — opt-in (--plugin-test): it runs freshly fetched upstream
+# code. package.json "test" script, if any; a failure warns, the merge stays.
 _plugin_test() {
 	local d="$MONO_DIR/$PLUGINS/$1"
-	[ -f "$d/package.json" ] && command -v npm >/dev/null 2>&1 &&
+	$PLUGIN_TEST && [ -f "$d/package.json" ] && command -v npm >/dev/null 2>&1 &&
 		jq -e '.scripts.test // empty' "$d/package.json" >/dev/null 2>&1 || return 0
 	# No stdin and a time cap: a watch-mode or prompting test would hang unseen.
 	if (cd "$d" && CI=true ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[0]}" 300} npm test </dev/null >/dev/null 2>&1); then
@@ -406,7 +414,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	[[ "$AMBIGUOUS" != *$'\n'"$name"$'\n'* ]] || continue
 	prefix="$PLUGINS/$name"
 	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q -- "$url" HEAD 2>&1)"; then
-		ux_warning "$name: upstream fetch failed ($url): $(printf '%s\n' "$err" | tail -n 1)"
+		ux_warning "$name: upstream fetch failed — 확인 불가 ($url): $(printf '%s\n' "$err" | tail -n 1)"
 		FAILED=$((FAILED + 1))
 		continue
 	fi
@@ -424,25 +432,11 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	fi
 	if $DRY_RUN; then
 		ahead="$(git -C "$MONO_DIR" rev-list --count "$tip" --not HEAD ${split:+"$split"} 2>/dev/null || echo "?")"
-		ux_info "$name: upstream changes available — upstream ${ahead}커밋 앞섬 (dry-run)"
+		ux_info "$name: upstream changes available — upstream ${ahead}커밋 앞섬 ($MODE_TAG)"
 		MERGED=$((MERGED + 1))
 		continue
 	fi
 	start="$(git -C "$MONO_DIR" rev-parse HEAD)"
-	if [ "$ON_CONFLICT" = upstream ]; then
-		rc=0
-		_adopt "$name" "$prefix" "$tip" "$url" "$start" || rc=$?
-		if [ "$rc" -eq 0 ]; then
-			ux_success "$name: merged upstream ($url, upstream tree adopted)"
-			MERGED=$((MERGED + 1))
-			_plugin_test "$name"
-		else
-			[ "$rc" -eq 2 ] || _restore "$start"
-			ux_warning "$name: upstream adoption not applied — manual pull needed"
-			MANUAL+=("$name")
-		fi
-		continue
-	fi
 	if out="$(cd "$MONO_DIR" && _subtree merge --prefix="$prefix" -m "Merge upstream $url into $prefix" "$tip" 2>&1)"; then
 		ux_success "$name: merged upstream ($url)"
 		MERGED=$((MERGED + 1))
@@ -460,6 +454,21 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			continue
 		fi
 		_restore "$start"
+		# A clean merge never reaches here, so monorepo edits survive unless they conflict.
+		if $conflict && [ "$ON_CONFLICT" = upstream ]; then
+			rc=0
+			_adopt "$name" "$prefix" "$tip" "$url" "$start" || rc=$?
+			if [ "$rc" -eq 0 ]; then
+				ux_success "$name: merged upstream ($url, upstream tree adopted)"
+				MERGED=$((MERGED + 1))
+				_plugin_test "$name"
+				continue
+			fi
+			[ "$rc" -eq 2 ] || _restore "$start"
+			ux_warning "$name: merge conflict — upstream adoption not applied, manual pull needed"
+			MANUAL+=("$name")
+			continue
+		fi
 		if $conflict; then
 			ux_warning "$name: merge conflict — aborted, manual pull needed"
 		else
