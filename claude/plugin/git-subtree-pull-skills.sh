@@ -29,7 +29,9 @@
 #   someone else's repo). It beats both the marketplaces.json match and the
 #   <monorepo-owner>/<repo> rule; the overlay's valid entries win per key; a bad
 #   entry is warned about and its folder skipped (never the default upstream); an
-#   unreadable file stops the run (fail closed). Such a fork may carry
+#   unreadable file stops the run (fail closed). A key with no plugins/<repo>
+#   folder is skipped: silently for the tracked file (it reaches every PC, #2571),
+#   with a warning for an overlay key (likely a typo). Such a fork may carry
 #   monorepo-only changes, so
 #   --on-conflict upstream|ours lists the files and asks (unless --yes) first.
 # - --on-conflict (#2561), only for a repo whose subtree merge conflicts (a clean
@@ -261,6 +263,7 @@ done
 # remap is what guards a fork's --on-conflict, so an unreadable file stops the
 # run instead of silently re-pointing the fork at the default upstream.
 REMAP_LINES=""
+LOCAL_KEYS=$'\n' # overlay keys: only these warn about a missing folder (#2571)
 for f in "$SCRIPT_DIR/skills-upstream.local.json" "$SCRIPT_DIR/skills-upstream.json"; do
 	[ -e "$f" ] || continue
 	# A tab/newline would break the line split: a space fails validation instead.
@@ -269,6 +272,7 @@ for f in "$SCRIPT_DIR/skills-upstream.local.json" "$SCRIPT_DIR/skills-upstream.j
 		exit 1
 	fi
 	REMAP_LINES+="$_lines"$'\n'
+	[[ "$f" != *.local.json ]] || LOCAL_KEYS+="$(cut -f1 <<<"$_lines")"$'\n'
 done
 
 ux_header "Git Subtree Pull Skills: $MONO_DIR"
@@ -327,9 +331,11 @@ while IFS= read -r line; do
 	fi
 	REMAPPED+="$name"$'\n'
 	seen+="$name"$'\n'
-	# Exact on-disk folder, not a nested clone: a misspelled key is a config mistake.
+	# Exact on-disk folder, not a nested clone. A missing folder is normal for a
+	# tracked key (the mapping reaches every PC, #2571) but a typo in the overlay.
 	if ! _subtree_folder "$name"; then
-		ux_warning "skills-upstream: no subtree folder $PLUGINS/$name (skipped)"
+		[[ "$LOCAL_KEYS" != *$'\n'"$name"$'\n'* ]] ||
+			ux_warning "skills-upstream: no subtree folder $PLUGINS/$name (skipped)"
 		continue
 	fi
 	REMAP_SRC+=("$name"$'\t'"$val")
