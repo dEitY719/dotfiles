@@ -537,8 +537,8 @@ _conflict_setup() {
     printf '{"f-skills": "-bad value", "Bad name!": "up/other"}\n' >"$PDIR/skills-upstream.local.json"
     _run --status
     assert_failure 1
-    assert_output --partial "skills-upstream: 'f-skills' -> '-bad?value' is not <owner>/<repo> or a git URL (skipped)"
-    assert_output --partial "skills-upstream: 'Bad?name!'"
+    assert_output --partial "skills-upstream: 'f-skills' -> '-bad value' is not <owner>/<repo> or a git URL (skipped)"
+    assert_output --partial "skills-upstream: 'Bad name!'"
     assert_output --partial "Fetch failed: 1"
     # A non-object file is ignored with a warning; the tracked mapping still applies.
     printf '["f-skills"]\n' >"$PDIR/skills-upstream.local.json"
@@ -581,7 +581,24 @@ _fork_conflict_setup() {
     # --yes is the explicit consent.
     _run --on-conflict ours --yes
     assert_success
-    assert_output --partial "upstream 재지정 fork — 바뀌는 파일 1개"
+    assert_output --partial "upstream 재지정 fork — upstream 과 다른 파일 1개"
     assert_output --partial "conflicts kept as monorepo"
     assert_equal "$(cat "$MONO/plugins/f-skills/a.txt")" "local"
+}
+
+@test "#2569: declining the fork prompt never rolls back edits made while it waited" {
+    script -qefc true /dev/null >/dev/null 2>&1 </dev/null || skip "needs util-linux script (a pty)"
+    _fork_conflict_setup
+    local log="$TEST_TEMP_HOME/tty.log"
+    {
+        for _ in $(seq 200); do
+            grep -q '진행할까요' "$log" 2>/dev/null && break
+            sleep 0.1
+        done
+        printf 'wip\n' >>"$MONO/plugins/f-skills/a.txt"
+        printf 'n\n'
+    } | script -qefc "bash '$PDIR/git-subtree-pull-skills.sh' --target '$MONO' --on-conflict ours" "$log" >/dev/null
+    grep -q '취소' "$log"
+    assert_equal "$(cat "$MONO/plugins/f-skills/a.txt")" "$(printf 'local\nwip')"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
 }

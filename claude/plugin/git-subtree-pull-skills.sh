@@ -219,16 +219,20 @@ if [ ! -f "$EXEC_PATH/git-subtree" ]; then
 fi
 _subtree() { PATH="$EXEC_PATH:$PATH" GIT_EXEC_PATH="$EXEC_PATH" bash "$EXEC_PATH/git-subtree" "$@"; }
 
+# _subtree_folder <name> — plugins/<name> under exactly that spelling (a glob,
+# since -d alone accepts wrong case on macOS) and not a nested clone.
+_subtree_folder() {
+	local d
+	for d in "$MONO_DIR/$PLUGINS"/*/; do
+		[ "$d" != "$MONO_DIR/$PLUGINS/$1/" ] || { [ ! -e "$d.git" ] && return 0; }
+	done
+	return 1
+}
+
 # --plugin names a folder, never guesses one: a typo must not look like "nothing to do".
 while IFS= read -r p; do
 	[ -n "$p" ] || continue
-	# Glob for the on-disk spelling: -d alone accepts wrong case on macOS, and
-	# the case-sensitive filter below would then silently drop the target.
-	found=false
-	for d in "$MONO_DIR/$PLUGINS"/*/; do
-		[ "$d" != "$MONO_DIR/$PLUGINS/$p/" ] || found=true
-	done
-	if ! $found || [ -e "$MONO_DIR/$PLUGINS/$p/.git" ]; then
+	if ! _subtree_folder "$p"; then
 		ux_error "--plugin $p: no subtree folder $MONO_DIR/$PLUGINS/$p"
 		exit 2
 	fi
@@ -262,8 +266,8 @@ for f in "$SCRIPT_DIR/skills-upstream.json" "$SCRIPT_DIR/skills-upstream.local.j
 done
 REMAP_LINES=""
 if [ ${#REMAP_FILES[@]} -gt 0 ]; then
-	# Whitespace in a key/value would break the line split: make it fail validation instead.
-	REMAP_LINES="$(jq -rs 'add | to_entries[] | "\(.key | gsub("\\s"; "?"))\t\(.value | if type == "string" then gsub("\\s"; "?") else "" end)"' \
+	# A tab/newline would break the line split: a space fails validation instead.
+	REMAP_LINES="$(jq -rs 'add | to_entries[] | "\(.key | gsub("[\\t\\r\\n]"; " "))\t\(.value | if type == "string" then gsub("[\\t\\r\\n]"; " ") else "" end)"' \
 		"${REMAP_FILES[@]}" 2>/dev/null)"
 fi
 
@@ -316,7 +320,7 @@ while IFS= read -r line; do
 		continue
 	fi
 	# Exact on-disk folder, not a nested clone; absent on this PC = nothing to do.
-	[ -d "$MONO_DIR/$PLUGINS/$name" ] && [ ! -e "$MONO_DIR/$PLUGINS/$name/.git" ] || continue
+	_subtree_folder "$name" || continue
 	seen+="$name"$'\n'
 	REMAPPED+="$name"$'\n'
 	REMAP_SRC+=("$name"$'\t'"$val")
@@ -437,17 +441,21 @@ _confirm() {
 }
 
 # _fork_ok <name> <prefix> <tip> <start> — a remapped (fork) repo may hold
-# monorepo-only changes upstream never had: list what -X ours would touch and
-# ask before merging. Not remapped: no question (the #2561 behavior).
+# monorepo-only changes upstream never had: list where it differs from upstream
+# and ask before merging. Not remapped: no question (the #2561 behavior).
+# On failure nothing was touched, so the caller must not roll back (see _adopt).
 _fork_ok() {
 	local files
 	[[ "$REMAPPED" == *$'\n'"$1"$'\n'* ]] || return 0
 	files="$(git -C "$MONO_DIR" diff --name-only "$4:$2" "$3" 2>/dev/null)"
-	ux_info "$1: upstream 재지정 fork — 바뀌는 파일 $(grep -c . <<<"$files")개"
+	ux_info "$1: upstream 재지정 fork — upstream 과 다른 파일 $(grep -c . <<<"$files")개"
 	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$2/$f"; done <<<"$files"
 	_confirm "$1" "$files" || return 1
-	[ "$(git -C "$MONO_DIR" rev-parse HEAD)" = "$4" ] &&
-		[ -z "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]
+	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$4" ] ||
+		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
+		ux_warning "$1: monorepo changed while waiting for confirmation (skipped)"
+		return 1
+	fi
 }
 
 # _adopt <name> <prefix> <tip> <url> <start> — merge with upstream winning
@@ -533,15 +541,16 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		conflict=false
 		if [ -n "$(git -C "$MONO_DIR" ls-files -u 2>/dev/null)" ]; then conflict=true; fi
 		_restore "$start"
-		if $conflict && [ "$ON_CONFLICT" = ours ] && _fork_ok "$name" "$prefix" "$tip" "$start" &&
-			git -C "$MONO_DIR" merge -q --no-ff --allow-unrelated-histories -X subtree="$prefix" -X ours \
+		if $conflict && [ "$ON_CONFLICT" = ours ] && _fork_ok "$name" "$prefix" "$tip" "$start"; then
+			if git -C "$MONO_DIR" merge -q --no-ff --allow-unrelated-histories -X subtree="$prefix" -X ours \
 				-m "Merge upstream $url into $prefix (on-conflict: ours)" "$tip" >/dev/null 2>&1; then
-			ux_success "$name: merged upstream ($url, conflicts kept as monorepo)"
-			MERGED=$((MERGED + 1))
-			_plugin_test "$name"
-			continue
+				ux_success "$name: merged upstream ($url, conflicts kept as monorepo)"
+				MERGED=$((MERGED + 1))
+				_plugin_test "$name"
+				continue
+			fi
+			_restore "$start"
 		fi
-		_restore "$start"
 		# A clean merge never reaches here, so monorepo edits survive unless they conflict.
 		if $conflict && [ "$ON_CONFLICT" = upstream ]; then
 			rc=0
