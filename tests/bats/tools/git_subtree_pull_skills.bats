@@ -473,6 +473,13 @@ _conflict_setup() {
     assert_output --partial "Fetch failed: 0"
     refute_output --partial "e-skills: upstream fetch failed"
     refute_output --partial "제외:"
+    # A malformed list (non-array, non-string item) is warned about and ignored.
+    printf '["g-skills", 1]\n' >"$PDIR/skills-ghes-only.local.json"
+    _run --status --plugin e-skills
+    assert_success
+    assert_output --partial "Ignoring unreadable $PDIR/skills-ghes-only.local.json"
+    assert_output --partial "e-skills: upstream 없음 (GHES 전용)"
+    printf '["g-skills"]\n' >"$PDIR/skills-ghes-only.local.json"
     # --plugin narrows --status too: unnamed GHES-only repos stay out.
     _run --status --plugin d-skills
     assert_success

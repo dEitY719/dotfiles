@@ -66,7 +66,7 @@ _us_help() {
     ux_bullet "--dry-run: preview clone/pull/update/check; with --restore, preview installation too; skip synthesis"
     ux_bullet "--only <step>: run just that one step — ${US_STEPS// /, }"
     ux_bullet "SKILLS_SYNC_SUBTREE_PULL=1: after pull, merge each monorepo plugin's upstream repo locally (subtree-pull, opt-in, never pushes)"
-    ux_bullet "--upstream-status: read-only table of each monorepo plugins/<repo> vs its upstream, then exit"
+    ux_bullet "--upstream-status: read-only table of each monorepo plugins/<repo> vs its upstream, then exit (exit 1 if a fetch failed; GHES-only repos are not failures)"
     ux_bullet "--plugin <repo>[,<repo>..]: subtree-pull only these (works without a marketplaces.json entry; unknown repo exits 2)"
     ux_bullet "--on-conflict abort|upstream|ours [--yes]: subtree-pull policy for conflicting repos (default abort; upstream adopts the upstream tree after asking)"
     ux_bullet "--plugin-test: after each subtree-pull merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"

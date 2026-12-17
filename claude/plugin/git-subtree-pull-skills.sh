@@ -236,7 +236,7 @@ MONO_OWNER="${TRACKED_REPO%%/*}"
 GHES_ONLY=$'\n'
 for f in "$SCRIPT_DIR/skills-ghes-only.json" "$SCRIPT_DIR/skills-ghes-only.local.json"; do
 	[ -e "$f" ] || continue
-	if ! _names="$(jq -r 'if type == "array" then .[] | strings else error end' "$f" 2>/dev/null)"; then
+	if ! _names="$(jq -r 'if type == "array" and all(type == "string") then .[] else error end' "$f" 2>/dev/null)"; then
 		ux_warning "Ignoring unreadable $f (expected a JSON array of repo names)"
 		continue
 	fi
