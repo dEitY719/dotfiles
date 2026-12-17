@@ -34,5 +34,5 @@ Issue Stage 계약 — Idea(Backlog) → Ready(AC 확정) → In progress → Do
 -
 
 ## AC 확정 기록 (Ready)
-- [ ] 착수 승인: YYYY-MM-DD · 확정 리비전 `<commit or issue revision>` · 승인자
+- [ ] 착수 승인: YYYY-MM-DD · 확정 리비전 `<commit SHA 또는 AC 확정 댓글 URL>` · 승인자(사람)
 <!-- AC를 수정해야 하면 이전 줄을 남기고 새 줄을 append 한다 (재승인 추적용). -->

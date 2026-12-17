@@ -4,8 +4,9 @@
 가능한 완료 조건(AC)을 먼저 확정하고, PR 은 같은 HEAD SHA 에서 얻은 증거로만
 완료를 주장한다.
 
-발효: 2026-12-17 (이슈 #2565). 적용 범위: 이 날짜 이후 등록되는 신규 Issue/PR.
-기존 열린 Issue 는 소급하지 않는다.
+발효: 2026-12-17 (이슈 #2565). 적용 범위: 이 저장소(dotfiles)에 이 날짜 이후
+등록되는 신규 Issue/PR. 기존 열린 Issue 는 소급하지 않는다. 다른 저장소에 심는 보드
+셋업 예시(`docs/guide/playbooks/kanban-board-setup.md`)는 대상이 아니다.
 
 출처: [msaltnet/issue-stage](https://github.com/msaltnet/issue-stage) 의
 Issue-first · Evidence-first 운영 계약에서 개념만 차용한 **수동·최소 버전**이다.
@@ -17,6 +18,9 @@ Mission Mode(설계 게이트·야간 병렬 실행)와 상태 기계 자동화�
   Criteria / Dependencies / Budget / AC 확정 기록.
 - PR: `.github/pull_request_template.md` — `Verification Evidence (같은 SHA)`
   섹션.
+- 템플릿은 웹 UI 작성에만 자동 적용된다. 스킬이나 `gh ... --body` 로 본문을 직접
+  만드는 경로는 템플릿을 거치지 않으므로, 스킬 동기화(아래 '후속') 전까지는 해당
+  섹션을 손으로 채운다.
 
 ## 스테이지
 
@@ -31,7 +35,11 @@ Mission Mode(설계 게이트·야간 병렬 실행)와 상태 기계 자동화�
   그대로다.
 - 보드의 휴면 `Ready` 컬럼 활성화는 습관이 자리 잡은 뒤 별도 검토한다. 활성화하려면
   `_gh_project_status_sync` 호출부의 `--only-from` 가드 조정이 필요하다.
-- AC 확정 기록이 비어 있는 Issue 는 구현 착수 대상이 아니다.
+- 발효 이후 신규 Issue 중 AC 확정 기록이 비어 있는 것은 구현 착수 대상이 아니다.
+  보드 자동 전환(`Backlog → In progress`)은 승인 여부를 확인하지 않는다 — 이 규칙은
+  관행이며 강제 장치가 없다.
+- 착수 승인자는 사람(저장소 소유자)이다. 에이전트는 스스로 승인하지 않는다. 확정
+  리비전은 AC 를 확정한 시점의 커밋 SHA 또는 AC 확정 댓글 URL 로 남긴다.
 
 ## AC-ID 규약
 
@@ -52,7 +60,8 @@ Mission Mode(설계 게이트·야간 병렬 실행)와 상태 기계 자동화�
 
 ## 미실행 ≠ PASS
 
-- 실행하지 않은 검증은 **UNKNOWN** 이며 PASS 로 세지 않는다.
+- 실행하지 않은 검증은 **UNKNOWN** 이며 PASS 로 세지 않는다. 체크하지 않은 항목,
+  `GH_PR_TEST_BYPASS=1` 로 건너뛴 `pr-gate` 도 UNKNOWN 이다.
 - 완료 판정은 반복 횟수나 작성자·에이전트의 자기 평가가 아니라 AC 별 검증 증거로만 한다.
 
 ## 기존 게이트와의 관계
