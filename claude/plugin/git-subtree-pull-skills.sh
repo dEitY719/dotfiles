@@ -17,6 +17,13 @@
 # - --plugin <repo>[,..] (#2561) limits the run to those folders and reaches a
 #   folder marketplaces.json does not name (upstream <monorepo-owner>/<repo>);
 #   without it such folders are listed as excluded, with the reason.
+#   <monorepo-owner> is the TRACKED skills-monorepo.json owner (#2566): the
+#   .local.json overlay may point the clone at a GHES copy, whose owner does
+#   not exist on github.com.
+# - skills-ghes-only{,.local}.json (#2566): JSON arrays of plugins/<repo> names
+#   that have no github.com upstream. Such a folder (when marketplaces.json does
+#   not name it) is shown as "upstream 없음" and never fetched or counted as a
+#   fetch failure.
 # - --on-conflict (#2561), only for a repo whose subtree merge conflicts (a clean
 #   merge keeps monorepo edits): abort (default) as above; upstream lists the
 #   files, asks (unless --yes), merges with "-X subtree=<prefix> -X theirs" and
@@ -70,7 +77,8 @@ merge commits only, never pushed. Conflicting repos are aborted and listed.
 
 Options:
   --dry-run             Report which plugins have upstream changes; merge nothing
-  --status              Read-only: every plugins/<repo> vs its upstream (ahead / same / unknown)
+  --status              Read-only: every plugins/<repo> vs its upstream (ahead / same / unknown);
+                        exits 1 when a fetch failed (skills-ghes-only repos are not failures)
   --plugin <r>[,<r>..]  Only these plugins/<repo>; also ones marketplaces.json lacks
                         (upstream <monorepo-owner>/<repo>). Unknown <repo>: exit 2
   --on-conflict <p>     abort (default) | upstream (adopt the upstream tree, asks
@@ -218,7 +226,22 @@ while IFS= read -r p; do
 		exit 2
 	fi
 done <<<"$SELECTED"
-MONO_OWNER="${MONO_LINE%%/*}"
+# Upstream owner comes from the tracked manifest only (#2566): the overlay moves
+# the clone (e.g. to a GHES copy) but upstream URLs are always github.com.
+TRACKED_REPO="$(jq -r '.repo // empty' "$SCRIPT_DIR/skills-monorepo.json" 2>/dev/null)"
+MONO_OWNER="${TRACKED_REPO%%/*}"
+[[ "$MONO_OWNER" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || MONO_OWNER="${MONO_LINE%%/*}"
+
+# Repos with no github.com upstream (GHES only, #2566): tracked defaults + PC overlay.
+GHES_ONLY=$'\n'
+for f in "$SCRIPT_DIR/skills-ghes-only.json" "$SCRIPT_DIR/skills-ghes-only.local.json"; do
+	[ -e "$f" ] || continue
+	if ! _names="$(jq -r 'if type == "array" then .[] | strings else error end' "$f" 2>/dev/null)"; then
+		ux_warning "Ignoring unreadable $f (expected a JSON array of repo names)"
+		continue
+	fi
+	GHES_ONLY+="$_names"$'\n'
+done
 
 ux_header "Git Subtree Pull Skills: $MONO_DIR"
 MODE_TAG=dry-run
@@ -291,11 +314,19 @@ shopt -u nocasematch
 # Folders no manifest entry names (#2561): --status and --plugin reach them via
 # <monorepo-owner>/<repo>; otherwise they are listed as excluded, never silently.
 EXCLUDED=()
+NO_UPSTREAM=0
 for dir in "$MONO_DIR/$PLUGINS"/*/; do
 	name="${dir%/}"
 	name="${name##*/}"
 	[ ! -e "$MONO_DIR/$PLUGINS/$name/.git" ] || continue
 	[[ "$seen" != *$'\n'"$name"$'\n'* ]] || continue
+	if [[ "$GHES_ONLY" == *$'\n'"$name"$'\n'* ]]; then
+		if $STATUS || [ "$SELECTED" = $'\n' ] || [[ "$SELECTED" == *$'\n'"$name"$'\n'* ]]; then
+			ux_info "$name: upstream 없음 (GHES 전용)"
+			NO_UPSTREAM=$((NO_UPSTREAM + 1))
+		fi
+		continue
+	fi
 	if $STATUS || [[ "$SELECTED" == *$'\n'"$name"$'\n'* ]]; then
 		url="$(_gh_ref_url "$MONO_OWNER/$name" github.com)" || continue
 		TARGETS+=("$name"$'\t'"$url")
@@ -487,6 +518,7 @@ else
 fi
 ux_bullet "Up to date: $UP_TO_DATE"
 ux_bullet "Fetch failed: $FAILED"
+[ "$NO_UPSTREAM" -eq 0 ] || ux_bullet "No upstream (GHES only): $NO_UPSTREAM"
 ux_bullet "Manual pull needed: ${#MANUAL[@]}"
 if [ ${#EXCLUDED[@]} -gt 0 ]; then
 	ux_bullet "Excluded: ${#EXCLUDED[@]}"
@@ -497,5 +529,10 @@ if [ ${#MANUAL[@]} -gt 0 ]; then
 fi
 if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
 	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기 (git -C $MONO_DIR push). 모노레포 marketplace 검증이 실패하면 직접 확인"
+fi
+# --status is a report: a real fetch error is its failure. Merge runs keep
+# exit 0 (skills-sync treats per-repo problems as WARN, only a broken run fails).
+if $STATUS && [ "$FAILED" -gt 0 ]; then
+	exit 1
 fi
 exit 0

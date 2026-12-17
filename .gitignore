@@ -67,6 +67,8 @@ claude/settings.local.json
 /claude/plugin/skills-workspace-repos.local.json
 # git-clone/pull-skills.sh 의 PC별 모노레포 오버라이드 {"repo": "<owner>/<repo>"} (#2533, GHES).
 /claude/plugin/skills-monorepo.local.json
+# git-subtree-pull-skills.sh 의 PC별 upstream 없는 repo 목록 ["<repo>", ..] (#2566, GHES 전용).
+/claude/plugin/skills-ghes-only.local.json
 # skills-sync 미등록 경고 제외 목록 {"<marketplace>": "<사유>"} (#2443)
 /claude/plugin/skills-workspace-ignore.local.json
 
