@@ -548,11 +548,19 @@ _conflict_setup() {
     assert_output --partial "Targets: 0"
     assert_output --partial "Fetch failed: 0"
     refute_output --partial "o/f-skills"
-    # A key naming no subtree folder (typo) is warned about.
+    # #2571: a tracked key with no folder is normal on a PC whose monorepo lacks
+    # it (the tracked mapping applies to every PC): skipped silently.
     printf '{"f-skills": "up/other", "f-skils": "up/other"}\n' >"$PDIR/skills-upstream.json"
     _run --status
     assert_success
+    refute_output --partial "skills-upstream:"
+    assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
+    # A key from the PC overlay naming no subtree folder (typo) is still warned about.
+    printf '{"f-skils": "up/other"}\n' >"$PDIR/skills-upstream.local.json"
+    _run --status
+    assert_success
     assert_output --partial "skills-upstream: no subtree folder plugins/f-skils (skipped)"
+    assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
     # An unreadable file fails closed: the run stops before any fetch.
     printf '["f-skills"]\n' >"$PDIR/skills-upstream.local.json"
     _run --status
