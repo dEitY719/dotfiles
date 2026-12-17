@@ -34,6 +34,7 @@ dotfiles 는 bash/zsh 두 쉘과 다중 머신(WSL2 home / external work-pc)에�
 | D-08 | **Interactive guard 표준 형태** | 출력 산출 파일은 `case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac` 사용. 단순 형태 (`[[ $- != *i* ]] && return`) 는 bats/CI 회귀 유발 (PR #497 2건). | memory: `feedback_interactive_guard_force_init`. |
 | D-09 | **commit 메시지 strict policy** | Conventional commits + `Closes/Fixes` 만 (Refs/Resolves/See 금지). body line ≤ 72 자. | memory: `reference_commit_msg_hook_policy`. commit-msg hook 강제. |
 | D-10 | **워크트리 기반 격리 작업** | 한 conversation = 한 워크트리. `ai-worktree:spawn` / `ai-worktree:teardown` 스킬로 라이프사이클 관리. | 멀티 AI 에이전트 동시 작업 환경. |
+| D-11 | **Issue Stage 계약 (수동·최소)** | 신규 Issue 는 AC-ID·Scope·검증 방법을 명시하고 'AC 확정 기록' 승인 전 착수하지 않는다. PR 증거는 같은 HEAD SHA 기준이며 SHA 변경 시 STALE, 미실행 ≠ PASS. Mission Mode·자동 강제는 도입하지 않는다 (#2565). | `.github/ISSUE_TEMPLATE/issue.md`, `.github/pull_request_template.md`. SSOT: `docs/.ssot/issue-stage-contract.md`. 보드 상태·pr-gate·CI 게이트 불변. |
 
 ## 3. 기능 요구사항 (F-XX)
 
@@ -77,6 +78,7 @@ dotfiles 는 bash/zsh 두 쉘과 다중 머신(WSL2 home / external work-pc)에�
 | F17 | docs 디렉토리 구조 | 9 개 디렉토리 — 목록·역할은 `docs/AGENTS.md` | 상 | P0 (#660, #1027) |
 | F18 | guide/ 통합 가이드 | setup·team-git·learnings·playbooks·technic·superpowers-ko | 상 | P0 |
 | F19 | Setup HTML 출력 | `dotfiles-setup-guide.html` — setup.sh 의 사람 친화 변환본 | 중 | P0 |
+| F20 | Issue/PR 템플릿 (AC 계약) | Issue 템플릿 AC-ID·Scope·Budget·AC 확정 기록, PR 템플릿 `Verification Evidence (같은 SHA)` (`docs/.ssot/issue-stage-contract.md`) | 중 | P1 (#2565) |
 
 ## 4. 비기능 요구사항 (NF-XX)
 
@@ -111,3 +113,4 @@ dotfiles 는 bash/zsh 두 쉘과 다중 머신(WSL2 home / external work-pc)에�
 | 날짜 | 이슈 | 내용 |
 |------|------|------|
 | 2026-10-14 | #2151 | D-05·F11·F12 를 #1680 이후 marketplace/plugin 배포 구조로 재작성, D-06 경로를 `shell-common/env/` 로 정정, F17 을 9 개 디렉토리로 갱신. 단일 PR 로 반영돼 `status: approved` 유지 |
+| 2026-12-17 | #2565 | D-11·F20 추가 — Issue Stage 계약(AC 기반 Issue 템플릿, 같은 SHA 검증 PR 템플릿) 도입 |
