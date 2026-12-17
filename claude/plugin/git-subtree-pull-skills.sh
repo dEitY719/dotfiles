@@ -27,8 +27,10 @@
 # - skills-upstream{,.local}.json (#2569): {"<repo>": "<owner>/<repo>" | git URL}
 #   re-points plugins/<repo> at an upstream the rules cannot reach (a fork of
 #   someone else's repo). It beats both the marketplaces.json match and the
-#   <monorepo-owner>/<repo> rule; the overlay wins per key; a bad entry is warned
-#   about and skipped. Such a fork may carry monorepo-only changes, so
+#   <monorepo-owner>/<repo> rule; the overlay's valid entries win per key; a bad
+#   entry is warned about and its folder skipped (never the default upstream); an
+#   unreadable file stops the run (fail closed). Such a fork may carry
+#   monorepo-only changes, so
 #   --on-conflict upstream|ours lists the files and asks (unless --yes) first.
 # - --on-conflict (#2561), only for a repo whose subtree merge conflicts (a clean
 #   merge keeps monorepo edits): abort (default) as above; upstream lists the
@@ -254,22 +256,20 @@ for f in "$SCRIPT_DIR/skills-ghes-only.json" "$SCRIPT_DIR/skills-ghes-only.local
 	GHES_ONLY+="$_names"$'\n'
 done
 
-# Upstream remap (#2569): tracked + PC overlay merged per key (overlay wins).
-REMAP_FILES=()
-for f in "$SCRIPT_DIR/skills-upstream.json" "$SCRIPT_DIR/skills-upstream.local.json"; do
-	[ -e "$f" ] || continue
-	if ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
-		ux_warning "Ignoring unreadable $f (expected a JSON object {\"<repo>\": \"<owner>/<repo>\"})"
-		continue
-	fi
-	REMAP_FILES+=("$f")
-done
+# Upstream remap (#2569): the PC overlay is read first so its valid entries win
+# per key; a bad overlay value falls back to the tracked one. Fail closed: the
+# remap is what guards a fork's --on-conflict, so an unreadable file stops the
+# run instead of silently re-pointing the fork at the default upstream.
 REMAP_LINES=""
-if [ ${#REMAP_FILES[@]} -gt 0 ]; then
+for f in "$SCRIPT_DIR/skills-upstream.local.json" "$SCRIPT_DIR/skills-upstream.json"; do
+	[ -e "$f" ] || continue
 	# A tab/newline would break the line split: a space fails validation instead.
-	REMAP_LINES="$(jq -rs 'add | to_entries[] | "\(.key | gsub("[\\t\\r\\n]"; " "))\t\(.value | if type == "string" then gsub("[\\t\\r\\n]"; " ") else "" end)"' \
-		"${REMAP_FILES[@]}" 2>/dev/null)"
-fi
+	if ! _lines="$(jq -r 'if type == "object" then to_entries[] | "\(.key | gsub("[\\t\\r\\n]"; " "))\t\(.value | if type == "string" then gsub("[\\t\\r\\n]"; " ") else "" end)" else error end' "$f" 2>/dev/null)"; then
+		ux_error "Unreadable $f (expected a JSON object {\"<repo>\": \"<owner>/<repo>\"}): fix or remove it"
+		exit 1
+	fi
+	REMAP_LINES+="$_lines"$'\n'
+done
 
 ux_header "Git Subtree Pull Skills: $MONO_DIR"
 MODE_TAG=dry-run
@@ -308,24 +308,39 @@ fi
 TARGETS=()
 AMBIGUOUS=$'\n'
 seen=$'\n'
-# Remapped repos first: they win over every rule below. "<name>\t<value>" lines.
+# Remapped repos first: they win over every rule below. "<name>\t<value>" lines,
+# overlay first. REMAPPED holds every key the remap decided (a target, a missing
+# folder, or a bad value with no valid fallback): none of them ever falls back
+# to the default upstream, which would drop the fork protection.
 REMAPPED=$'\n'
 REMAP_SRC=()
+BAD=$'\n'
 while IFS= read -r line; do
 	[ -n "$line" ] || continue
 	name="${line%%$'\t'*}" val="${line#*$'\t'}"
+	[[ "$REMAPPED" != *$'\n'"$name"$'\n'* ]] || continue # the overlay already decided it
 	if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ -z "$val" ] ||
 		! url="$(_gh_ref_url "$val" github.com)"; then
 		ux_warning "skills-upstream: '$name' -> '$val' is not <owner>/<repo> or a git URL (skipped)"
+		BAD+="$name"$'\n'
 		continue
 	fi
-	# Exact on-disk folder, not a nested clone; absent on this PC = nothing to do.
-	_subtree_folder "$name" || continue
-	seen+="$name"$'\n'
 	REMAPPED+="$name"$'\n'
+	seen+="$name"$'\n'
+	# Exact on-disk folder, not a nested clone: a misspelled key is a config mistake.
+	if ! _subtree_folder "$name"; then
+		ux_warning "skills-upstream: no subtree folder $PLUGINS/$name (skipped)"
+		continue
+	fi
 	REMAP_SRC+=("$name"$'\t'"$val")
 	TARGETS+=("$name"$'\t'"$url")
 done <<<"$REMAP_LINES"
+# A bad value with no valid fallback: skip the folder rather than guess its upstream.
+while IFS= read -r name; do
+	[ -n "$name" ] && [[ "$REMAPPED" != *$'\n'"$name"$'\n'* ]] || continue
+	REMAPPED+="$name"$'\n'
+	seen+="$name"$'\n'
+done <<<"$BAD"
 shopt -s nocasematch # bash 3.2 has no ${x,,}; folds the folder == repo match below
 while IFS= read -r val; do
 	# A leading dash would reach git fetch as an option.
