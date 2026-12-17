@@ -69,6 +69,8 @@ claude/settings.local.json
 /claude/plugin/skills-monorepo.local.json
 # git-subtree-pull-skills.sh 의 PC별 upstream 없는 repo 목록 ["<repo>", ..] (#2566, GHES 전용).
 /claude/plugin/skills-ghes-only.local.json
+# git-subtree-pull-skills.sh 의 PC별 upstream 재지정 {"<repo>": "<owner>/<repo>"} (#2569).
+/claude/plugin/skills-upstream.local.json
 # skills-sync 미등록 경고 제외 목록 {"<marketplace>": "<사유>"} (#2443)
 /claude/plugin/skills-workspace-ignore.local.json
 

@@ -497,3 +497,91 @@ _conflict_setup() {
     assert_success
     assert_output --partial "e-skills: upstream 없음 (GHES 전용)"
 }
+
+# --- #2569: skills-upstream{,.local}.json remaps a fork's upstream ---
+
+@test "#2569: a skills-upstream.json mapping beats the monorepo-owner rule and marketplaces.json; overlay wins; bad entries skip" {
+    local url
+    url=$(_upstream other)
+    _upstream other2 >/dev/null
+    # o/ (monorepo-owner rule) has no f-skills repo; up/ holds the forks' upstreams.
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/up/"
+    git config --global url."file://$TEST_TEMP_HOME/none/".insteadOf "https://github.com/o/"
+    _add f-skills "$url"
+    _upstream_commit other v2
+    printf '{}\n' >"$PDIR/marketplaces.json"
+    # Without a mapping the rule's o/f-skills is unreachable (unchanged behavior).
+    _run --status
+    assert_failure 1
+    assert_output --partial "Fetch failed: 1"
+    refute_output --partial "upstream 재지정"
+    printf '{"f-skills": "up/other"}\n' >"$PDIR/skills-upstream.json"
+    _run --status
+    assert_success
+    assert_output --partial "f-skills: upstream changes available"
+    assert_output --partial "Fetch failed: 0"
+    assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
+    # The mapping also beats a marketplaces.json entry naming the same folder.
+    printf '{"f-skills": "o/f-skills"}\n' >"$PDIR/marketplaces.json"
+    _run --status
+    assert_success
+    assert_output --partial "Targets: 1"
+    assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
+    # The overlay wins per key.
+    printf '{"f-skills": "up/other2"}\n' >"$PDIR/skills-upstream.local.json"
+    _run --status
+    assert_success
+    assert_output --partial "f-skills: up-to-date with upstream"
+    assert_output --partial "f-skills: up/other2 와 비교 (upstream 재지정)"
+    # A malformed value is warned about and skipped: the rules apply again.
+    printf '{"f-skills": "-bad value", "Bad name!": "up/other"}\n' >"$PDIR/skills-upstream.local.json"
+    _run --status
+    assert_failure 1
+    assert_output --partial "skills-upstream: 'f-skills' -> '-bad?value' is not <owner>/<repo> or a git URL (skipped)"
+    assert_output --partial "skills-upstream: 'Bad?name!'"
+    assert_output --partial "Fetch failed: 1"
+    # A non-object file is ignored with a warning; the tracked mapping still applies.
+    printf '["f-skills"]\n' >"$PDIR/skills-upstream.local.json"
+    _run --status
+    assert_success
+    assert_output --partial "Ignoring unreadable $PDIR/skills-upstream.local.json"
+    assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
+}
+
+# _fork_conflict_setup — f-skills remapped to upstream "other" with a monorepo
+# edit that conflicts with the next upstream commit.
+_fork_conflict_setup() {
+    A=$(_upstream other)
+    _add f-skills "$A"
+    printf '{}\n' >"$PDIR/marketplaces.json"
+    printf '{"f-skills": "%s"}\n' "$A" >"$PDIR/skills-upstream.json"
+    printf 'local\n' >"$MONO/plugins/f-skills/a.txt"
+    git -C "$MONO" commit -q -am local
+    _upstream_commit other remote
+    START=$(git -C "$MONO" rev-parse HEAD)
+}
+
+@test "#2569: a remapped repo's --on-conflict ours|upstream lists files and refuses without --yes off a terminal" {
+    _fork_conflict_setup
+    for p in ours upstream; do
+        run bash "$PDIR/git-subtree-pull-skills.sh" --target "$MONO" --on-conflict "$p" </dev/null
+        assert_success
+        assert_output --partial "plugins/f-skills/a.txt"
+        assert_output --partial "--on-conflict $p needs --yes when not interactive"
+        assert_output --partial "Manual pull needed: 1"
+        assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+        assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+        assert_equal "$(cat "$MONO/plugins/f-skills/a.txt")" "local"
+    done
+    # abort needs no confirmation.
+    run bash "$PDIR/git-subtree-pull-skills.sh" --target "$MONO" </dev/null
+    assert_success
+    assert_output --partial "f-skills: merge conflict — aborted, manual pull needed"
+    refute_output --partial "needs --yes"
+    # --yes is the explicit consent.
+    _run --on-conflict ours --yes
+    assert_success
+    assert_output --partial "upstream 재지정 fork — 바뀌는 파일 1개"
+    assert_output --partial "conflicts kept as monorepo"
+    assert_equal "$(cat "$MONO/plugins/f-skills/a.txt")" "local"
+}
