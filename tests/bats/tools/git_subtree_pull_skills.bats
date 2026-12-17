@@ -555,6 +555,11 @@ _conflict_setup() {
     assert_success
     refute_output --partial "skills-upstream:"
     assert_output --partial "f-skills: up/other 와 비교 (upstream 재지정)"
+    # A wrong-case tracked key is not a missing folder: it must not go silent.
+    printf '{"F-Skills": "up/other"}\n' >"$PDIR/skills-upstream.json"
+    _run --status
+    assert_output --partial "skills-upstream: no subtree folder plugins/F-Skills (skipped)"
+    printf '{"f-skills": "up/other", "f-skils": "up/other"}\n' >"$PDIR/skills-upstream.json"
     # A key from the PC overlay naming no subtree folder (typo) is still warned about.
     printf '{"f-skils": "up/other"}\n' >"$PDIR/skills-upstream.local.json"
     _run --status
