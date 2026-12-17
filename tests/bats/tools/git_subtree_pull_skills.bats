@@ -252,3 +252,120 @@ _run() {
     run env SHELL_COMMON="$TEST_TEMP_HOME/no-shell-common" bash "$PDIR/git-subtree-pull-skills.sh" --help
     assert_success
 }
+
+# --- #2561: --plugin / --on-conflict / --status / exclusion reasons ---
+
+# _conflict_setup — a-skills (in the manifest) with a monorepo edit that
+# conflicts with the next upstream commit, plus a monorepo-only file.
+_conflict_setup() {
+    A=$(_upstream a-skills)
+    _add a-skills "$A"
+    printf '{"a-skills": "%s"}\n' "$A" >"$PDIR/marketplaces.json"
+    printf 'local\n' >"$MONO/plugins/a-skills/a.txt"
+    printf 'mono only\n' >"$MONO/plugins/a-skills/extra.txt"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m local
+    _upstream_commit a-skills remote
+    START=$(git -C "$MONO" rev-parse HEAD)
+}
+
+@test "#2561: a conflict aborts by default and with --on-conflict abort" {
+    _conflict_setup
+    _run --plugin a-skills
+    assert_success
+    assert_output --partial "a-skills: merge conflict — aborted, manual pull needed"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    _run --on-conflict abort
+    assert_output --partial "Manual pull needed: 1"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+}
+
+@test "#2561: --on-conflict upstream --yes makes one merge commit whose plugin tree equals the upstream tip" {
+    local tip
+    _conflict_setup
+    tip=$(git -C "$TEST_TEMP_HOME/up/a-skills.git" rev-parse main)
+    _run --plugin a-skills --on-conflict upstream --yes
+    assert_success
+    assert_output --partial "a-skills: upstream 채택"
+    assert_output --partial "plugins/a-skills/extra.txt"
+    assert_output --partial "Upstream merged: 1"
+    assert_equal "$(git -C "$MONO" rev-list --count --first-parent "$START..HEAD")" 1
+    assert_equal "$(git -C "$MONO" rev-parse HEAD^2)" "$tip"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD:plugins/a-skills)" "$(git -C "$MONO" rev-parse "$tip^{tree}")"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+    # Never pushes.
+    assert_equal "$(git -C "$TEST_TEMP_HOME/up/a-skills.git" rev-parse main)" "$tip"
+}
+
+@test "#2561: --on-conflict ours keeps the monorepo hunk and still records the merge" {
+    _conflict_setup
+    _run --on-conflict ours
+    assert_success
+    assert_output --partial "conflicts kept as monorepo"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "local"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD^2)" "$(git -C "$TEST_TEMP_HOME/up/a-skills.git" rev-parse main)"
+}
+
+@test "#2561: unknown --plugin repo or --on-conflict value exits 2 with no change" {
+    _conflict_setup
+    _run --plugin nope-skills
+    assert_failure 2
+    assert_output --partial "--plugin nope-skills"
+    _run --plugin 'bad/name'
+    assert_failure 2
+    _run --on-conflict theirs
+    assert_failure 2
+    _run --plugin
+    assert_failure 2
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+}
+
+@test "#2561: a folder marketplaces.json lacks is excluded with its reason, and --plugin reaches it via the monorepo owner" {
+    local url
+    url=$(_upstream d-skills)
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/o/"
+    _add d-skills "$url"
+    _upstream_commit d-skills v2
+    printf '{}\n' >"$PDIR/marketplaces.json"
+    _run
+    assert_success
+    assert_output --partial "Targets: 0"
+    assert_output --partial "Excluded: 1"
+    assert_output --partial "제외: d-skills (marketplaces.json 에 없음"
+    _run --plugin d-skills
+    assert_success
+    assert_output --partial "d-skills: merged upstream (https://github.com/o/d-skills.git)"
+    refute_output --partial "제외:"
+    assert_equal "$(cat "$MONO/plugins/d-skills/a.txt")" "v2"
+}
+
+@test "#2561: --status is read-only, covers unlisted folders and works off main" {
+    local a d head
+    a=$(_upstream a-skills)
+    d=$(_upstream d-skills)
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/o/"
+    _add a-skills "$a"
+    _add d-skills "$d"
+    printf '{"a-skills": "%s"}\n' "$a" >"$PDIR/marketplaces.json"
+    _upstream_commit d-skills v2
+    _upstream_commit d-skills v3
+    git -C "$MONO" switch -q -c work
+    printf 'dirty\n' >>"$MONO/plugins/a-skills/a.txt"
+    head=$(git -C "$MONO" rev-parse HEAD)
+    _run --status
+    assert_success
+    assert_output --partial "Mode: STATUS (read-only)"
+    assert_output --partial "a-skills: up-to-date with upstream"
+    assert_output --partial "d-skills: upstream changes available — upstream 2커밋 앞섬"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" " M plugins/a-skills/a.txt"
+}
+
+@test "#2561: --dry-run with --plugin and --on-conflict upstream merges nothing" {
+    _conflict_setup
+    _run --dry-run --plugin a-skills --on-conflict upstream
+    assert_success
+    assert_output --partial "Upstream changes available: 1"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "local"
+}
