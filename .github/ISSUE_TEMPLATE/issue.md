@@ -10,7 +10,7 @@ assignees: []
 Issue Stage 계약 — Idea(Backlog) → Ready(AC 확정) → In progress → Done.
 아래 AC/Scope가 채워지고 'AC 확정 기록'에 착수 승인이 남기 전까지
 이 Issue는 구현 착수 대상이 아니다. 정책: docs/.ssot/issue-stage-contract.md
-사소한 수정(오탈자, 문서 정리)은 Objective와 AC-1 한 줄로 축약해도 된다.
+사소한 수정(오탈자, 문서 정리)은 Objective·AC-1 한 줄·'AC 확정 기록'만 남기고 나머지는 지워도 된다.
 -->
 
 ## Objective

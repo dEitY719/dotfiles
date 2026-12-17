@@ -34,7 +34,7 @@ dotfiles 는 bash/zsh 두 쉘과 다중 머신(WSL2 home / external work-pc)에�
 | D-08 | **Interactive guard 표준 형태** | 출력 산출 파일은 `case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac` 사용. 단순 형태 (`[[ $- != *i* ]] && return`) 는 bats/CI 회귀 유발 (PR #497 2건). | memory: `feedback_interactive_guard_force_init`. |
 | D-09 | **commit 메시지 strict policy** | Conventional commits + `Closes/Fixes` 만 (Refs/Resolves/See 금지). body line ≤ 72 자. | memory: `reference_commit_msg_hook_policy`. commit-msg hook 강제. |
 | D-10 | **워크트리 기반 격리 작업** | 한 conversation = 한 워크트리. `ai-worktree:spawn` / `ai-worktree:teardown` 스킬로 라이프사이클 관리. | 멀티 AI 에이전트 동시 작업 환경. |
-| D-11 | **Issue Stage 계약 (수동·최소)** | 신규 Issue 는 AC-ID·Scope·검증 방법을 명시하고 'AC 확정 기록' 승인 전 착수하지 않는다. PR 증거는 같은 HEAD SHA 기준이며 SHA 변경 시 STALE, 미실행 ≠ PASS. Mission Mode·자동 강제는 도입하지 않는다 (#2565). | `.github/ISSUE_TEMPLATE/issue.md`, `.github/pull_request_template.md`. SSOT: `docs/.ssot/issue-stage-contract.md`. 보드 상태·pr-gate·CI 게이트 불변. |
+| D-11 | **Issue Stage 계약 (수동·최소)** | 신규 Issue 는 AC-ID·Scope·검증 방법을 명시하고 (사소한 수정은 Scope 생략 가능) 'AC 확정 기록' 승인 전 착수하지 않는다. PR 증거는 같은 HEAD SHA 기준이며 SHA 변경 시 STALE, 미실행 ≠ PASS. Mission Mode·자동 강제는 도입하지 않는다 (#2565). | `.github/ISSUE_TEMPLATE/issue.md`, `.github/pull_request_template.md`. SSOT: `docs/.ssot/issue-stage-contract.md`. 보드 상태·pr-gate·CI 게이트 불변. |
 
 ## 3. 기능 요구사항 (F-XX)
 
