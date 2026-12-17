@@ -27,9 +27,8 @@ Mission Mode(설계 게이트·야간 병렬 실행)와 상태 기계 자동화�
 | In progress | 구현 중 | 보드 (스킬 경로는 자동, raw `git`/`gh` 는 수동) | `In progress` |
 | Done | AC 전부 증거로 PASS, PR 머지 | PR 'Verification Evidence' | `Done` |
 
-- Ready 판정은 보드 컬럼이 아니라 **Issue 본문 체크박스**로 남긴다. 보드 상태와
-  자동 전환 규칙은 [`github-project-board.md`](./github-project-board.md) 그대로다
-  (Issue 카드 `Backlog → In progress → Done`).
+- 보드 상태와 자동 전환 규칙은 [`github-project-board.md`](./github-project-board.md)
+  그대로다.
 - 보드의 휴면 `Ready` 컬럼 활성화는 습관이 자리 잡은 뒤 별도 검토한다. 활성화하려면
   `_gh_project_status_sync` 호출부의 `--only-from` 가드 조정이 필요하다.
 - AC 확정 기록이 비어 있는 Issue 는 구현 착수 대상이 아니다.
