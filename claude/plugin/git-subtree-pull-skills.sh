@@ -24,6 +24,12 @@
 #   that have no github.com upstream. Such a folder (when marketplaces.json does
 #   not name it) is shown as "upstream 없음" and never fetched or counted as a
 #   fetch failure.
+# - skills-upstream{,.local}.json (#2569): {"<repo>": "<owner>/<repo>" | git URL}
+#   re-points plugins/<repo> at an upstream the rules cannot reach (a fork of
+#   someone else's repo). It beats both the marketplaces.json match and the
+#   <monorepo-owner>/<repo> rule; the overlay wins per key; a bad entry is warned
+#   about and skipped. Such a fork may carry monorepo-only changes, so
+#   --on-conflict upstream|ours lists the files and asks (unless --yes) first.
 # - --on-conflict (#2561), only for a repo whose subtree merge conflicts (a clean
 #   merge keeps monorepo edits): abort (default) as above; upstream lists the
 #   files, asks (unless --yes), merges with "-X subtree=<prefix> -X theirs" and
@@ -82,8 +88,9 @@ Options:
   --plugin <r>[,<r>..]  Only these plugins/<repo>; also ones marketplaces.json lacks
                         (upstream <monorepo-owner>/<repo>). Unknown <repo>: exit 2
   --on-conflict <p>     abort (default) | upstream (adopt the upstream tree, asks
-                        unless --yes) | ours (keep monorepo hunks on conflict)
-  --yes                 Do not ask before --on-conflict upstream overwrites files
+                        unless --yes) | ours (keep monorepo hunks on conflict;
+                        asks unless --yes for a skills-upstream.json remapped repo)
+  --yes                 Do not ask before --on-conflict upstream|ours changes files
   --plugin-test         After each merge run plugins/<repo>'s package.json test
                         (npm test, 300s cap; failure only warns). Runs upstream code
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
@@ -243,6 +250,23 @@ for f in "$SCRIPT_DIR/skills-ghes-only.json" "$SCRIPT_DIR/skills-ghes-only.local
 	GHES_ONLY+="$_names"$'\n'
 done
 
+# Upstream remap (#2569): tracked + PC overlay merged per key (overlay wins).
+REMAP_FILES=()
+for f in "$SCRIPT_DIR/skills-upstream.json" "$SCRIPT_DIR/skills-upstream.local.json"; do
+	[ -e "$f" ] || continue
+	if ! jq -e 'type == "object"' "$f" >/dev/null 2>&1; then
+		ux_warning "Ignoring unreadable $f (expected a JSON object {\"<repo>\": \"<owner>/<repo>\"})"
+		continue
+	fi
+	REMAP_FILES+=("$f")
+done
+REMAP_LINES=""
+if [ ${#REMAP_FILES[@]} -gt 0 ]; then
+	# Whitespace in a key/value would break the line split: make it fail validation instead.
+	REMAP_LINES="$(jq -rs 'add | to_entries[] | "\(.key | gsub("\\s"; "?"))\t\(.value | if type == "string" then gsub("\\s"; "?") else "" end)"' \
+		"${REMAP_FILES[@]}" 2>/dev/null)"
+fi
+
 ux_header "Git Subtree Pull Skills: $MONO_DIR"
 MODE_TAG=dry-run
 $STATUS && MODE_TAG=status
@@ -280,6 +304,24 @@ fi
 TARGETS=()
 AMBIGUOUS=$'\n'
 seen=$'\n'
+# Remapped repos first: they win over every rule below. "<name>\t<value>" lines.
+REMAPPED=$'\n'
+REMAP_SRC=()
+while IFS= read -r line; do
+	[ -n "$line" ] || continue
+	name="${line%%$'\t'*}" val="${line#*$'\t'}"
+	if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [ -z "$val" ] ||
+		! url="$(_gh_ref_url "$val" github.com)"; then
+		ux_warning "skills-upstream: '$name' -> '$val' is not <owner>/<repo> or a git URL (skipped)"
+		continue
+	fi
+	# Exact on-disk folder, not a nested clone; absent on this PC = nothing to do.
+	[ -d "$MONO_DIR/$PLUGINS/$name" ] && [ ! -e "$MONO_DIR/$PLUGINS/$name/.git" ] || continue
+	seen+="$name"$'\n'
+	REMAPPED+="$name"$'\n'
+	REMAP_SRC+=("$name"$'\t'"$val")
+	TARGETS+=("$name"$'\t'"$url")
+done <<<"$REMAP_LINES"
 shopt -s nocasematch # bash 3.2 has no ${x,,}; folds the folder == repo match below
 while IFS= read -r val; do
 	# A leading dash would reach git fetch as an option.
@@ -296,6 +338,7 @@ while IFS= read -r val; do
 		dir="${dir%/}"
 		name="${dir##*/}"
 		[[ "$name" == "$repo" ]] || continue
+		[[ "$REMAPPED" != *$'\n'"$name"$'\n'* ]] || continue
 		# A nested clone (own .git) is a separate repo, not a subtree member.
 		[ ! -e "$dir/.git" ] || continue
 		if [[ "$seen" == *$'\n'"$name"$'\n'* ]]; then
@@ -373,24 +416,38 @@ if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
 	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
 fi
 
-# _confirm <name> <files> — --on-conflict upstream overwrites monorepo edits:
-# ask on the terminal (summary mode hides stdout), refuse without one.
+# _confirm <name> <files> — --on-conflict upstream|ours may overwrite monorepo
+# edits: ask on the terminal (summary mode hides stdout), refuse without one.
 _confirm() {
 	local ans
 	$YES && return 0
 	if [ ! -t 0 ] || ! { : >/dev/tty; } 2>/dev/null; then
-		ux_warning "$1: --on-conflict upstream needs --yes when not interactive (skipped)"
+		ux_warning "$1: --on-conflict $ON_CONFLICT needs --yes when not interactive (skipped)"
 		return 1
 	fi
 	{
-		ux_warning "$1: upstream 으로 덮어쓸 파일:"
+		ux_warning "$1: --on-conflict $ON_CONFLICT 로 바뀔 수 있는 파일:"
 		while IFS= read -r ans; do ux_bullet "$ans"; done <<<"$2"
 		ux_info "진행할까요? [y/N]"
 	} >/dev/tty
 	read -r ans </dev/tty || ans=""
 	case "$ans" in y | Y | yes) return 0 ;; esac
-	ux_warning "$1: upstream 채택 취소 (skipped)"
+	ux_warning "$1: --on-conflict $ON_CONFLICT 취소 (skipped)"
 	return 1
+}
+
+# _fork_ok <name> <prefix> <tip> <start> — a remapped (fork) repo may hold
+# monorepo-only changes upstream never had: list what -X ours would touch and
+# ask before merging. Not remapped: no question (the #2561 behavior).
+_fork_ok() {
+	local files
+	[[ "$REMAPPED" == *$'\n'"$1"$'\n'* ]] || return 0
+	files="$(git -C "$MONO_DIR" diff --name-only "$4:$2" "$3" 2>/dev/null)"
+	ux_info "$1: upstream 재지정 fork — 바뀌는 파일 $(grep -c . <<<"$files")개"
+	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$2/$f"; done <<<"$files"
+	_confirm "$1" "$files" || return 1
+	[ "$(git -C "$MONO_DIR" rev-parse HEAD)" = "$4" ] &&
+		[ -z "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]
 }
 
 # _adopt <name> <prefix> <tip> <url> <start> — merge with upstream winning
@@ -476,7 +533,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		conflict=false
 		if [ -n "$(git -C "$MONO_DIR" ls-files -u 2>/dev/null)" ]; then conflict=true; fi
 		_restore "$start"
-		if $conflict && [ "$ON_CONFLICT" = ours ] &&
+		if $conflict && [ "$ON_CONFLICT" = ours ] && _fork_ok "$name" "$prefix" "$tip" "$start" &&
 			git -C "$MONO_DIR" merge -q --no-ff --allow-unrelated-histories -X subtree="$prefix" -X ours \
 				-m "Merge upstream $url into $prefix (on-conflict: ours)" "$tip" >/dev/null 2>&1; then
 			ux_success "$name: merged upstream ($url, conflicts kept as monorepo)"
@@ -520,6 +577,12 @@ ux_bullet "Up to date: $UP_TO_DATE"
 ux_bullet "Fetch failed: $FAILED"
 [ "$NO_UPSTREAM" -eq 0 ] || ux_bullet "No upstream (GHES only): $NO_UPSTREAM"
 ux_bullet "Manual pull needed: ${#MANUAL[@]}"
+for r in ${REMAP_SRC[@]+"${REMAP_SRC[@]}"}; do
+	for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
+		[ "${t%%$'\t'*}" = "${r%%$'\t'*}" ] || continue
+		ux_info "${r%%$'\t'*}: ${r#*$'\t'} 와 비교 (upstream 재지정)"
+	done
+done
 if [ ${#EXCLUDED[@]} -gt 0 ]; then
 	ux_bullet "Excluded: ${#EXCLUDED[@]}"
 	ux_info "제외: ${EXCLUDED[*]} (marketplaces.json 에 없음 — --plugin <repo> 로 지정)"
