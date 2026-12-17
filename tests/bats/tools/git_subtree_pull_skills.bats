@@ -473,6 +473,10 @@ _conflict_setup() {
     assert_output --partial "Fetch failed: 0"
     refute_output --partial "e-skills: upstream fetch failed"
     refute_output --partial "제외:"
+    # --plugin narrows --status too: unnamed GHES-only repos stay out.
+    _run --status --plugin d-skills
+    assert_success
+    refute_output --partial "upstream 없음"
     # Not in either list and no upstream repo: still a warning, and --status fails.
     mkdir -p "$MONO/plugins/f-skills" && printf 'x\n' >"$MONO/plugins/f-skills/f"
     git -C "$MONO" add . && git -C "$MONO" commit -q -m f

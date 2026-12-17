@@ -321,7 +321,7 @@ for dir in "$MONO_DIR/$PLUGINS"/*/; do
 	[ ! -e "$MONO_DIR/$PLUGINS/$name/.git" ] || continue
 	[[ "$seen" != *$'\n'"$name"$'\n'* ]] || continue
 	if [[ "$GHES_ONLY" == *$'\n'"$name"$'\n'* ]]; then
-		if $STATUS || [ "$SELECTED" = $'\n' ] || [[ "$SELECTED" == *$'\n'"$name"$'\n'* ]]; then
+		if [ "$SELECTED" = $'\n' ] || [[ "$SELECTED" == *$'\n'"$name"$'\n'* ]]; then
 			ux_info "$name: upstream 없음 (GHES 전용)"
 			NO_UPSTREAM=$((NO_UPSTREAM + 1))
 		fi
