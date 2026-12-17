@@ -434,3 +434,55 @@ _conflict_setup() {
     assert_output --partial "a-skills: plugin test failed (merge kept"
     assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "v3"
 }
+
+@test "#2566: upstream owner comes from the tracked skills-monorepo.json, not the .local.json overlay" {
+    local url
+    url=$(_upstream d-skills)
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/o/"
+    printf '{"repo": "corp/skills"}\n' >"$PDIR/skills-monorepo.local.json"
+    _add d-skills "$url"
+    _upstream_commit d-skills v2
+    printf '{}\n' >"$PDIR/marketplaces.json"
+    _run --status
+    assert_success
+    assert_output --partial "d-skills: upstream changes available"
+    assert_output --partial "Fetch failed: 0"
+    _run --plugin d-skills
+    assert_success
+    assert_output --partial "d-skills: merged upstream (https://github.com/o/d-skills.git)"
+    refute_output --partial "corp/"
+}
+
+@test "#2566: a skills-ghes-only repo is 'upstream 없음', never a fetch failure; a real failure still warns" {
+    local d
+    d=$(_upstream d-skills)
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/o/"
+    _add d-skills "$d"
+    printf '{}\n' >"$PDIR/marketplaces.json"
+    printf '["e-skills"]\n' >"$PDIR/skills-ghes-only.json"
+    printf '["g-skills"]\n' >"$PDIR/skills-ghes-only.local.json"
+    for n in e-skills g-skills; do
+        mkdir -p "$MONO/plugins/$n" && printf 'x\n' >"$MONO/plugins/$n/f"
+    done
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m ghes
+    _run --status
+    assert_success
+    assert_output --partial "e-skills: upstream 없음 (GHES 전용)"
+    assert_output --partial "g-skills: upstream 없음 (GHES 전용)"
+    assert_output --partial "No upstream (GHES only): 2"
+    assert_output --partial "Fetch failed: 0"
+    refute_output --partial "e-skills: upstream fetch failed"
+    refute_output --partial "제외:"
+    # Not in either list and no upstream repo: still a warning, and --status fails.
+    mkdir -p "$MONO/plugins/f-skills" && printf 'x\n' >"$MONO/plugins/f-skills/f"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m f
+    _run --status
+    assert_failure 1
+    assert_output --partial "f-skills: upstream fetch failed"
+    assert_output --partial "Fetch failed: 1"
+    assert_output --partial "No upstream (GHES only): 2"
+    # Merge runs keep exit 0 on a fetch failure (skills-sync WARN contract).
+    _run
+    assert_success
+    assert_output --partial "e-skills: upstream 없음 (GHES 전용)"
+}
