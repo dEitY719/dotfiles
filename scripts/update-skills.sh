@@ -42,7 +42,7 @@
 # (--all-branches, --target) 외는 exit 2, 스텝 이름이면 --only 를 안내한다.
 # 요약 끝에 repo 갱신 수와 플러그인 갱신 수가 어긋난 이유를 한 줄 덧붙인다.
 # --upstream-status 는 2b 스크립트 --status (읽기 전용 표) 만 실행하고 끝난다. --plugin,
-# --on-conflict, --yes 는 2b 로만 전달되며 subtree-pull 스텝을 켠다 (#2561).
+# --on-conflict, --yes, --plugin-test 는 2b 로만 전달되며 subtree-pull 스텝을 켠다 (#2561).
 # Alias: skills-sync (shell-common/aliases/skills_sync.sh)
 
 set -euo pipefail
@@ -68,7 +68,8 @@ _us_help() {
     ux_bullet "SKILLS_SYNC_SUBTREE_PULL=1: after pull, merge each monorepo plugin's upstream repo locally (subtree-pull, opt-in, never pushes)"
     ux_bullet "--upstream-status: read-only table of each monorepo plugins/<repo> vs its upstream, then exit"
     ux_bullet "--plugin <repo>[,<repo>..]: subtree-pull only these (works without a marketplaces.json entry; unknown repo exits 2)"
-    ux_bullet "--on-conflict abort|upstream|ours [--yes]: subtree-pull conflict policy (default abort; upstream adopts the upstream tree after asking)"
+    ux_bullet "--on-conflict abort|upstream|ours [--yes]: subtree-pull policy for conflicting repos (default abort; upstream adopts the upstream tree after asking)"
+    ux_bullet "--plugin-test: after each subtree-pull merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
     ux_bullet "--jobs <N>: repos / marketplaces synced in parallel by pull and update-plugins (default 4, DOTFILES_SKILLS_JOBS)"
     ux_bullet "git-pull-skills options (passed to pull): --all-branches, --target <dir> (see: claude/plugin/git-pull-skills.sh --help)"
 }
@@ -127,7 +128,7 @@ for arg in "$@"; do
     prev="$arg"
     case "$arg" in
     --jobs | --only | --plugin | --on-conflict) ;;
-    --plugin=* | --on-conflict=* | --yes) subtree_args+=("$arg") ;;
+    --plugin=* | --on-conflict=* | --yes | --plugin-test) subtree_args+=("$arg") ;;
     --upstream-status) upstream_status=1 ;;
     --jobs=*) export DOTFILES_SKILLS_JOBS="${arg#*=}" ;;
     --only=*) only="${arg#*=}" ;;
@@ -159,6 +160,9 @@ for arg in ${subtree_args[@]+"${subtree_args[@]}"}; do
     --plugin= | --plugin=-*) _us_bad_arg "--plugin 에 repo 이름이 필요합니다" ;;
     esac
 done
+if [ ${#subtree_args[@]} -gt 0 ] && [ -n "$only" ] && [ "$only" != subtree-pull ]; then
+    _us_bad_arg "--plugin/--on-conflict/--yes/--plugin-test 는 subtree-pull 스텝 옵션입니다 (--only $only 와 함께 쓸 수 없음)"
+fi
 # Read-only status: the subtree script's own table, no sync step runs (#2561).
 if [ "$upstream_status" = 1 ]; then
     exec "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --status \

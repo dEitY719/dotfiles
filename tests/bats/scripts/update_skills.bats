@@ -938,3 +938,15 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     run cat "$CALL_LOG"
     assert_output "subtree-pull --status --target /x --plugin=a-skills"
 }
+
+@test "#2561: subtree-pull options with --only <other step> exit 2; --plugin-test is forwarded" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only pull --plugin a-skills
+    assert_failure 2
+    assert_output --partial "subtree-pull 스텝 옵션"
+    [ ! -s "$CALL_LOG" ]
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only subtree-pull --plugin-test
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --plugin-test"
+}
