@@ -43,9 +43,9 @@
 # - --status (#2561, skills-sync --upstream-status / skills-sync upstream): read-only
 #   table of every plugins/<repo>; fetches objects only, no ref/tree change, any
 #   branch. Ends with the next command (merge + push) or "모두 최신" (#2573).
-# - Local-only changes (#2573): deployable files (skills/ lib/ hooks/ commands/
-#   agents/) the monorepo changed since its last upstream import and that differ
-#   from the upstream tip. --status counts them; --on-conflict upstream would
+# - Local-only changes (#2573): files under plugins/<repo> (all of them: adoption
+#   replaces the whole folder) the monorepo changed since its last upstream import
+#   and that differ from the upstream tip. --status counts them; --on-conflict upstream would
 #   drop them, so it asks even with --yes and only --force-adopt skips that.
 # - --all-plugins (#2573, skills-sync upstream pull --all): every folder, like
 #   --status, instead of only marketplaces.json targets.
@@ -315,6 +315,9 @@ fi
 # The merge needs a clean tracked tree on a branch; untracked nested clones
 # (repos outside the monorepo, #2533) are fine.
 BRANCH="$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)"
+# The push hint names the branch a merge would land on (main unless on master).
+PUSH_BRANCH=main
+[ "$BRANCH" != master ] || PUSH_BRANCH=master
 $STATUS && BRANCH=main # read-only: any branch, any tree state
 case "$BRANCH" in
 main | master) ;;
@@ -526,21 +529,27 @@ _fork_ok() {
 	fi
 }
 
-# _local_only <prefix> <tip> [<split>] — deployable files the monorepo changed
+# _local_only <prefix> <tip> [<split>] — files under <prefix> the monorepo changed
 # since its last upstream import (merge-base of the tip with HEAD or the split
 # mirror, whichever is newer) that still differ from the tip: what adopting the
-# upstream tree would drop (#2573). No common base: every differing file counts
-# (fail closed). Prints paths relative to <prefix>, one per line.
+# upstream tree would drop (#2573). Every path counts (plugin.json, scripts/ ..),
+# since adoption replaces the whole prefix. Fail closed: no common base counts
+# every differing file, and a failed diff prints LOCAL_ONLY_UNKNOWN.
+# Prints paths relative to <prefix>, one per line.
+LOCAL_ONLY_UNKNOWN="<비교 실패 — 로컬 전용 변경 확인 불가>"
 _local_only() {
-	local cur base differ deploy=(skills lib hooks commands agents)
+	local cur base differ mine
+	# No such folder in HEAD: nothing local to lose.
 	cur="$(git -C "$MONO_DIR" rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 0
 	# --no-renames: each diff would name only one side of a rename, and the two
 	# sides never intersect, hiding a locally renamed file.
-	differ="$(git -C "$MONO_DIR" diff --no-renames --name-only "$cur" "$2" -- "${deploy[@]}" 2>/dev/null)"
+	differ="$(git -C "$MONO_DIR" diff --no-renames --name-only "$cur" "$2" 2>/dev/null)" ||
+		{ printf '%s\n' "$LOCAL_ONLY_UNKNOWN"; return 0; }
 	[ -n "$differ" ] || return 0
 	if base="$(git -C "$MONO_DIR" merge-base "$2" HEAD ${3:+"$3"} 2>/dev/null)"; then
-		comm -12 <(sort <<<"$differ") \
-			<(git -C "$MONO_DIR" diff --no-renames --name-only "$base" "$cur" -- "${deploy[@]}" 2>/dev/null | sort)
+		mine="$(git -C "$MONO_DIR" diff --no-renames --name-only "$base" "$cur" 2>/dev/null)" ||
+			{ printf '%s\n' "$LOCAL_ONLY_UNKNOWN"; return 0; }
+		comm -12 <(sort <<<"$differ") <(sort <<<"$mine")
 	else
 		printf '%s\n' "$differ"
 	fi
@@ -562,7 +571,9 @@ _adopt() {
 	if [ -n "$lo" ] && ! $FORCE_ADOPT; then
 		ux_warning "$name: 로컬 전용 변경 $(grep -c . <<<"$lo")개 — upstream 채택 시 사라집니다"
 		_bullet_files "$prefix" "$lo"
-		_confirm "$name" "$lo" strict || return 2
+		# The prompt shows every file adoption changes, local-only ones marked.
+		_confirm "$name" "$(awk 'NR == FNR { lo[$0] = 1; next } { print $0 (($0 in lo) ? "  (로컬 전용)" : "") }' \
+			<(printf '%s\n' "$lo") <(printf '%s\n' "$files"))" strict || return 2
 	else
 		_confirm "$name" "$files" || return 2
 	fi
@@ -704,7 +715,7 @@ fi
 if [ ${#MANUAL[@]} -gt 0 ]; then
 	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> <default-branch>"
 fi
-PUSH_HINT="git -C $MONO_DIR push origin $BRANCH      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
+PUSH_HINT="git -C $MONO_DIR push origin $PUSH_BRANCH      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
 if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
 	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기. 모노레포 marketplace 검증이 실패하면 직접 확인"
 	ux_bullet "병합 후:    $PUSH_HINT"
@@ -713,7 +724,7 @@ fi
 if $STATUS; then
 	if [ ${#AHEAD[@]} -gt 0 ]; then
 		ux_info "upstream 이 앞선 plugin ${#AHEAD[@]}개: $(printf '%s, ' "${AHEAD[@]}" | sed 's/, $//')"
-		ux_bullet "병합:       skills-sync upstream pull ${AHEAD[*]}${TARGET_ARG:+ --target $TARGET_ARG}"
+		ux_bullet "병합:       skills-sync upstream pull ${AHEAD[*]}${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
 		ux_bullet "병합 후:    $PUSH_HINT"
 		if [ ${#LOCAL_ONLY[@]} -gt 0 ]; then
 			ux_warning "로컬 전용 변경 있음: ${LOCAL_ONLY[*]} — 충돌 시 --adopt 는 확인을 받고, 덮어쓰려면 --force-adopt"

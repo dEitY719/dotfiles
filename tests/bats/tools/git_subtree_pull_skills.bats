@@ -284,7 +284,8 @@ _conflict_setup() {
     local tip
     _conflict_setup
     tip=$(git -C "$TEST_TEMP_HOME/up/a-skills.git" rev-parse main)
-    _run --plugin a-skills --on-conflict upstream --yes
+    # extra.txt is a local-only change: only --force-adopt overwrites it (#2573).
+    _run --plugin a-skills --on-conflict upstream --force-adopt
     assert_success
     assert_output --partial "a-skills: upstream 채택"
     assert_output --partial "plugins/a-skills/extra.txt"
@@ -408,7 +409,8 @@ _conflict_setup() {
     _conflict_setup
     run bash "$PDIR/git-subtree-pull-skills.sh" --target "$MONO" --on-conflict upstream </dev/null
     assert_success
-    assert_output --partial "needs --yes when not interactive"
+    # a.txt/extra.txt are local-only changes: refused off a terminal (#2573).
+    assert_output --partial "덮어쓰려면 --force-adopt (skipped)"
     assert_output --partial "Manual pull needed: 1"
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
     assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "local"
@@ -599,7 +601,12 @@ _fork_conflict_setup() {
         run bash "$PDIR/git-subtree-pull-skills.sh" --target "$MONO" --on-conflict "$p" </dev/null
         assert_success
         assert_output --partial "plugins/f-skills/a.txt"
-        assert_output --partial "--on-conflict $p needs --yes when not interactive"
+        # upstream also meets a local-only change (a.txt), which --yes cannot answer (#2573).
+        if [ "$p" = ours ]; then
+            assert_output --partial "--on-conflict $p needs --yes when not interactive"
+        else
+            assert_output --partial "덮어쓰려면 --force-adopt (skipped)"
+        fi
         assert_output --partial "Manual pull needed: 1"
         assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
         assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
@@ -646,6 +653,8 @@ _local_setup() {
     printf '{"a-skills": "%s"}\n' "$A" >"$PDIR/marketplaces.json"
     mkdir -p "$MONO/plugins/a-skills/skills"
     printf 'mine\n' >"$MONO/plugins/a-skills/skills/mine.md"
+    mkdir -p "$MONO/plugins/a-skills/.claude-plugin"
+    printf '{}\n' >"$MONO/plugins/a-skills/.claude-plugin/plugin.json"
     printf 'local\n' >"$MONO/plugins/a-skills/a.txt"
     git -C "$MONO" add . && git -C "$MONO" commit -q -m local
     mkdir -p "$TEST_TEMP_HOME/upwt/a-skills/skills"
@@ -655,12 +664,14 @@ _local_setup() {
     START=$(git -C "$MONO" rev-parse HEAD)
 }
 
-@test "#2573: --status counts local-only deployable changes (not upstream ones) and prints the next commands" {
+@test "#2573: --status counts local-only changes anywhere in the plugin (not upstream ones) and prints the next commands" {
     _local_setup
     _run --status
     assert_success
-    assert_output --partial "a-skills: upstream changes available — upstream 1커밋 앞섬, 로컬 전용 변경 1개"
+    assert_output --partial "a-skills: upstream changes available — upstream 1커밋 앞섬, 로컬 전용 변경 3개"
     assert_output --partial "plugins/a-skills/skills/mine.md"
+    assert_output --partial "plugins/a-skills/.claude-plugin/plugin.json"
+    assert_output --partial "plugins/a-skills/a.txt"
     refute_output --partial "plugins/a-skills/skills/theirs.md"
     assert_output --partial "upstream 이 앞선 plugin 1개: a-skills"
     assert_output --partial "병합:       skills-sync upstream pull a-skills"
@@ -686,7 +697,7 @@ _local_setup() {
     tip=$(git -C "$TEST_TEMP_HOME/up/a-skills.git" rev-parse main)
     _run --on-conflict upstream --yes
     assert_success
-    assert_output --partial "a-skills: 로컬 전용 변경 1개 — upstream 채택 시 사라집니다"
+    assert_output --partial "a-skills: 로컬 전용 변경 3개 — upstream 채택 시 사라집니다"
     assert_output --partial "덮어쓰려면 --force-adopt (skipped)"
     assert_output --partial "Manual pull needed: 1"
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
