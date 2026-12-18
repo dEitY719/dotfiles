@@ -699,6 +699,27 @@ _local_setup() {
     [ ! -e "$MONO/plugins/a-skills/skills/mine.md" ]
 }
 
+@test "#2573: a locally renamed deployable file counts as a local-only change" {
+    local url
+    url=$(_upstream a-skills)
+    mkdir -p "$TEST_TEMP_HOME/upwt/a-skills/skills"
+    printf 'same\n' >"$TEST_TEMP_HOME/upwt/a-skills/skills/old.md"
+    git -C "$TEST_TEMP_HOME/upwt/a-skills" add .
+    _upstream_commit a-skills seed
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    git -C "$MONO" mv plugins/a-skills/skills/old.md plugins/a-skills/skills/renamed.md
+    printf 'local\n' >"$MONO/plugins/a-skills/a.txt"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m local
+    _upstream_commit a-skills remote
+    START=$(git -C "$MONO" rev-parse HEAD)
+    _run --on-conflict upstream --yes
+    assert_success
+    assert_output --partial "plugins/a-skills/skills/renamed.md"
+    assert_output --partial "덮어쓰려면 --force-adopt (skipped)"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+}
+
 @test "#2573: --all-plugins reaches folders marketplaces.json lacks; bad combinations exit 2" {
     local url
     url=$(_upstream d-skills)

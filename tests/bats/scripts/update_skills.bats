@@ -994,7 +994,16 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     assert_failure 2
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull --adopt
     assert_failure 2
+    # Conflicting flags stop a full sync before clone/pull, not inside step 2b.
+    run "$FAKE_ROOT/scripts/update-skills.sh" --keep-local --force-adopt
+    assert_failure 2
+    run "$FAKE_ROOT/scripts/update-skills.sh" --all-plugins --plugin a-skills
+    assert_failure 2
     [ ! -s "$CALL_LOG" ]
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull --plugin a-skills
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --plugin=a-skills"
 }
 
 @test "#2573: --help opens with 자주 쓰는 작업 examples, before the option groups" {
