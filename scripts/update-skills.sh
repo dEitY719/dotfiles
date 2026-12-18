@@ -43,6 +43,10 @@
 # 요약 끝에 repo 갱신 수와 플러그인 갱신 수가 어긋난 이유를 한 줄 덧붙인다.
 # --upstream-status 는 2b 스크립트 --status (읽기 전용 표) 만 실행하고 끝난다. --plugin,
 # --on-conflict, --yes, --plugin-test 는 2b 로만 전달되며 subtree-pull 스텝을 켠다 (#2561).
+# 서브커맨드 (#2573): upstream = --upstream-status, upstream pull <repo>.. = --only
+# subtree-pull --plugin <repo>,.., upstream pull --all = --only subtree-pull --all-plugins.
+# --adopt = --on-conflict upstream, --keep-local = --on-conflict ours, --force-adopt 는
+# 로컬 전용 변경까지 덮어쓴다 (--yes 로는 그 확인을 건너뛰지 않는다).
 # Alias: skills-sync (shell-common/aliases/skills_sync.sh)
 
 set -euo pipefail
@@ -59,19 +63,30 @@ source "${DOTFILES_ROOT}/shell-common/tools/ux_lib/step_runner.sh"
 US_STEPS="clone pull subtree-pull setup restore-plugins update-plugins restore-check ssot"
 
 _us_help() {
-    ux_usage "skills-sync" "[-v|--verbose] [--dry-run] [--restore] [--only <step>] [git-pull-skills options]" \
+    ux_section "자주 쓰는 작업"
+    ux_bullet "skills-sync                        전체 동기화 (clone, pull, 플러그인 갱신, 점검)"
+    ux_bullet "skills-sync --restore              이 PC 에 없는 plugin 설치 포함"
+    ux_bullet "skills-sync upstream               모노레포 plugin 이 upstream 과 얼마나 다른지 확인"
+    ux_bullet "skills-sync upstream pull <repo>   upstream 변경을 모노레포로 병합 (push 는 직접)"
+    ux_usage "skills-sync" "[upstream [pull <repo>..|--all]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
         "clone -> pull -> claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh"
+    ux_section "동기화"
     ux_bullet "-v, --verbose: stream full sub-script output (SKILLS_SYNC_VERBOSE=1 is the same)"
     ux_bullet "--restore: restore missing plugins before update (default is read-only drift check only)"
     ux_bullet "--dry-run: preview clone/pull/update/check; with --restore, preview installation too; skip synthesis"
     ux_bullet "--only <step>: run just that one step — ${US_STEPS// /, }"
-    ux_bullet "SKILLS_SYNC_SUBTREE_PULL=1: after pull, merge each monorepo plugin's upstream repo locally (subtree-pull, opt-in, never pushes)"
-    ux_bullet "--upstream-status: read-only table of each monorepo plugins/<repo> vs its upstream, then exit (exit 1 if a fetch failed; GHES-only repos are not failures)"
-    ux_bullet "--plugin <repo>[,<repo>..]: subtree-pull only these (works without a marketplaces.json entry; unknown repo exits 2)"
-    ux_bullet "--on-conflict abort|upstream|ours [--yes]: subtree-pull policy for conflicting repos (default abort; upstream adopts the upstream tree after asking)"
-    ux_bullet "--plugin-test: after each subtree-pull merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
     ux_bullet "--jobs <N>: repos / marketplaces synced in parallel by pull and update-plugins (default 4, DOTFILES_SKILLS_JOBS)"
     ux_bullet "git-pull-skills options (passed to pull): --all-branches, --target <dir> (see: claude/plugin/git-pull-skills.sh --help)"
+    ux_section "upstream (모노레포 plugins/<repo> <- 각 plugin 의 upstream repo, push 안 함)"
+    ux_bullet "upstream: read-only table vs upstream + next command (exit 1 if a fetch failed; GHES-only repos are not failures)"
+    ux_bullet "upstream pull <repo>.. | --all: merge those plugins (--all: every plugin whose upstream is ahead); then git push yourself"
+    ux_bullet "--adopt: on conflict adopt the upstream tree (lists files, asks unless --yes; default is abort)"
+    ux_bullet "--force-adopt: --adopt --yes that also overwrites local-only changes (--yes alone never does)"
+    ux_bullet "--plugin-test: after each merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
+    ux_section "고급"
+    ux_bullet "--keep-local: on conflict keep the monorepo hunks (= --on-conflict ours)"
+    ux_bullet "--upstream-status, --plugin <repo>[,..], --on-conflict abort|upstream|ours, --yes, --all-plugins: the option forms of upstream / upstream pull"
+    ux_bullet "SKILLS_SYNC_SUBTREE_PULL=1: full sync also merges every monorepo plugin's upstream after pull (opt-in, never pushes)"
 }
 
 # _us_bad_arg <msg> [arg] — usage error before any side effect: exit 2. A
@@ -92,6 +107,44 @@ _us_bad_arg() {
     _us_help >&2
     exit 2
 }
+
+# Subcommand form (#2573): rewritten into the option form before parsing, so both
+# behave the same. A bare "upstream pull" names nothing to merge: usage error.
+if [ "${1:-}" = upstream ]; then
+    shift
+    if [ "${1:-}" = pull ]; then
+        shift
+        _up_repos="" _up_all=0 _up_rest=() _up_prev=""
+        for arg in "$@"; do
+            case "$_up_prev" in --target | --jobs | --only | --plugin | --on-conflict)
+                _up_rest+=("$arg")
+                _up_prev=""
+                continue
+                ;;
+            esac
+            _up_prev="$arg"
+            case "$arg" in
+            --all) _up_all=1 ;;
+            -h | --help | help) _us_help && exit 0 ;;
+            -*) _up_rest+=("$arg") ;;
+            *) _up_repos="${_up_repos:+$_up_repos,}$arg" ;;
+            esac
+        done
+        if [ -n "$_up_repos" ] && [ "$_up_all" = 1 ]; then
+            _us_bad_arg "upstream pull: <repo> 와 --all 은 함께 쓸 수 없습니다"
+        fi
+        if [ -z "$_up_repos" ] && [ "$_up_all" = 0 ]; then
+            _us_bad_arg "upstream pull 에 병합할 <repo> 또는 --all 이 필요합니다 (상태 확인: skills-sync upstream)"
+        fi
+        if [ "$_up_all" = 1 ]; then _up_rest=(--all-plugins ${_up_rest[@]+"${_up_rest[@]}"}); fi
+        set -- --only subtree-pull ${_up_repos:+"--plugin=$_up_repos"} ${_up_rest[@]+"${_up_rest[@]}"}
+    else
+        case "${1:-}" in
+        '' | -*) set -- --upstream-status "$@" ;;
+        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull <repo>.. | upstream pull --all)" ;;
+        esac
+    fi
+fi
 
 verbose="${SKILLS_SYNC_VERBOSE:-0}"
 dry_run=0
@@ -128,7 +181,9 @@ for arg in "$@"; do
     prev="$arg"
     case "$arg" in
     --jobs | --only | --plugin | --on-conflict) ;;
-    --plugin=* | --on-conflict=* | --yes | --plugin-test) subtree_args+=("$arg") ;;
+    --plugin=* | --on-conflict=* | --yes | --plugin-test | --force-adopt | --all-plugins) subtree_args+=("$arg") ;;
+    --adopt) subtree_args+=(--on-conflict=upstream) ;;
+    --keep-local) subtree_args+=(--on-conflict=ours) ;;
     --upstream-status) upstream_status=1 ;;
     --jobs=*) export DOTFILES_SKILLS_JOBS="${arg#*=}" ;;
     --only=*) only="${arg#*=}" ;;
@@ -161,7 +216,7 @@ for arg in ${subtree_args[@]+"${subtree_args[@]}"}; do
     esac
 done
 if [ ${#subtree_args[@]} -gt 0 ] && [ -n "$only" ] && [ "$only" != subtree-pull ]; then
-    _us_bad_arg "--plugin/--on-conflict/--yes/--plugin-test 는 subtree-pull 스텝 옵션입니다 (--only $only 와 함께 쓸 수 없음)"
+    _us_bad_arg "--plugin/--on-conflict/--adopt/--keep-local/--force-adopt/--yes/--plugin-test/--all-plugins 는 subtree-pull 스텝 옵션입니다 (--only $only 와 함께 쓸 수 없음)"
 fi
 # Read-only status: the subtree script's own table, no sync step runs (#2561).
 if [ "$upstream_status" = 1 ]; then
@@ -248,6 +303,7 @@ _us_digest() {
         if [ -n "$n" ] && [ "$n" != 0 ]; then
             if [ -n "$merged" ]; then
                 STEP_DIGEST="upstream 반영 $n (push 대기)"
+                _US_SUBTREE_MERGED=$n
             else
                 STEP_DIGEST="upstream 변경 있음 $n"
             fi
@@ -316,6 +372,7 @@ _us_digest() {
 # STEP_DETAIL (repo names; "<plugin>@<marketplace>[: old -> new]" lines).
 _US_PULL_N=""
 _US_PULLED=""
+_US_SUBTREE_MERGED="" # subtree-pull merges awaiting a push (#2573)
 _US_PLUG_N=""
 _US_PLUGGED=""
 
@@ -517,6 +574,10 @@ if _us_want subtree-pull; then
         "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" ${pull_args[@]+"${pull_args[@]}"} \
         ${subtree_args[@]+"${subtree_args[@]}"}
     subtree_rc=$STEP_LAST_RC
+    # Summary mode hides the sub-script's own push hint (#2573).
+    if [ -n "$_US_SUBTREE_MERGED" ]; then
+        ux_info "병합 후: 모노레포에서 git push origin main (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
+    fi
 fi
 if _us_want setup; then
     _us_step claude/setup.sh critical "${DOTFILES_ROOT}/claude/setup.sh"
