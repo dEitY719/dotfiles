@@ -634,3 +634,85 @@ _fork_conflict_setup() {
     assert_equal "$(cat "$MONO/plugins/f-skills/a.txt")" "$(printf 'local\nwip')"
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
 }
+
+
+# --- #2573: local-only changes, next-command hint, --force-adopt, --all-plugins ---
+
+# _local_setup — a-skills whose monorepo copy adds skills/mine.md (local only) and
+# conflicts on a.txt; upstream then changes a.txt and adds skills/theirs.md.
+_local_setup() {
+    A=$(_upstream a-skills)
+    _add a-skills "$A"
+    printf '{"a-skills": "%s"}\n' "$A" >"$PDIR/marketplaces.json"
+    mkdir -p "$MONO/plugins/a-skills/skills"
+    printf 'mine\n' >"$MONO/plugins/a-skills/skills/mine.md"
+    printf 'local\n' >"$MONO/plugins/a-skills/a.txt"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m local
+    mkdir -p "$TEST_TEMP_HOME/upwt/a-skills/skills"
+    printf 'theirs\n' >"$TEST_TEMP_HOME/upwt/a-skills/skills/theirs.md"
+    git -C "$TEST_TEMP_HOME/upwt/a-skills" add .
+    _upstream_commit a-skills remote
+    START=$(git -C "$MONO" rev-parse HEAD)
+}
+
+@test "#2573: --status counts local-only deployable changes (not upstream ones) and prints the next commands" {
+    _local_setup
+    _run --status
+    assert_success
+    assert_output --partial "a-skills: upstream changes available — upstream 1커밋 앞섬, 로컬 전용 변경 1개"
+    assert_output --partial "plugins/a-skills/skills/mine.md"
+    refute_output --partial "plugins/a-skills/skills/theirs.md"
+    assert_output --partial "upstream 이 앞선 plugin 1개: a-skills"
+    assert_output --partial "병합:       skills-sync upstream pull a-skills"
+    assert_output --partial "push origin main      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
+    assert_output --partial "로컬 전용 변경 있음: a-skills"
+    refute_output --partial "모두 최신"
+}
+
+@test "#2573: --status says 모두 최신 when nothing is ahead" {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    _run --status
+    assert_success
+    assert_output --partial "모두 최신"
+    refute_output --partial "병합:"
+}
+
+@test "#2573: --on-conflict upstream --yes never drops local-only changes; --force-adopt does" {
+    local tip
+    _local_setup
+    tip=$(git -C "$TEST_TEMP_HOME/up/a-skills.git" rev-parse main)
+    _run --on-conflict upstream --yes
+    assert_success
+    assert_output --partial "a-skills: 로컬 전용 변경 1개 — upstream 채택 시 사라집니다"
+    assert_output --partial "덮어쓰려면 --force-adopt (skipped)"
+    assert_output --partial "Manual pull needed: 1"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    assert_equal "$(cat "$MONO/plugins/a-skills/skills/mine.md")" "mine"
+    _run --force-adopt
+    assert_success
+    assert_output --partial "a-skills: merged upstream ($A, upstream tree adopted)"
+    assert_output --partial "push origin main"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD:plugins/a-skills)" "$(git -C "$MONO" rev-parse "$tip^{tree}")"
+    [ ! -e "$MONO/plugins/a-skills/skills/mine.md" ]
+}
+
+@test "#2573: --all-plugins reaches folders marketplaces.json lacks; bad combinations exit 2" {
+    local url
+    url=$(_upstream d-skills)
+    git config --global url."file://$TEST_TEMP_HOME/up/".insteadOf "https://github.com/o/"
+    _add d-skills "$url"
+    _upstream_commit d-skills v2
+    printf '{}\n' >"$PDIR/marketplaces.json"
+    _run --all-plugins --plugin d-skills
+    assert_failure 2
+    _run --force-adopt --on-conflict ours
+    assert_failure 2
+    _run --all-plugins
+    assert_success
+    refute_output --partial "제외:"
+    assert_output --partial "d-skills: merged upstream"
+    assert_equal "$(cat "$MONO/plugins/d-skills/a.txt")" "v2"
+}

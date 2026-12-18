@@ -950,3 +950,71 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     run cat "$CALL_LOG"
     assert_output "subtree-pull --plugin-test"
 }
+
+
+# --- #2573: upstream subcommand, --adopt/--keep-local/--force-adopt, help, push hint ---
+
+@test "#2573: skills-sync upstream is --upstream-status; unknown upstream word exits 2" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream --target /x
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --status --target /x"
+    : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream bogus
+    assert_failure 2
+    assert_output --partial "알 수 없는 upstream 명령: bogus"
+    [ ! -s "$CALL_LOG" ]
+}
+
+@test "#2573: upstream pull <repo>.. / --all map onto the subtree-pull option form" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills b-skills --adopt --yes
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --plugin=a-skills,b-skills --on-conflict=upstream --yes"
+    : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull --all --force-adopt --target /x
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --target /x --all-plugins --force-adopt"
+    : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only subtree-pull --keep-local
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --on-conflict=ours"
+}
+
+@test "#2573: bare upstream pull, or <repo> with --all, is a usage error that runs nothing" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull
+    assert_failure 2
+    assert_output --partial "upstream pull 에 병합할 <repo> 또는 --all 이 필요합니다"
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills --all
+    assert_failure 2
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull --adopt
+    assert_failure 2
+    [ ! -s "$CALL_LOG" ]
+}
+
+@test "#2573: --help opens with 자주 쓰는 작업 examples, before the option groups" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" --help
+    assert_success
+    assert_output --partial "skills-sync upstream pull <repo>"
+    [ "$(grep -n '자주 쓰는 작업' <<<"$output" | head -1 | cut -d: -f1)" -lt "$(grep -n 'Usage' <<<"$output" | head -1 | cut -d: -f1)" ]
+    assert_output --partial "--force-adopt"
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull --help
+    assert_success
+    assert_output --partial "자주 쓰는 작업"
+    [ ! -s "$CALL_LOG" ]
+}
+
+@test "#2573: a subtree-pull merge is followed by the push hint in summary mode" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\n  * Upstream merged: 1\n  * Manual pull needed: 0\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills
+    assert_success
+    assert_output --partial "upstream 반영 1 (push 대기)"
+    assert_output --partial "병합 후: 모노레포에서 git push origin main"
+}
