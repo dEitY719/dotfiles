@@ -133,7 +133,7 @@ if [ "${1:-}" = upstream ]; then
         if [ -n "$_up_repos" ] && [ "$_up_all" = 1 ]; then
             _us_bad_arg "upstream pull: <repo> 와 --all 은 함께 쓸 수 없습니다"
         fi
-        if [ -z "$_up_repos" ] && [ "$_up_all" = 0 ]; then
+        if [ -z "$_up_repos" ] && [ "$_up_all" = 0 ] && [[ " ${_up_rest[*]-} " != *" --plugin"[=\ ]* ]]; then
             _us_bad_arg "upstream pull 에 병합할 <repo> 또는 --all 이 필요합니다 (상태 확인: skills-sync upstream)"
         fi
         if [ "$_up_all" = 1 ]; then _up_rest=(--all-plugins ${_up_rest[@]+"${_up_rest[@]}"}); fi
@@ -215,6 +215,14 @@ for arg in ${subtree_args[@]+"${subtree_args[@]}"}; do
     --plugin= | --plugin=-*) _us_bad_arg "--plugin 에 repo 이름이 필요합니다" ;;
     esac
 done
+# The subtree script rejects these too, but only after clone and pull have run.
+_us_joined=" ${subtree_args[*]-} "
+if [[ $_us_joined == *" --force-adopt "* && $_us_joined == *" --on-conflict=ours "* ]]; then
+    _us_bad_arg "--force-adopt 와 --keep-local 은 함께 쓸 수 없습니다"
+fi
+if [[ $_us_joined == *" --all-plugins "* && $_us_joined == *" --plugin="* ]]; then
+    _us_bad_arg "--all-plugins 와 --plugin 은 함께 쓸 수 없습니다"
+fi
 if [ ${#subtree_args[@]} -gt 0 ] && [ -n "$only" ] && [ "$only" != subtree-pull ]; then
     _us_bad_arg "--plugin/--on-conflict/--adopt/--keep-local/--force-adopt/--yes/--plugin-test/--all-plugins 는 subtree-pull 스텝 옵션입니다 (--only $only 와 함께 쓸 수 없음)"
 fi

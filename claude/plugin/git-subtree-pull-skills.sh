@@ -77,6 +77,7 @@ if [ -r "$GH_HOST_LIB" ]; then
 fi
 
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
+TARGET_ARG="" # an explicit --target, repeated in the --status next command
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
 DRY_RUN=false
 STATUS=false
@@ -161,10 +162,10 @@ while [ $# -gt 0 ]; do
 			ux_error "--target requires a directory argument."
 			exit 2
 		fi
-		TARGET_DIR="$2"
+		TARGET_DIR="$2" TARGET_ARG="$2"
 		shift
 		;;
-	--target=*) TARGET_DIR="${1#*=}" ;;
+	--target=*) TARGET_DIR="${1#*=}" TARGET_ARG="${1#*=}" ;;
 	-h | --help | help)
 		_usage
 		exit 0
@@ -373,8 +374,10 @@ while IFS= read -r line; do
 	TARGETS+=("$name"$'\t'"$url")
 done <<<"$REMAP_LINES"
 # A bad value with no valid fallback: skip the folder rather than guess its upstream.
+SKIPPED=false # a folder left uncompared: --status must not say all are current
 while IFS= read -r name; do
 	[ -n "$name" ] && [[ "$REMAPPED" != *$'\n'"$name"$'\n'* ]] || continue
+	! _subtree_folder "$name" || SKIPPED=true
 	REMAPPED+="$name"$'\n'
 	seen+="$name"$'\n'
 done <<<"$BAD"
@@ -506,7 +509,7 @@ _confirm() {
 _fork_ok() {
 	local files
 	[[ "$REMAPPED" == *$'\n'"$1"$'\n'* ]] || return 0
-	files="$(git -C "$MONO_DIR" diff --name-only "$4:$2" "$3" 2>/dev/null)"
+	files="$(git -C "$MONO_DIR" diff --no-renames --name-only "$4:$2" "$3" 2>/dev/null)"
 	ux_info "$1: upstream 재지정 fork — upstream 과 다른 파일 $(grep -c . <<<"$files")개"
 	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$2/$f"; done <<<"$files"
 	_confirm "$1" "$files" || return 1
@@ -525,11 +528,13 @@ _fork_ok() {
 _local_only() {
 	local cur base differ
 	cur="$(git -C "$MONO_DIR" rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 0
-	differ="$(git -C "$MONO_DIR" diff --name-only "$cur" "$2" -- skills lib hooks commands agents 2>/dev/null)"
+	# --no-renames: each diff would name only one side of a rename, and the two
+	# sides never intersect, hiding a locally renamed file.
+	differ="$(git -C "$MONO_DIR" diff --no-renames --name-only "$cur" "$2" -- skills lib hooks commands agents 2>/dev/null)"
 	[ -n "$differ" ] || return 0
 	if base="$(git -C "$MONO_DIR" merge-base "$2" HEAD ${3:+"$3"} 2>/dev/null)"; then
 		comm -12 <(sort <<<"$differ") \
-			<(git -C "$MONO_DIR" diff --name-only "$base" "$cur" -- skills lib hooks commands agents 2>/dev/null | sort)
+			<(git -C "$MONO_DIR" diff --no-renames --name-only "$base" "$cur" -- skills lib hooks commands agents 2>/dev/null | sort)
 	else
 		printf '%s\n' "$differ"
 	fi
@@ -540,7 +545,7 @@ _local_only() {
 # commit: -X theirs keeps monorepo-only lines/files, which the issue rules out.
 _adopt() {
 	local name="$1" prefix="$2" tip="$3" url="$4" start="$5" files lo
-	files="$(git -C "$MONO_DIR" diff --name-only "$start:$prefix" "$tip" 2>/dev/null)"
+	files="$(git -C "$MONO_DIR" diff --no-renames --name-only "$start:$prefix" "$tip" 2>/dev/null)"
 	ux_info "$name: upstream 채택 — 바뀌는 파일 $(grep -c . <<<"$files")개"
 	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$prefix/$f"; done <<<"$files"
 	# rc 2 = nothing touched, so the caller must not roll back: the prompt may
@@ -693,7 +698,7 @@ fi
 if [ ${#MANUAL[@]} -gt 0 ]; then
 	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> <default-branch>"
 fi
-PUSH_HINT="git -C $MONO_DIR push origin main      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
+PUSH_HINT="git -C $MONO_DIR push origin $BRANCH      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
 if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
 	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기. 모노레포 marketplace 검증이 실패하면 직접 확인"
 	ux_bullet "병합 후:    $PUSH_HINT"
@@ -702,12 +707,12 @@ fi
 if $STATUS; then
 	if [ ${#AHEAD[@]} -gt 0 ]; then
 		ux_info "upstream 이 앞선 plugin ${#AHEAD[@]}개: $(printf '%s, ' "${AHEAD[@]}" | sed 's/, $//')"
-		ux_bullet "병합:       skills-sync upstream pull ${AHEAD[*]}"
+		ux_bullet "병합:       skills-sync upstream pull ${AHEAD[*]}${TARGET_ARG:+ --target $TARGET_ARG}"
 		ux_bullet "병합 후:    $PUSH_HINT"
 		if [ ${#LOCAL_ONLY[@]} -gt 0 ]; then
 			ux_warning "로컬 전용 변경 있음: ${LOCAL_ONLY[*]} — 충돌 시 --adopt 는 확인을 받고, 덮어쓰려면 --force-adopt"
 		fi
-	elif [ "$FAILED" -eq 0 ]; then
+	elif [ "$FAILED" -eq 0 ] && [ "$AMBIGUOUS" = $'\n' ] && ! $SKIPPED; then
 		ux_success "모두 최신"
 	fi
 fi
