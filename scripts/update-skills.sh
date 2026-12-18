@@ -125,7 +125,10 @@ if [ "${1:-}" = upstream ]; then
             _up_prev="$arg"
             case "$arg" in
             --all) _up_all=1 ;;
-            -h | --help | help) _us_help && exit 0 ;;
+            -h | --help | help)
+                _us_help
+                exit 0
+                ;;
             -*) _up_rest+=("$arg") ;;
             *) _up_repos="${_up_repos:+$_up_repos,}$arg" ;;
             esac
