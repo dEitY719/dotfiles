@@ -40,8 +40,15 @@
 #   files, asks (unless --yes), merges with "-X subtree=<prefix> -X theirs" and
 #   forces plugins/<repo> to the upstream tip's tree (verified); ours re-merges
 #   with "-X ours". --plugin-test (opt-in) runs the plugin's npm test after a merge.
-# - --status (#2561, skills-sync --upstream-status): read-only table of every
-#   plugins/<repo>; fetches objects only, no ref/tree change, any branch.
+# - --status (#2561, skills-sync --upstream-status / skills-sync upstream): read-only
+#   table of every plugins/<repo>; fetches objects only, no ref/tree change, any
+#   branch. Ends with the next command (merge + push) or "모두 최신" (#2573).
+# - Local-only changes (#2573): files under plugins/<repo> (all of them: adoption
+#   replaces the whole folder) the monorepo changed since its last upstream import
+#   and that differ from the upstream tip. --status counts them; --on-conflict upstream would
+#   drop them, so it asks even with --yes and only --force-adopt skips that.
+# - --all-plugins (#2573, skills-sync upstream pull --all): every folder, like
+#   --status, instead of only marketplaces.json targets.
 # Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
 set -uo pipefail
 
@@ -70,12 +77,15 @@ if [ -r "$GH_HOST_LIB" ]; then
 fi
 
 TARGET_DIR="${SKILLS_DIR:-$HOME/para/project/skills}"
+TARGET_ARG="" # an explicit --target, repeated in the --status next command
 MANIFEST="$SCRIPT_DIR/marketplaces.json"
 DRY_RUN=false
 STATUS=false
 PLUGIN_TEST=false
 ON_CONFLICT=abort
 YES=false
+FORCE_ADOPT=false
+ALL_PLUGINS=false
 SELECTED=$'\n'
 
 _usage() {
@@ -96,6 +106,9 @@ Options:
                         unless --yes) | ours (keep monorepo hunks on conflict;
                         asks unless --yes for a skills-upstream.json remapped repo)
   --yes                 Do not ask before --on-conflict upstream|ours changes files
+                        (never skips the local-only-change question: --force-adopt)
+  --force-adopt         --on-conflict upstream --yes, also overwriting local-only changes
+  --all-plugins         Every plugins/<repo> like --status, not only marketplaces.json ones
   --plugin-test         After each merge run plugins/<repo>'s package.json test
                         (npm test, 300s cap; failure only warns). Runs upstream code
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
@@ -110,6 +123,8 @@ while [ $# -gt 0 ]; do
 	--all-branches) ;;
 	--status) STATUS=true DRY_RUN=true ;;
 	--yes) YES=true ;;
+	--force-adopt) FORCE_ADOPT=true ;;
+	--all-plugins) ALL_PLUGINS=true ;;
 	--plugin-test) PLUGIN_TEST=true ;;
 	--plugin | --on-conflict)
 		if [ -z "${2:-}" ]; then
@@ -147,10 +162,10 @@ while [ $# -gt 0 ]; do
 			ux_error "--target requires a directory argument."
 			exit 2
 		fi
-		TARGET_DIR="$2"
+		TARGET_DIR="$2" TARGET_ARG="$2"
 		shift
 		;;
-	--target=*) TARGET_DIR="${1#*=}" ;;
+	--target=*) TARGET_DIR="${1#*=}" TARGET_ARG="${1#*=}" ;;
 	-h | --help | help)
 		_usage
 		exit 0
@@ -163,6 +178,18 @@ while [ $# -gt 0 ]; do
 	esac
 	shift
 done
+
+if $FORCE_ADOPT; then
+	case "$ON_CONFLICT" in abort | upstream) ON_CONFLICT=upstream YES=true ;; *)
+		ux_error "--force-adopt adopts the upstream tree: it cannot go with --on-conflict $ON_CONFLICT"
+		exit 2
+		;;
+	esac
+fi
+if $ALL_PLUGINS && [ "$SELECTED" != $'\n' ]; then
+	ux_error "--all-plugins and --plugin cannot be used together"
+	exit 2
+fi
 
 if ! command -v _gh_ref_url >/dev/null 2>&1; then
 	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build upstream URLs."
@@ -288,6 +315,9 @@ fi
 # The merge needs a clean tracked tree on a branch; untracked nested clones
 # (repos outside the monorepo, #2533) are fine.
 BRANCH="$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)"
+# The push hint names the branch a merge would land on (main unless on master).
+PUSH_BRANCH=main
+[ "$BRANCH" != master ] || PUSH_BRANCH=master
 $STATUS && BRANCH=main # read-only: any branch, any tree state
 case "$BRANCH" in
 main | master) ;;
@@ -347,8 +377,10 @@ while IFS= read -r line; do
 	TARGETS+=("$name"$'\t'"$url")
 done <<<"$REMAP_LINES"
 # A bad value with no valid fallback: skip the folder rather than guess its upstream.
+SKIPPED=false # a folder left uncompared: --status must not say all are current
 while IFS= read -r name; do
 	[ -n "$name" ] && [[ "$REMAPPED" != *$'\n'"$name"$'\n'* ]] || continue
+	! _subtree_folder "$name" || SKIPPED=true
 	REMAPPED+="$name"$'\n'
 	seen+="$name"$'\n'
 done <<<"$BAD"
@@ -400,7 +432,7 @@ for dir in "$MONO_DIR/$PLUGINS"/*/; do
 		fi
 		continue
 	fi
-	if $STATUS || [[ "$SELECTED" == *$'\n'"$name"$'\n'* ]]; then
+	if $STATUS || $ALL_PLUGINS || [[ "$SELECTED" == *$'\n'"$name"$'\n'* ]]; then
 		url="$(_gh_ref_url "$MONO_OWNER/$name" github.com)" || continue
 		TARGETS+=("$name"$'\t'"$url")
 	elif [ "$SELECTED" = $'\n' ]; then
@@ -420,6 +452,8 @@ MERGED=0
 UP_TO_DATE=0
 FAILED=0
 MANUAL=()
+AHEAD=()     # --status: plugins whose upstream is ahead (#2573)
+LOCAL_ONLY=() # --status: of those, the ones with local-only changes
 
 # Cap each fetch like git-pull-skills.sh: an unreachable host must not hang the
 # whole skills-sync. shortcut: no retry/backoff, add one if the network is flaky.
@@ -446,13 +480,24 @@ if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
 	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
 fi
 
-# _confirm <name> <files> — --on-conflict upstream|ours may overwrite monorepo
-# edits: ask on the terminal (summary mode hides stdout), refuse without one.
+# _bullet_files <prefix> <lines> — one bullet per non-empty path, as <prefix>/<path>.
+_bullet_files() {
+	local f
+	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$1/$f"; done <<<"$2"
+}
+
+# _confirm <name> <files> [strict] — --on-conflict upstream|ours may overwrite
+# monorepo edits: ask on the terminal (summary mode hides stdout), refuse without
+# one. strict (local-only changes, #2573): --yes does not answer it.
 _confirm() {
 	local ans
-	$YES && return 0
+	[ "${3:-}" = strict ] || ! $YES || return 0
 	if [ ! -t 0 ] || ! { : >/dev/tty; } 2>/dev/null; then
-		ux_warning "$1: --on-conflict $ON_CONFLICT needs --yes when not interactive (skipped)"
+		if [ "${3:-}" = strict ]; then
+			ux_warning "$1: 로컬 전용 변경이 있어 확인 없이 채택하지 않습니다 — 덮어쓰려면 --force-adopt (skipped)"
+		else
+			ux_warning "$1: --on-conflict $ON_CONFLICT needs --yes when not interactive (skipped)"
+		fi
 		return 1
 	fi
 	{
@@ -473,9 +518,9 @@ _confirm() {
 _fork_ok() {
 	local files
 	[[ "$REMAPPED" == *$'\n'"$1"$'\n'* ]] || return 0
-	files="$(git -C "$MONO_DIR" diff --name-only "$4:$2" "$3" 2>/dev/null)"
+	files="$(git -C "$MONO_DIR" diff --no-renames --name-only "$4:$2" "$3" 2>/dev/null)"
 	ux_info "$1: upstream 재지정 fork — upstream 과 다른 파일 $(grep -c . <<<"$files")개"
-	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$2/$f"; done <<<"$files"
+	_bullet_files "$2" "$files"
 	_confirm "$1" "$files" || return 1
 	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$4" ] ||
 		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
@@ -484,17 +529,54 @@ _fork_ok() {
 	fi
 }
 
+# _local_only <prefix> <tip> [<split>] — files under <prefix> the monorepo changed
+# since its last upstream import (merge-base of the tip with HEAD or the split
+# mirror, whichever is newer) that still differ from the tip: what adopting the
+# upstream tree would drop (#2573). Every path counts (plugin.json, scripts/ ..),
+# since adoption replaces the whole prefix. Fail closed: no common base counts
+# every differing file, and a failed diff prints LOCAL_ONLY_UNKNOWN.
+# Prints paths relative to <prefix>, one per line.
+LOCAL_ONLY_UNKNOWN="<비교 실패 — 로컬 전용 변경 확인 불가>"
+_local_only() {
+	local cur base differ mine
+	# No such folder in HEAD: nothing local to lose.
+	cur="$(git -C "$MONO_DIR" rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 0
+	# --no-renames: each diff would name only one side of a rename, and the two
+	# sides never intersect, hiding a locally renamed file.
+	differ="$(git -C "$MONO_DIR" diff --no-renames --name-only "$cur" "$2" 2>/dev/null)" ||
+		{ printf '%s\n' "$LOCAL_ONLY_UNKNOWN"; return 0; }
+	[ -n "$differ" ] || return 0
+	if base="$(git -C "$MONO_DIR" merge-base "$2" HEAD ${3:+"$3"} 2>/dev/null)"; then
+		mine="$(git -C "$MONO_DIR" diff --no-renames --name-only "$base" "$cur" 2>/dev/null)" ||
+			{ printf '%s\n' "$LOCAL_ONLY_UNKNOWN"; return 0; }
+		comm -12 <(sort <<<"$differ") <(sort <<<"$mine")
+	else
+		printf '%s\n' "$differ"
+	fi
+}
+
 # _adopt <name> <prefix> <tip> <url> <start> — merge with upstream winning
 # conflicts, then make <prefix> exactly the upstream tree in the same merge
 # commit: -X theirs keeps monorepo-only lines/files, which the issue rules out.
 _adopt() {
-	local name="$1" prefix="$2" tip="$3" url="$4" start="$5" files
-	files="$(git -C "$MONO_DIR" diff --name-only "$start:$prefix" "$tip" 2>/dev/null)"
+	local name="$1" prefix="$2" tip="$3" url="$4" start="$5" files lo
+	files="$(git -C "$MONO_DIR" diff --no-renames --name-only "$start:$prefix" "$tip" 2>/dev/null)"
 	ux_info "$name: upstream 채택 — 바뀌는 파일 $(grep -c . <<<"$files")개"
-	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$prefix/$f"; done <<<"$files"
+	_bullet_files "$prefix" "$files"
 	# rc 2 = nothing touched, so the caller must not roll back: the prompt may
 	# have waited long enough for the user to edit or commit in the monorepo.
-	_confirm "$name" "$files" || return 2
+	# The upstream tree replaces the prefix, so local-only changes are lost: --yes
+	# does not answer for them, only --force-adopt does (#2573).
+	lo="$(_local_only "$prefix" "$tip" "$split")"
+	if [ -n "$lo" ] && ! $FORCE_ADOPT; then
+		ux_warning "$name: 로컬 전용 변경 $(grep -c . <<<"$lo")개 — upstream 채택 시 사라집니다"
+		_bullet_files "$prefix" "$lo"
+		# The prompt shows every file adoption changes, local-only ones marked.
+		_confirm "$name" "$(awk 'NR == FNR { lo[$0] = 1; next } { print $0 (($0 in lo) ? "  (로컬 전용)" : "") }' \
+			<(printf '%s\n' "$lo") <(printf '%s\n' "$files"))" strict || return 2
+	else
+		_confirm "$name" "$files" || return 2
+	fi
 	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$start" ] ||
 		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
 		ux_warning "$name: monorepo changed while waiting for confirmation (skipped)"
@@ -554,7 +636,15 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	fi
 	if $DRY_RUN; then
 		ahead="$(git -C "$MONO_DIR" rev-list --count "$tip" --not HEAD ${split:+"$split"} 2>/dev/null || echo "?")"
-		ux_info "$name: upstream changes available — upstream ${ahead}커밋 앞섬 ($MODE_TAG)"
+		lo="$(_local_only "$prefix" "$tip" "$split")"
+		if [ -n "$lo" ]; then
+			ux_warning "$name: upstream changes available — upstream ${ahead}커밋 앞섬, 로컬 전용 변경 $(grep -c . <<<"$lo")개 ($MODE_TAG)"
+			_bullet_files "$prefix" "$lo"
+			LOCAL_ONLY+=("$name")
+		else
+			ux_info "$name: upstream changes available — upstream ${ahead}커밋 앞섬 ($MODE_TAG)"
+		fi
+		AHEAD+=("$name")
 		MERGED=$((MERGED + 1))
 		continue
 	fi
@@ -625,8 +715,23 @@ fi
 if [ ${#MANUAL[@]} -gt 0 ]; then
 	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> <default-branch>"
 fi
+PUSH_HINT="git -C $MONO_DIR push origin $PUSH_BRANCH      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
 if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
-	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기 (git -C $MONO_DIR push). 모노레포 marketplace 검증이 실패하면 직접 확인"
+	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기. 모노레포 marketplace 검증이 실패하면 직접 확인"
+	ux_bullet "병합 후:    $PUSH_HINT"
+fi
+# --status ends with the command to run next (#2573).
+if $STATUS; then
+	if [ ${#AHEAD[@]} -gt 0 ]; then
+		ux_info "upstream 이 앞선 plugin ${#AHEAD[@]}개: $(printf '%s, ' "${AHEAD[@]}" | sed 's/, $//')"
+		ux_bullet "병합:       skills-sync upstream pull ${AHEAD[*]}${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+		ux_bullet "병합 후:    $PUSH_HINT"
+		if [ ${#LOCAL_ONLY[@]} -gt 0 ]; then
+			ux_warning "로컬 전용 변경 있음: ${LOCAL_ONLY[*]} — 충돌 시 --adopt 는 확인을 받고, 덮어쓰려면 --force-adopt"
+		fi
+	elif [ "$FAILED" -eq 0 ] && [ "$AMBIGUOUS" = $'\n' ] && ! $SKIPPED; then
+		ux_success "모두 최신"
+	fi
 fi
 # --status is a report: a real fetch error is its failure. Merge runs keep
 # exit 0 (skills-sync treats per-repo problems as WARN, only a broken run fails).
