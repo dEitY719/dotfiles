@@ -477,6 +477,12 @@ if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
 	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
 fi
 
+# _bullet_files <prefix> <lines> — one bullet per non-empty path, as <prefix>/<path>.
+_bullet_files() {
+	local f
+	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$1/$f"; done <<<"$2"
+}
+
 # _confirm <name> <files> [strict] — --on-conflict upstream|ours may overwrite
 # monorepo edits: ask on the terminal (summary mode hides stdout), refuse without
 # one. strict (local-only changes, #2573): --yes does not answer it.
@@ -511,7 +517,7 @@ _fork_ok() {
 	[[ "$REMAPPED" == *$'\n'"$1"$'\n'* ]] || return 0
 	files="$(git -C "$MONO_DIR" diff --no-renames --name-only "$4:$2" "$3" 2>/dev/null)"
 	ux_info "$1: upstream 재지정 fork — upstream 과 다른 파일 $(grep -c . <<<"$files")개"
-	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$2/$f"; done <<<"$files"
+	_bullet_files "$2" "$files"
 	_confirm "$1" "$files" || return 1
 	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$4" ] ||
 		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
@@ -526,15 +532,15 @@ _fork_ok() {
 # upstream tree would drop (#2573). No common base: every differing file counts
 # (fail closed). Prints paths relative to <prefix>, one per line.
 _local_only() {
-	local cur base differ
+	local cur base differ deploy=(skills lib hooks commands agents)
 	cur="$(git -C "$MONO_DIR" rev-parse -q --verify "HEAD:$1" 2>/dev/null)" || return 0
 	# --no-renames: each diff would name only one side of a rename, and the two
 	# sides never intersect, hiding a locally renamed file.
-	differ="$(git -C "$MONO_DIR" diff --no-renames --name-only "$cur" "$2" -- skills lib hooks commands agents 2>/dev/null)"
+	differ="$(git -C "$MONO_DIR" diff --no-renames --name-only "$cur" "$2" -- "${deploy[@]}" 2>/dev/null)"
 	[ -n "$differ" ] || return 0
 	if base="$(git -C "$MONO_DIR" merge-base "$2" HEAD ${3:+"$3"} 2>/dev/null)"; then
 		comm -12 <(sort <<<"$differ") \
-			<(git -C "$MONO_DIR" diff --no-renames --name-only "$base" "$cur" -- skills lib hooks commands agents 2>/dev/null | sort)
+			<(git -C "$MONO_DIR" diff --no-renames --name-only "$base" "$cur" -- "${deploy[@]}" 2>/dev/null | sort)
 	else
 		printf '%s\n' "$differ"
 	fi
@@ -547,7 +553,7 @@ _adopt() {
 	local name="$1" prefix="$2" tip="$3" url="$4" start="$5" files lo
 	files="$(git -C "$MONO_DIR" diff --no-renames --name-only "$start:$prefix" "$tip" 2>/dev/null)"
 	ux_info "$name: upstream 채택 — 바뀌는 파일 $(grep -c . <<<"$files")개"
-	while IFS= read -r f; do [ -z "$f" ] || ux_bullet "$prefix/$f"; done <<<"$files"
+	_bullet_files "$prefix" "$files"
 	# rc 2 = nothing touched, so the caller must not roll back: the prompt may
 	# have waited long enough for the user to edit or commit in the monorepo.
 	# The upstream tree replaces the prefix, so local-only changes are lost: --yes
@@ -555,7 +561,7 @@ _adopt() {
 	lo="$(_local_only "$prefix" "$tip" "$split")"
 	if [ -n "$lo" ] && ! $FORCE_ADOPT; then
 		ux_warning "$name: 로컬 전용 변경 $(grep -c . <<<"$lo")개 — upstream 채택 시 사라집니다"
-		while IFS= read -r f; do ux_bullet "$prefix/$f"; done <<<"$lo"
+		_bullet_files "$prefix" "$lo"
 		_confirm "$name" "$lo" strict || return 2
 	else
 		_confirm "$name" "$files" || return 2
@@ -622,7 +628,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		lo="$(_local_only "$prefix" "$tip" "$split")"
 		if [ -n "$lo" ]; then
 			ux_warning "$name: upstream changes available — upstream ${ahead}커밋 앞섬, 로컬 전용 변경 $(grep -c . <<<"$lo")개 ($MODE_TAG)"
-			while IFS= read -r f; do ux_bullet "$prefix/$f"; done <<<"$lo"
+			_bullet_files "$prefix" "$lo"
 			LOCAL_ONLY+=("$name")
 		else
 			ux_info "$name: upstream changes available — upstream ${ahead}커밋 앞섬 ($MODE_TAG)"
