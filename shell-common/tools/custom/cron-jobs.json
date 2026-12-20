@@ -2,8 +2,7 @@
   "defaults": {
     "env": {
       "PATH": "$HOME/.npm-global/bin:$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin",
-      "CLAUDE_ENABLED_ACCOUNTS": "personal work work1",
-      "CLAUDE_DEFAULT_ACCOUNT": "work1"
+      "CLAUDE_ENABLED_ACCOUNTS": "personal work work1"
     }
   },
   "jobs": [

@@ -73,8 +73,9 @@ aicron_run_rollover() {
 # Steps 4-8 for job <1> (<2> = its script, <3> = 1 when the state dir is
 # usable and the run may be logged and recorded).
 aicron_run_exec() {
-    local _job _script _rec _log _start _end _rc _stamp _envfile _argfile _kv _k _a
+    local _job _script _rec _log _start _end _rc _stamp _envfile _argfile _kv _k _a _acct
     _job="$1"
+    _acct=""
     _script="$2"
     _rec="$3"
 
@@ -110,8 +111,19 @@ aicron_run_exec() {
         case "${_k}" in
         *[!A-Za-z0-9_]*) continue ;;
         esac
+        case "${_kv}" in
+        CLAUDE_DEFAULT_ACCOUNT=?*) _acct=pinned ;;
+        esac
         set -- "$@" "${_kv}"
     done <"${_envfile}"
+    # #2576: no account pinned by the manifest -> the one `claude-accounts`
+    # default stored in claude.local.sh, so switching accounts needs no commit.
+    if [ -z "${_acct}" ] && [ -r "${SHELL_COMMON}/lib/claude_default_account.sh" ]; then
+        # shellcheck source=/dev/null
+        . "${SHELL_COMMON}/lib/claude_default_account.sh"
+        _acct=$(_claude_default_account "${SHELL_COMMON}")
+        [ -z "${_acct}" ] || set -- "$@" "CLAUDE_DEFAULT_ACCOUNT=${_acct}"
+    fi
     set -- "$@" "${_script}"
     while IFS= read -r _a; do
         set -- "$@" "${_a}"
