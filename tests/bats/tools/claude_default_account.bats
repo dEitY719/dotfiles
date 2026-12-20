@@ -121,7 +121,9 @@ EOF
   "jobs": [
     { "name": "free", "script": "${_WORK_DIR}/job.sh", "schedule": "* * * * *", "args": [], "env": {} },
     { "name": "pinned", "script": "${_WORK_DIR}/job.sh", "schedule": "* * * * *", "args": [],
-      "env": { "CLAUDE_DEFAULT_ACCOUNT": "personal" } }
+      "env": { "CLAUDE_DEFAULT_ACCOUNT": "personal" } },
+    { "name": "emptypin", "script": "${_WORK_DIR}/job.sh", "schedule": "* * * * *", "args": [],
+      "env": { "CLAUDE_DEFAULT_ACCOUNT": "" } }
   ] }
 EOF
 }
@@ -141,10 +143,25 @@ _aicron_run() {
     echo 'export CLAUDE_DEFAULT_ACCOUNT="work1"' >"${_LOCAL}"
     _aicron_run free
     assert_output "acct=work1"
+    refute_output --partial "WARNING"
     # Switch: the next run follows without any manifest change.
     echo 'export CLAUDE_DEFAULT_ACCOUNT="work"' >"${_LOCAL}"
     _aicron_run free
     assert_line --index 1 "acct=work"
+}
+
+@test "aicron run: an empty pin counts as no pin and gets the stored default" {
+    _aicron_fixture
+    echo 'export CLAUDE_DEFAULT_ACCOUNT="work1"' >"${_LOCAL}"
+    _aicron_run emptypin
+    assert_output "acct=work1"
+}
+
+@test "aicron run: warns in the job log when nothing is stored (mode default)" {
+    _aicron_fixture
+    _aicron_run free
+    assert_line --index 0 --partial "WARNING: no CLAUDE_DEFAULT_ACCOUNT= line in claude.local.sh"
+    assert_line --index 1 "acct=personal"
 }
 
 @test "aicron run: a job's own CLAUDE_DEFAULT_ACCOUNT wins over the stored default" {

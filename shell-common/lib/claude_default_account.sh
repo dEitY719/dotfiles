@@ -25,6 +25,9 @@
 # Prints the value of the last active assignment; returns 1 when the file is
 # unreadable or has none. Comment lines, and assignments whose value is not a
 # plain account name (e.g. "${VAR:-x}"), are ignored.
+# shortcut: shell structure is not evaluated — an assignment inside an
+# if/case branch still counts as a line, so interactive shells (which source
+# the file) can disagree with cron. Keep the store a single literal line.
 _claude_accounts_default_file_value() {
     [ -r "${1:-}" ] || return 1
     _cdafv=$(sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}CLAUDE_DEFAULT_ACCOUNT=[\"']\{0,1\}\([A-Za-z0-9._-][A-Za-z0-9._-]*\)[\"']\{0,1\}[[:space:]]*\(#.*\)\{0,1\}$/\2/p" "$1" | tail -n 1)
@@ -36,6 +39,17 @@ _claude_accounts_default_file_value() {
     unset _cdafv
 }
 
+# Priority (b) alone: the stored value, or return 1 when there is none.
+# $1 = shell-common dir (optional). Lets a caller tell "stored" from
+# "fell through to the mode default" (aicron warns on the latter).
+_claude_default_account_stored() {
+    if [ -n "${CLAUDE_ACCOUNTS_LOCAL_FILE:-}" ] || [ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ]; then
+        _claude_accounts_default_file_value "${CLAUDE_ACCOUNTS_LOCAL_FILE:-${1:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}}/env/claude.local.sh}"
+        return
+    fi
+    return 1
+}
+
 # Resolve the default account (priority a > b > c above).
 # $1 = shell-common dir (optional; default $SHELL_COMMON). Prints one name.
 _claude_default_account() {
@@ -43,13 +57,8 @@ _claude_default_account() {
         printf '%s\n' "${CLAUDE_DEFAULT_ACCOUNT}"
         return 0
     fi
+    _claude_default_account_stored "${1:-}" && return 0
     _cda_sc="${1:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}}"
-    if [ -n "${CLAUDE_ACCOUNTS_LOCAL_FILE:-}" ] || [ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ]; then
-        if _claude_accounts_default_file_value "${CLAUDE_ACCOUNTS_LOCAL_FILE:-${_cda_sc}/env/claude.local.sh}"; then
-            unset _cda_sc
-            return 0
-        fi
-    fi
     _cda_mode=multi
     if ! command -v _dotfiles_setup_mode_accounts >/dev/null 2>&1 &&
         [ -r "${_cda_sc}/util/setup_mode_read.sh" ]; then

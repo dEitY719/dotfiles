@@ -953,7 +953,7 @@ _claude_accounts_help() {
     ux_info "  -h|--help     This help"
     ux_info ""
     ux_info "Env vars:"
-    ux_info "  CLAUDE_DEFAULT_ACCOUNT     Default for \`claude-yolo\` (default: personal)"
+    ux_info "  CLAUDE_DEFAULT_ACCOUNT     Default for \`claude-yolo\` (default: personal; internal mode: work)"
     ux_info "                             cron jobs (aicron run) read the CLAUDE_DEFAULT_ACCOUNT= line of"
     ux_info "                             claude.local.sh when the manifest pins none (issue #2576)"
     ux_info "  CLAUDE_ENABLED_ACCOUNTS    Whitelist (default: 'personal work')"
