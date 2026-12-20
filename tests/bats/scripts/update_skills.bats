@@ -961,6 +961,11 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     run cat "$CALL_LOG"
     assert_output "subtree-pull --status --target /x"
     : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" -v upstream --target /x
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --status --target /x"
+    : >"$CALL_LOG"
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream bogus
     assert_failure 2
     assert_output --partial "알 수 없는 upstream 명령: bogus"
@@ -1021,9 +1026,13 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
 
 @test "#2573: a subtree-pull merge is followed by the push hint in summary mode" {
     _make_fake_root 0
-    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\n  * Upstream merged: 1\n  * Manual pull needed: 0\n'
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\n  * Upstream merged: 1\n  * Manual pull needed: 0\n  * 병합 후:    git -C /m y/skills push origin master      (push 하지 않으면)\n'
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills
     assert_success
     assert_output --partial "upstream 반영 1 (push 대기)"
+    # The sub-script's exact command: monorepo path and branch (PR #2574 review).
+    assert_output --partial "병합 후: git -C /m y/skills push origin master (push 하지 않으면"
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 '  * Upstream merged: 1\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills
     assert_output --partial "병합 후: 모노레포에서 git push origin main"
 }

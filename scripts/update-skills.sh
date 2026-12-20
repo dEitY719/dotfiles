@@ -110,6 +110,12 @@ _us_bad_arg() {
 
 # Subcommand form (#2573): rewritten into the option form before parsing, so both
 # behave the same. A bare "upstream pull" names nothing to merge: usage error.
+# -v/--verbose may come before the subcommand; it is put back after the rewrite.
+_up_lead=()
+while [ "${1:-}" = -v ] || [ "${1:-}" = --verbose ]; do
+    _up_lead+=("$1")
+    shift
+done
 if [ "${1:-}" = upstream ]; then
     shift
     if [ "${1:-}" = pull ]; then
@@ -148,6 +154,8 @@ if [ "${1:-}" = upstream ]; then
         esac
     fi
 fi
+
+set -- ${_up_lead[@]+"${_up_lead[@]}"} "$@"
 
 verbose="${SKILLS_SYNC_VERBOSE:-0}"
 dry_run=0
@@ -315,6 +323,8 @@ _us_digest() {
             if [ -n "$merged" ]; then
                 STEP_DIGEST="upstream 반영 $n (push 대기)"
                 _US_SUBTREE_MERGED=$n
+                # The sub-script's exact push command (monorepo path + branch).
+                _US_PUSH_CMD=$(sed -En 's/^.*병합 후:[[:space:]]+(git -C .* push origin [^[:space:]]+).*$/\1/p' <<<"$_US_CLEAN" | tail -n 1)
             else
                 STEP_DIGEST="upstream 변경 있음 $n"
             fi
@@ -384,6 +394,7 @@ _us_digest() {
 _US_PULL_N=""
 _US_PULLED=""
 _US_SUBTREE_MERGED="" # subtree-pull merges awaiting a push (#2573)
+_US_PUSH_CMD=""       # their push command, as the sub-script printed it
 _US_PLUG_N=""
 _US_PLUGGED=""
 
@@ -587,7 +598,7 @@ if _us_want subtree-pull; then
     subtree_rc=$STEP_LAST_RC
     # Summary mode hides the sub-script's own push hint (#2573).
     if [ -n "$_US_SUBTREE_MERGED" ]; then
-        ux_info "병합 후: 모노레포에서 git push origin main (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
+        ux_info "병합 후: ${_US_PUSH_CMD:-모노레포에서 git push origin main} (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
     fi
 fi
 if _us_want setup; then

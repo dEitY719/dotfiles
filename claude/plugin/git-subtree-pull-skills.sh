@@ -85,6 +85,7 @@ PLUGIN_TEST=false
 ON_CONFLICT=abort
 YES=false
 FORCE_ADOPT=false
+ON_CONFLICT_SET=false # an explicit --on-conflict, so --force-adopt never overrides it silently
 ALL_PLUGINS=false
 SELECTED=$'\n'
 
@@ -150,7 +151,7 @@ while [ $# -gt 0 ]; do
 		done
 		;;
 	--on-conflict=*)
-		ON_CONFLICT="${1#*=}"
+		ON_CONFLICT="${1#*=}" ON_CONFLICT_SET=true
 		case "$ON_CONFLICT" in abort | upstream | ours) ;; *)
 			ux_error "--on-conflict: abort | upstream | ours (got '$ON_CONFLICT')"
 			exit 2
@@ -180,7 +181,8 @@ while [ $# -gt 0 ]; do
 done
 
 if $FORCE_ADOPT; then
-	case "$ON_CONFLICT" in abort | upstream) ON_CONFLICT=upstream YES=true ;; *)
+	case "$ON_CONFLICT" in upstream) YES=true ;; abort) $ON_CONFLICT_SET || ON_CONFLICT=upstream YES=true ;; esac
+	case "$ON_CONFLICT" in upstream) ;; *)
 		ux_error "--force-adopt adopts the upstream tree: it cannot go with --on-conflict $ON_CONFLICT"
 		exit 2
 		;;
