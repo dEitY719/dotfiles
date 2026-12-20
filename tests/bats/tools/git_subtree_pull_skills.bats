@@ -742,6 +742,9 @@ _local_setup() {
     assert_failure 2
     _run --force-adopt --on-conflict ours
     assert_failure 2
+    # An explicit abort is not silently overridden either (PR #2574 review).
+    _run --on-conflict abort --force-adopt
+    assert_failure 2
     _run --all-plugins
     assert_success
     refute_output --partial "제외:"
