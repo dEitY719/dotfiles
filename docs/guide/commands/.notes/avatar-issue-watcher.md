@@ -29,8 +29,8 @@
   main 체크아웃 기준으로 동작한다.
 - 계정은 `--account <name>` (`claude-yolo` 와 같은 이름의 별칭 `--user`) 로 run
   단위로 고른다 (#2348). 이 값은 그 run 에만 쓰이고 저장되지 않는다. 미지정이면
-  `CLAUDE_DEFAULT_ACCOUNT` 환경변수, 그다음 `claude.local.sh` 의 저장값(`claude-accounts
-  default`), 그다음 setup-mode 기본값(internal: work, 그 외: personal) 순이다
+  `CLAUDE_DEFAULT_ACCOUNT` 환경변수, 그다음 `claude.local.sh` 의 `CLAUDE_DEFAULT_ACCOUNT=<name>`
+  줄(직접 편집; 전용 명령 없음), 그다음 setup-mode 기본값(internal: work, 그 외: personal) 순이다
   (`shell-common/lib/claude_default_account.sh`, #2576). cron(`aicron run`)은 manifest 에
   계정 pin 이 없으면 같은 resolver 결과를 주입하므로, 계정 전환은 다음 tick 부터 cron 에도 적용된다.
   값은 `CLAUDE_ENABLED_ACCOUNTS` 화이트리스트를 그대로 통과해야 하고, 한 run 의

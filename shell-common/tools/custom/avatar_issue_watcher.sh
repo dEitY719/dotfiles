@@ -4010,7 +4010,7 @@ _iw_usage() {
     ux_bullet_sub "each pane runs claude --dangerously-skip-permissions (unattended cron)"
     ux_bullet_sub "internal setup mode  → CLAUDE_CONFIG_DIR=\$HOME/.claude"
     ux_bullet_sub "otherwise            → CLAUDE_CONFIG_DIR=\$HOME/.claude-<--account (this run only, never saved)>"
-    ux_bullet_sub "  no --account → \$CLAUDE_DEFAULT_ACCOUNT, else claude.local.sh (claude-accounts default), else personal"
+    ux_bullet_sub "  no --account → \$CLAUDE_DEFAULT_ACCOUNT, else CLAUDE_DEFAULT_ACCOUNT= in claude.local.sh, else personal"
     ux_bullet_sub "  (that account must be listed in \$CLAUDE_ENABLED_ACCOUNTS)"
     ux_bullet_sub "no \$CLAUDE_ENABLED_ACCOUNTS and no \$CLAUDE_DEFAULT_ACCOUNT → \$HOME/.claude if it exists"
     ux_bullet_sub "the resolved directory must already exist — the tick fails fast otherwise"
