@@ -1,0 +1,77 @@
+#!/bin/sh
+# shell-common/lib/claude_default_account.sh
+# The one resolver for "which Claude account is the default here" (#2576).
+#
+# Guard-free pure lib: functions only, no output at file scope, POSIX sh.
+# Cron jobs (aicron_run.sh), the herdr pane router (herdr_pane.sh) and any
+# writer of claude.local.sh read the default through this file, so switching
+# accounts is one edit of claude.local.sh — never a second copy of the rule.
+#
+# Priority (first non-empty wins):
+#   a) CLAUDE_DEFAULT_ACCOUNT in the caller's environment — a one-off
+#      override; avatar-issue-watcher --account takes this path and is
+#      therefore never persisted.
+#   b) the last active `[export] CLAUDE_DEFAULT_ACCOUNT=<name>` line of
+#      shell-common/env/claude.local.sh (CLAUDE_ACCOUNTS_LOCAL_FILE overrides
+#      the path). The file is parsed, never sourced: cron must not run
+#      arbitrary code from it.
+#   c) the setup-mode default: single-account mode (internal) -> work,
+#      otherwise -> personal. Same table as env/claude.sh.
+#
+# DOTFILES_SKIP_LOCAL_ENV (test isolation, #2031) skips (b) unless
+# CLAUDE_ACCOUNTS_LOCAL_FILE names a file explicitly.
+
+# Path of the claude.local.sh store. $1 = shell-common dir (optional).
+_claude_default_account_file() {
+    if [ -n "${CLAUDE_ACCOUNTS_LOCAL_FILE:-}" ]; then
+        printf '%s\n' "${CLAUDE_ACCOUNTS_LOCAL_FILE}"
+        return 0
+    fi
+    printf '%s/env/claude.local.sh\n' \
+        "${1:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}}"
+}
+
+# The account the store file names, parsed not sourced. $1 = file.
+# Prints the value of the last active assignment; returns 1 when the file is
+# unreadable or has none. Comment lines, and assignments whose value is not a
+# plain account name (e.g. "${VAR:-x}"), are ignored.
+_claude_accounts_default_file_value() {
+    [ -r "${1:-}" ] || return 1
+    _cdafv=$(sed -n "s/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}CLAUDE_DEFAULT_ACCOUNT=[\"']\{0,1\}\([A-Za-z0-9._-][A-Za-z0-9._-]*\)[\"']\{0,1\}[[:space:]]*\(#.*\)\{0,1\}$/\2/p" "$1" | tail -n 1)
+    if [ -z "${_cdafv}" ]; then
+        unset _cdafv
+        return 1
+    fi
+    printf '%s\n' "${_cdafv}"
+    unset _cdafv
+}
+
+# Resolve the default account (priority a > b > c above).
+# $1 = shell-common dir (optional; default $SHELL_COMMON). Prints one name.
+_claude_default_account() {
+    if [ -n "${CLAUDE_DEFAULT_ACCOUNT:-}" ]; then
+        printf '%s\n' "${CLAUDE_DEFAULT_ACCOUNT}"
+        return 0
+    fi
+    _cda_sc="${1:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}}"
+    if [ -n "${CLAUDE_ACCOUNTS_LOCAL_FILE:-}" ] || [ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ]; then
+        if _claude_accounts_default_file_value "$(_claude_default_account_file "${_cda_sc}")"; then
+            unset _cda_sc
+            return 0
+        fi
+    fi
+    _cda_mode=multi
+    if ! command -v _dotfiles_setup_mode_accounts >/dev/null 2>&1 &&
+        [ -r "${_cda_sc}/util/setup_mode_read.sh" ]; then
+        # shellcheck source=/dev/null
+        . "${_cda_sc}/util/setup_mode_read.sh"
+    fi
+    if command -v _dotfiles_setup_mode_accounts >/dev/null 2>&1; then
+        _cda_mode=$(_dotfiles_setup_mode_accounts)
+    fi
+    case "${_cda_mode}" in
+    single) printf 'work\n' ;;
+    *) printf 'personal\n' ;;
+    esac
+    unset _cda_sc _cda_mode
+}

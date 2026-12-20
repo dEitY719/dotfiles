@@ -1424,16 +1424,15 @@ _shipped_env() {
     assert_output "*/1 * * * *"
 }
 
-@test "aicron: the shipped avatar-issue-watcher job is routed at the work1 account" {
+# #2576: no account pin — aicron run injects the claude-accounts default
+# stored in claude.local.sh instead (tools/claude_default_account.bats).
+@test "aicron: the shipped jobs pin no Claude account" {
     run _shipped_env avatar-issue-watcher
     assert_success
-    assert_line "CLAUDE_DEFAULT_ACCOUNT=work1"
-}
-
-@test "aicron: the shipped merge-train job is routed at the work1 account" {
+    refute_line --regexp '^CLAUDE_DEFAULT_ACCOUNT='
     run _shipped_env merge-train
     assert_success
-    assert_line "CLAUDE_DEFAULT_ACCOUNT=work1"
+    refute_line --regexp '^CLAUDE_DEFAULT_ACCOUNT='
 }
 
 @test "aicron: the shipped merge-train job runs every 3 minutes (#1627)" {

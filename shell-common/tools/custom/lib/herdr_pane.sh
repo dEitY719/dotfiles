@@ -154,7 +154,9 @@ _hp_resolve_config_dir() {
             [ -z "${4:-}" ] ||
                 ux_warning "Account '$4' ignored — internal setup mode always uses \$HOME/.claude." >&2
         else
-            _account="${CLAUDE_DEFAULT_ACCOUNT:-personal}"
+            # shellcheck source=/dev/null
+            . "${_shell_common}/lib/claude_default_account.sh" || exit 1
+            _account=$(_claude_default_account "${_shell_common}")
             _cfg_dir=$(_claude_resolve_account "${_account}") || {
                 # No multi-account opt-in at all *and* no account was asked
                 # for — the pre-#1393 single-account user. ux_* writes to
