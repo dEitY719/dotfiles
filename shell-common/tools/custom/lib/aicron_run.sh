@@ -73,7 +73,7 @@ aicron_run_rollover() {
 # Steps 4-8 for job <1> (<2> = its script, <3> = 1 when the state dir is
 # usable and the run may be logged and recorded).
 aicron_run_exec() {
-    local _job _script _rec _log _start _end _rc _stamp _envfile _argfile _kv _k _a _acct
+    local _job _script _rec _log _start _end _rc _stamp _envfile _argfile _kv _k _a _acct _warn
     _job="$1"
     _script="$2"
     _rec="$3"
@@ -123,6 +123,15 @@ aicron_run_exec() {
         . "${SHELL_COMMON}/lib/claude_default_account.sh"
         _acct=$(_claude_default_account "${SHELL_COMMON}")
         [ -z "${_acct}" ] || set -- "$@" "CLAUDE_DEFAULT_ACCOUNT=${_acct}"
+        # Nothing stored: say so in the job's log, or a removed pin would
+        # switch the account silently (PR #2577 review).
+        if [ -z "${CLAUDE_DEFAULT_ACCOUNT:-}" ] &&
+            ! _claude_default_account_stored "${SHELL_COMMON}" >/dev/null; then
+            _warn="no CLAUDE_DEFAULT_ACCOUNT= line in claude.local.sh — ${_job} runs as the setup-mode default '${_acct}'"
+            if [ "${_rec}" = "1" ] && printf '[aicron] WARNING: %s\n' "${_warn}" >>"${_log}" 2>/dev/null; then :; else
+                ux_warning "${_warn}"
+            fi
+        fi
     fi
     set -- "$@" "${_script}"
     while IFS= read -r _a; do
