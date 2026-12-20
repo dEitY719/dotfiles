@@ -58,3 +58,9 @@
 # 셸 재시작 후 다음 명령으로 디렉터리·심링크 셋업 + 첫 로그인:
 #   claude-accounts setup
 #   claude-yolo --user work1     # 또는 alias: claude-yolo-work1
+#
+# 기본 계정 — cron(aicron run) 작업도 이 줄을 읽는다 (#2576). cron-jobs.json 은
+# 더 이상 계정을 pin 하지 않으므로, 예전 pin(work1)을 유지하려면 반드시 설정할 것.
+# 리터럴 계정명만 인식한다 (${VAR:-x} 형태는 무시됨).
+#
+# export CLAUDE_DEFAULT_ACCOUNT="work1"

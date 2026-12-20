@@ -958,7 +958,7 @@ _pmt_usage() {
     ux_bullet_sub "that session can merge — NF-2 (no emergency bypass) and the fail-closed"
     ux_bullet_sub "approval gate are what bound it, not a permission prompt"
     ux_bullet_sub "internal setup mode  → CLAUDE_CONFIG_DIR=\$HOME/.claude"
-    ux_bullet_sub "otherwise            → CLAUDE_CONFIG_DIR=\$HOME/.claude-\${CLAUDE_DEFAULT_ACCOUNT:-personal}"
+    ux_bullet_sub "otherwise            → CLAUDE_CONFIG_DIR=\$HOME/.claude-<CLAUDE_DEFAULT_ACCOUNT, else claude.local.sh, else personal>"
     ux_bullet_sub "that directory must exist and hold a parseable .credentials.json"
     ux_bullet_sub "  (a logged-out account stalls every prompt — the tick fails fast instead)"
     ux_bullet "crontab"
