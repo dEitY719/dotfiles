@@ -21,16 +21,6 @@
 # DOTFILES_SKIP_LOCAL_ENV (test isolation, #2031) skips (b) unless
 # CLAUDE_ACCOUNTS_LOCAL_FILE names a file explicitly.
 
-# Path of the claude.local.sh store. $1 = shell-common dir (optional).
-_claude_default_account_file() {
-    if [ -n "${CLAUDE_ACCOUNTS_LOCAL_FILE:-}" ]; then
-        printf '%s\n' "${CLAUDE_ACCOUNTS_LOCAL_FILE}"
-        return 0
-    fi
-    printf '%s/env/claude.local.sh\n' \
-        "${1:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}}"
-}
-
 # The account the store file names, parsed not sourced. $1 = file.
 # Prints the value of the last active assignment; returns 1 when the file is
 # unreadable or has none. Comment lines, and assignments whose value is not a
@@ -55,7 +45,7 @@ _claude_default_account() {
     fi
     _cda_sc="${1:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}}"
     if [ -n "${CLAUDE_ACCOUNTS_LOCAL_FILE:-}" ] || [ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ]; then
-        if _claude_accounts_default_file_value "$(_claude_default_account_file "${_cda_sc}")"; then
+        if _claude_accounts_default_file_value "${CLAUDE_ACCOUNTS_LOCAL_FILE:-${_cda_sc}/env/claude.local.sh}"; then
             unset _cda_sc
             return 0
         fi

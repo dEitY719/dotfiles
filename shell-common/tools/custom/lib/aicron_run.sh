@@ -75,9 +75,9 @@ aicron_run_rollover() {
 aicron_run_exec() {
     local _job _script _rec _log _start _end _rc _stamp _envfile _argfile _kv _k _a _acct
     _job="$1"
-    _acct=""
     _script="$2"
     _rec="$3"
+    _acct=""
 
     _log=$(aicron_run_log_path "${_job}")
     if [ "${_rec}" = "1" ]; then
