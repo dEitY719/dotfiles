@@ -362,7 +362,13 @@ claude_yolo() {
     # polluted with e.g. NODE_TLS_REJECT_UNAUTHORIZED=0.
     (
         _claude_yolo_export_settings_env "$_cy_config_dir"
-        . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" && CLAUDE_CONFIG_DIR="$_cy_config_dir" command "$(_ai_cli_claude_bin)" --dangerously-skip-permissions "$@"
+        # A registry that cannot load must not stop claude-yolo launching: fall back to plain claude.
+        _cy_bin=claude
+        # shellcheck disable=SC1091
+        if . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" 2>/dev/null; then
+            _cy_bin=$(_ai_cli_claude_bin)
+        fi
+        CLAUDE_CONFIG_DIR="$_cy_config_dir" command "$_cy_bin" --dangerously-skip-permissions "$@"
     )
 }
 
