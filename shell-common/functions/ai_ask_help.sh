@@ -3,7 +3,7 @@
 
 case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac
 
-ai_ask_help() {
+_ai_ask_help_summary() {
     ux_header "ai-ask — multi-harness opinion fan-out (#2587)"
     ux_info "Ask every AI harness CLI, in parallel, for an independent opinion on any subject."
     ux_section "Usage"
@@ -27,6 +27,10 @@ ai_ask_help() {
     ux_table_row "0" "at least one lane gave an opinion / issue created"
     ux_table_row "1" "every lane skipped / persist failed"
     ux_table_row "2" "usage error"
+}
+
+ai_ask_help() {
+    _ai_ask_help_summary
 }
 
 # Help registry (#2135): skipped when sourced without util/help_registry.sh.
