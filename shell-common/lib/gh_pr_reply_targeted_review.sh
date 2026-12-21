@@ -77,6 +77,10 @@ if ! command -v _ai_cli_is_known >/dev/null 2>&1; then
     # shellcheck disable=SC1091
     [ -r "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" ] &&
         . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh"
+    # Say why, once, instead of a bare "unknown reviewer" per item later.
+    command -v _ai_cli_is_known >/dev/null 2>&1 ||
+        printf '[gh-pr-reply] lib/ai_cli_registry.sh not loaded from %s — every AI reviewer will be rejected\n' \
+            "${SHELL_COMMON:-$HOME/dotfiles/shell-common}" >&2
 fi
 
 # ── F-1: origin tokens ──────────────────────────────────────────────────

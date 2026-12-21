@@ -119,6 +119,18 @@ EOF
     assert_output "claude-aws"
 }
 
+@test "resolver: a claude-aws shell function does not count (command/timeout need a file)" {
+    claude-aws() { :; }
+    run _ai_cli_claude_bin
+    assert_output "claude"
+}
+
+@test "_ai_cli_opencode_model refuses a name other than the two known settings" {
+    run _ai_cli_opencode_model PATH
+    assert_failure 1
+    assert_output ""
+}
+
 @test "_ai_cli_require claude checks the resolved binary" {
     run _ai_cli_require claude
     assert_failure 1

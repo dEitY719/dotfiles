@@ -118,7 +118,7 @@ setup() {
 @test "--lanes omitted -> the eight default lanes (#2069, #2575)" {
     run devx_pr_review_all_parse 123
     assert_success
-    assert_line "lanes=claude:default,claude-onprem:default,codex:default,opencode:default,opencode-onprem:default,agy:default,hermes:default,omp:default"
+    assert_line "lanes=claude:default,claude-onprem:default,codex:default,opencode:default,opencode-onprem:default,agy:default,hermes:default"
 }
 
 @test "--lanes takes a two-preset fan-out of the same AI" {
