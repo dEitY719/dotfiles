@@ -950,6 +950,8 @@ _claude_accounts_help() {
     ux_info "                (dry-run unless --apply; plugin-provided names skipped; setup only previews) (issue #2525)"
     ux_info "                (records what it made per account; --apply prunes entries gone from ~/.claude) (issue #2530)"
     ux_info "  unsync [--only ...] [--match <glob>]  Remove only what sync recorded (its symlinks and hooks)"
+    ux_info "  default [<acct>]  Show the default account; with <acct>, store it in claude.local.sh"
+    ux_info "                (cron jobs and new shells follow it; <acct> must be enabled) (issue #2576)"
     ux_info "  -h|--help     This help"
     ux_info ""
     ux_info "Env vars:"

@@ -1,6 +1,6 @@
 #!/bin/bash
 # shell-common/tools/custom/claude_accounts.sh
-# Claude Code multi-account management (claude-accounts): status, setup, migrate, rollback, repair, link, unlink, sync, unsync.
+# Claude Code multi-account management (claude-accounts): status, setup, migrate, rollback, repair, link, unlink, sync, unsync, default.
 #
 # The `claude_accounts` function in tools/integrations/claude.sh delegates
 # here (#2146): the subcommands never change the parent shell's state
@@ -9,7 +9,7 @@
 # lib/claude_accounts_{auth,lifecycle,skills,sync}.sh, which claude/setup.sh also
 # sources directly.
 #
-# Usage: claude_accounts.sh [status|list|setup|migrate|rollback|repair|link|unlink|sync|unsync|-h|--help]
+# Usage: claude_accounts.sh [status|list|setup|migrate|rollback|repair|link|unlink|sync|unsync|default|-h|--help]
 
 # Keep the caller's DOTFILES_ROOT: an interactive shell has already
 # canonicalized it to the main worktree (#589), and the setup/repair links are
@@ -32,7 +32,7 @@ fi
 . "${SHELL_COMMON}/functions/mount.sh" || exit 1
 # shellcheck source=/dev/null
 . "${SHELL_COMMON}/lib/skill_sources.sh" || exit 1
-for _ca_lib in claude_accounts_auth claude_accounts_lifecycle claude_accounts_skills claude_accounts_sync; do
+for _ca_lib in claude_accounts_auth claude_accounts_lifecycle claude_accounts_skills claude_accounts_sync claude_accounts_default; do
     # shellcheck source=/dev/null
     . "${SHELL_COMMON}/tools/custom/lib/${_ca_lib}.sh" || exit 1
 done
@@ -50,6 +50,7 @@ main() {
         unlink)         shift; claude_accounts_unlink "$@" ;;
         sync)           shift; claude_accounts_sync "$@" ;;
         unsync)         shift; claude_accounts_unsync "$@" ;;
+        default)        shift; claude_accounts_default "$@" ;;
         -h|--help|help) _claude_accounts_help ;;
         *)              ux_error "Unknown subcommand: $1"; _claude_accounts_help; return 1 ;;
     esac
