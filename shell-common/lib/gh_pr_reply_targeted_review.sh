@@ -71,6 +71,14 @@ else
 fi
 unset _drg_self _drg_helper
 
+# The AI reviewer names come from lib/ai_cli_registry.sh (#2575). Missing, the
+# AI half of the reviewer set is empty, so origin_line fails closed (exit 2).
+if ! command -v _ai_cli_is_known >/dev/null 2>&1; then
+    # shellcheck disable=SC1091
+    [ -r "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" ] &&
+        . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh"
+fi
+
 # ── F-1: origin tokens ──────────────────────────────────────────────────
 #
 # One Step 3 classification becomes one `<reviewer>:<severity>:<verdict>`
@@ -195,16 +203,12 @@ _gh_pr_reply_origin_line() {
 
     # Either set is accepted; anything in neither is still exit 2, and the
     # message names both so a caller can tell which list it missed.
-    case "$_reviewer" in
-    codex | agy | claude | opencode | hermes) ;;
-    *)
-        if ! _gh_pr_reply_reviewer_is_bot "$_reviewer"; then
-            printf '[gh-pr-reply] unknown reviewer: %s (allowed AI CLIs: codex, agy, claude, opencode, hermes; allowed bots: gemini-code-assist, sourcery-ai, copilot)\n' \
-                "${1-}" >&2
-            return 2
-        fi
-        ;;
-    esac
+    if ! _ai_cli_is_known "$_reviewer" 2>/dev/null &&
+        ! _gh_pr_reply_reviewer_is_bot "$_reviewer"; then
+        printf '[gh-pr-reply] unknown reviewer: %s (allowed AI CLIs: %s; allowed bots: gemini-code-assist, sourcery-ai, copilot)\n' \
+            "${1-}" "$(_ai_cli_names ', ' 2>/dev/null)" >&2
+        return 2
+    fi
     case "$_severity" in
     "")
         printf '[gh-pr-reply] severity must be a non-empty tag (e.g. BLOCKER, FOLLOW-UP, 블로커): %s\n' \

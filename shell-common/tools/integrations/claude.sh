@@ -287,7 +287,7 @@ _claude_yolo_export_settings_env() {
 # 동작:
 # 1. POSIX 안전 인자 재구성 (sentinel 패턴, eval 없음)
 # 2. 계정 → CLAUDE_CONFIG_DIR 해석 (SSOT: _claude_resolve_account)
-# 3. CLAUDE_CONFIG_DIR 환경 주입 + command claude --dangerously-skip-permissions
+# 3. CLAUDE_CONFIG_DIR 주입 + _ai_cli_claude_bin(#2575, lib/ai_cli_registry.sh) --dangerously-skip-permissions
 #
 # main/master 자동 scratch/* 가드 + CLAUDE_YOLO_STAY env 는 #647 에서 제거됨 —
 # 격리 워크플로는 `gwt spawn --launch --ai claude <task>` 가 SSOT.
@@ -362,7 +362,7 @@ claude_yolo() {
     # polluted with e.g. NODE_TLS_REJECT_UNAUTHORIZED=0.
     (
         _claude_yolo_export_settings_env "$_cy_config_dir"
-        CLAUDE_CONFIG_DIR="$_cy_config_dir" command claude --dangerously-skip-permissions "$@"
+        . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" && CLAUDE_CONFIG_DIR="$_cy_config_dir" command "$(_ai_cli_claude_bin)" --dangerously-skip-permissions "$@"
     )
 }
 

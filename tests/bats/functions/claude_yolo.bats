@@ -149,3 +149,17 @@ _run_yolo_bash() {
     run cat "$MARKER"
     assert_output "main"
 }
+
+# --- binary resolver (issue #2575): claude-aws on PATH wins over claude ---
+
+@test "bash: claude_yolo launches claude-aws when it is on PATH (#2575)" {
+    cat > "$STUB_BIN/claude-aws" <<'SH'
+#!/usr/bin/env bash
+echo "claude-aws $*" > "$MARKER"
+SH
+    chmod +x "$STUB_BIN/claude-aws"
+    _run_yolo_bash "$REPO"
+    assert_success
+    run cat "$MARKER"
+    assert_output "claude-aws --dangerously-skip-permissions"
+}

@@ -13,22 +13,30 @@
 # sourced by non-interactive consumers (the two engines, the fanout core,
 # skills, bats) — same rationale as lib/gh_host.sh. It needs `ux_error`;
 # the engines define it (or a plain stand-in) before sourcing this file.
+#
+# Lane names and the claude binary resolver live in lib/ai_cli_registry.sh
+# (#2575), loaded below from SHELL_COMMON like this file's other siblings
+# (agy_run.sh, claude_accounts_auth.sh): a vendored copy must ship it beside
+# this file. A caller that already loaded it (gh_pr_review.sh) is not re-read.
+if ! command -v _ai_cli_names >/dev/null 2>&1; then
+    # shellcheck disable=SC1091
+    . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" || return 1
+fi
 
 # _ai_cli_require — validates that the requested AI CLI is
-# one of the five allowed values AND that its binary is on PATH.
+# one of the registered lanes AND that its binary is on PATH (for claude,
+# the binary _ai_cli_claude_bin resolves).
 # Exits 1 with `Required CLI '<name>' not found in PATH` if the binary
 # is missing (matches references/ai-cli-invocation.md § "PATH pre-flight").
 # Exits 2 with `Unknown --ai value: '...'` if the value is unknown.
 _ai_cli_require() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
-    local ai="$1"
-    case "$ai" in
-    codex | agy | claude | opencode | hermes) ;;
-    *)
-        ux_error "Unknown --ai value: '$ai' (allowed: codex, agy, claude, opencode, hermes)"
+    local ai="$1" _bin="$1"
+    if ! _ai_cli_is_known "$ai"; then
+        ux_error "Unknown --ai value: '$ai' (allowed: $(_ai_cli_names ', '))"
         return 2
-        ;;
-    esac
+    fi
+    [ "$ai" = claude ] && _bin=$(_ai_cli_claude_bin)
     # No internal-PC gate for opencode / hermes since #2069: a lane whose
     # provider is unreachable fails at run time and is skipped by the caller.
     case "$ai" in
@@ -44,29 +52,36 @@ _ai_cli_require() {
         fi
         ;;
     esac
-    if ! command -v "$ai" >/dev/null 2>&1; then
-        ux_error "Required CLI '$ai' not found in PATH"
+    if ! command -v "$_bin" >/dev/null 2>&1; then
+        ux_error "Required CLI '$_bin' not found in PATH"
         return 1
     fi
     return 0
 }
 
-# _ai_cli_opencode_model — print the opencode review model, or
-# nothing when unconfigured (issue #2007). Same lookup as _gh_ghes_host in
-# gh_host.sh, copied locally because this file is vendored standalone:
-# `$DOTFILES_OPENCODE_REVIEW_MODEL` wins, else the assignment is parsed (never
-# sourced) out of the gitignored env/internal.local.sh.
+# _ai_cli_opencode_model [<VAR>] — print the opencode review model, or
+# nothing when unconfigured (issue #2007). <VAR> names the setting, default
+# DOTFILES_OPENCODE_REVIEW_MODEL (opencode-onprem passes
+# DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL, #2575). Same lookup as _gh_ghes_host
+# in gh_host.sh, copied locally because this file is vendored standalone:
+# the env var wins, else the assignment is parsed (never sourced) out of the
+# gitignored env/internal.local.sh.
 _ai_cli_opencode_model() {
-    if [ -n "${DOTFILES_OPENCODE_REVIEW_MODEL-}" ]; then
-        printf '%s\n' "$DOTFILES_OPENCODE_REVIEW_MODEL"
+    _gpom_var="${1:-DOTFILES_OPENCODE_REVIEW_MODEL}"
+    # Callers pass a fixed name; refuse anything else before it reaches eval.
+    case "$_gpom_var" in "" | *[!A-Z0-9_]*) return 1 ;; esac
+    eval "_gpom_val=\${$_gpom_var-}"
+    if [ -n "$_gpom_val" ]; then
+        printf '%s\n' "$_gpom_val"
+        unset _gpom_var _gpom_val
         return 0
     fi
     _gpom_file="${SHELL_COMMON:-$HOME/dotfiles/shell-common}/env/internal.local.sh"
     if [ -r "$_gpom_file" ]; then
-        sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}DOTFILES_OPENCODE_REVIEW_MODEL=[\"']\{0,1\}\([A-Za-z0-9._/:-]*\).*/\2/p" \
+        sed -n "s/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}$_gpom_var=[\"']\{0,1\}\([A-Za-z0-9._/:-]*\).*/\2/p" \
             "$_gpom_file" 2>/dev/null | sed -n '$p'
     fi
-    unset _gpom_file
+    unset _gpom_file _gpom_var _gpom_val
 }
 
 # _ai_cli_argv_prompt_or_fail — MAX_ARG_STRLEN guard for AI CLIs that
@@ -204,7 +219,7 @@ _ai_cli_mktemp_safe() {
 # dispatches agy and codex as separate subagents in the same turn — a shared
 # or hardcoded prompt path lets one lane clobber the other's prompt, so both
 # CLIs review byte-identical input and the run silently false-passes.
-# Args: $1 = ai (codex|agy|claude|opencode), $2 = PR number (for debuggability).
+# Args: $1 = ai (a lane from _ai_cli_names), $2 = PR number (for debuggability).
 # Prints a path on stdout; returns non-zero and prints nothing when no
 # path could be allocated safely (see _ai_cli_mktemp_safe for the
 # noclobber fallback), so this stays the single place that knows the
@@ -327,7 +342,7 @@ _ai_cli_timeout() {
 #     reason. The dispatcher now skips known-noise prefixes when
 #     building the one-line summary AND emits the full stderr below it.
 #
-# Args: $1 = ai (codex|agy|claude|opencode), $2 = PROMPT_FILE, $3 = optional
+# Args: $1 = ai (a lane from _ai_cli_names), $2 = PROMPT_FILE, $3 = optional
 # CLAUDE_CONFIG_DIR (claude --user routing), $4 = optional pre-allocated
 # stderr temp path. Stdout of the CLI streams to the caller's stdout
 # (except agy, which must buffer: its failure cause arrives on stdout, so
@@ -337,10 +352,11 @@ _ai_cli_timeout() {
 # Issue #2381 adds two optional trailing args; omitting both is byte-for-byte
 # the old behavior (the PR engine passes neither):
 #   $5 = workdir — the CLI runs with this directory as its cwd, so it can read
-#        the code there; opencode gets it as `--dir`, with the prompt copied
-#        into a dot-file inside it (opencode-guard rejects a --file outside
-#        --dir, #1763) and removed afterwards. Empty: caller's cwd, and
-#        opencode keeps its private empty mktemp dir.
+#        the code there; opencode too (`opencode run` has no --dir flag,
+#        #2575), with the prompt copied into a dot-file inside it
+#        (opencode-guard rejects a --file outside its run directory, #1763)
+#        and removed afterwards. Empty: caller's cwd, and opencode runs in a
+#        private empty mktemp dir.
 #   $6 = opencode instruction — the short argv sentence opencode gets next to
 #        the attached prompt file. Empty: the PR review sentence.
 _ai_cli_run() {
@@ -377,7 +393,7 @@ _ai_cli_run() {
     local _prompt_content
     local _opencode_workdir
     local _opencode_prompt
-    local _opencode_model
+    local _opencode_model _opencode_model_var
     # Issue #1506: opencode / hermes routinely run 8-10 minutes and had no
     # bounded exit path at all. Without this the only bound is whatever
     # ambient timeout the *caller* (a Bash tool call, a CI step) happens to
@@ -387,7 +403,8 @@ _ai_cli_run() {
     # like a completed review. Bounding it here turns a hang into a clean
     # non-zero exit that gate already handles. 540s = 9 min, deliberately
     # under the >=600000ms Bash-tool timeout SKILL.md Step 5 mandates for
-    # these two lanes. Overridable so tests need not wait 9 minutes.
+    # these two lanes. Overridable so tests need not wait 9 minutes. #2575
+    # bounds its three new lanes (claude-onprem, opencode-onprem, omp) too.
     local _slow_cli_timeout_sec="${GH_PR_REVIEW_SLOW_CLI_TIMEOUT_SEC:-540}"
     # PR #1542 review (codex): an unvalidated override turns a typo'd
     # GH_PR_REVIEW_SLOW_CLI_TIMEOUT_SEC into an immediate `timeout` usage
@@ -447,12 +464,32 @@ _ai_cli_run() {
         _agy_run_stream 2>>"$_stderr_file" <"$prompt_file" || _rc=$?
         ;;
     claude)
+        # Executable from the shared resolver (#2575: claude-aws on the
+        # internal PC). Review lanes stay read-only: never
+        # --dangerously-skip-permissions here, unlike claude_yolo.
+        local _claude_bin
+        _claude_bin=$(_ai_cli_claude_bin)
         [ -n "$workdir" ] && set -- --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"
         if [ -n "$cfg_dir" ]; then
-            CLAUDE_CONFIG_DIR="$cfg_dir" claude -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
+            CLAUDE_CONFIG_DIR="$cfg_dir" "$_claude_bin" -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
         else
-            claude -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
+            "$_claude_bin" -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
         fi
+        ;;
+    claude-onprem)
+        # Same shape as claude (#2575), minus the resolver and --user routing
+        # (--user stays claude-only in gh_pr_review_args.sh).
+        [ -n "$workdir" ] && set -- --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"
+        _ai_cli_timeout "$_slow_cli_timeout_sec" \
+            claude-onprem -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
+        ;;
+    omp)
+        # `@<file>` attaches the prompt, so no argv ceiling (#2575).
+        # Read-only enforcement (--tools / --approval-mode) is pending
+        # verification of those flags on the internal PC — omp is not
+        # installed where this lane was written, so none are passed yet.
+        _ai_cli_timeout "$_slow_cli_timeout_sec" \
+            omp -p --no-session "@$prompt_file" 2>"$_stderr_file" || _rc=$?
         ;;
     hermes)
         # Confirmed against real `hermes --help` output on an internal PC
@@ -468,7 +505,11 @@ _ai_cli_run() {
             _rc=1
         fi
         ;;
-    opencode)
+    opencode | opencode-onprem)
+        # opencode-onprem is the same CLI under another name and model
+        # setting (#2575).
+        _opencode_model_var=DOTFILES_OPENCODE_REVIEW_MODEL
+        [ "$ai" = opencode-onprem ] && _opencode_model_var=DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL
         if [ -n "$workdir" ]; then
             _opencode_dir="$PWD"
         else
@@ -479,17 +520,17 @@ _ai_cli_run() {
             _opencode_dir="$_opencode_workdir"
         fi
         if [ "$_rc" -eq 0 ]; then
-            _opencode_model=$(_ai_cli_opencode_model)
+            _opencode_model=$(_ai_cli_opencode_model "$_opencode_model_var")
             if [ -z "$_opencode_model" ]; then
                 # Unconfigured: skip like any unavailable reviewer rather
                 # than silently fall back to opencode's default model.
-                echo "[WARN] --ai opencode skipped: DOTFILES_OPENCODE_REVIEW_MODEL is not set (env or shell-common/env/internal.local.sh)" >"$_stderr_file"
+                echo "[WARN] --ai $ai skipped: $_opencode_model_var is not set (env or shell-common/env/internal.local.sh)" >"$_stderr_file"
                 _rc=1
             fi
         fi
         if [ "$_rc" -eq 0 ]; then
             # opencode-guard auto-rejects, in non-interactive mode, any
-            # --file path outside --dir (issue #1763) — PROMPT_FILE always
+            # --file path outside its run dir (issue #1763) — PROMPT_FILE always
             # lives in a sibling /tmp dir, never under $_opencode_workdir, so
             # copy it in first and point --file at the copy. A caller workdir
             # is the caller's tree: the copy is a private dot-file there,
@@ -508,17 +549,21 @@ _ai_cli_run() {
             fi
         fi
         if [ "$_rc" -eq 0 ]; then
-            _ai_cli_timeout "$_slow_cli_timeout_sec" \
-                opencode run "$_ai_file_instruction" \
-                --model "$_opencode_model" \
-                --dir "$_opencode_dir" \
-                --file "$_opencode_prompt" 2>"$_stderr_file" || _rc=$?
+            # `opencode run` has no --dir flag (v2.3.x: "Unrecognized flag:
+            # --dir", #2575): the run dir is the cwd, set in a subshell.
+            (
+                cd -- "$_opencode_dir" &&
+                    _ai_cli_timeout "$_slow_cli_timeout_sec" \
+                        "$ai" run "$_ai_file_instruction" \
+                        --model "$_opencode_model" \
+                        --file "$_opencode_prompt"
+            ) 2>"$_stderr_file" || _rc=$?
         fi
         [ -n "$_opencode_workdir" ] && rm -rf "$_opencode_workdir"
         [ -n "$workdir" ] && [ -n "$_opencode_prompt" ] && rm -f "$_opencode_prompt"
         ;;
     *)
-        ux_error "Unknown --ai value: '$ai' (allowed: codex, agy, claude, opencode, hermes)"
+        ux_error "Unknown --ai value: '$ai' (allowed: $(_ai_cli_names ', '))"
         rm -f "$_stderr_file"
         [ -n "$_prev_pwd" ] && { cd -- "$_prev_pwd" || :; }
         return 2
@@ -531,7 +576,7 @@ _ai_cli_run() {
         # CLI startup message still produces something.
         local _summary="" _line
         # Issue #1506: exit 124 is _ai_cli_timeout's "I killed it"
-        # signal, only ever produced by the opencode/hermes branches above
+        # signal, only ever produced by the branches above that use it
         # (the only callers of _ai_cli_timeout), so no further
         # per-$ai gate is needed here. Whatever the CLI managed to write to
         # stderr before the kill is a fragment, not a cause, so name the
