@@ -55,16 +55,28 @@ _claude_default_account_write() {
     esac
     _cdaw_f="${2:-${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}/env/claude.local.sh}}"
     _cdaw_tmp=$(mktemp "${TMPDIR:-/tmp}/claude-default-account.XXXXXX") || return 1
+    _cdaw_bak=$(mktemp "${TMPDIR:-/tmp}/claude-default-account.XXXXXX") || {
+        rm -f "${_cdaw_tmp}"
+        return 1
+    }
     _cdaw_rc=0
     if [ -f "${_cdaw_f}" ]; then
+        cat "${_cdaw_f}" >"${_cdaw_bak}" || _cdaw_rc=1
         # grep -v exits 1 when every line was dropped; that is fine here.
         grep -vE "^[[:space:]]*(export[[:space:]]+)?CLAUDE_DEFAULT_ACCOUNT=" "${_cdaw_f}" >"${_cdaw_tmp}" || :
     fi
-    { printf 'export CLAUDE_DEFAULT_ACCOUNT=%s\n' "${_cdaw_name}" >>"${_cdaw_tmp}" &&
-        cat "${_cdaw_tmp}" >"${_cdaw_f}"; } || _cdaw_rc=1
-    rm -f "${_cdaw_tmp}"
-    unset _cdaw_name _cdaw_f _cdaw_tmp
-    return "${_cdaw_rc}"
+    if [ "${_cdaw_rc}" -eq 0 ]; then
+        { printf 'export CLAUDE_DEFAULT_ACCOUNT=%s\n' "${_cdaw_name}" >>"${_cdaw_tmp}" &&
+            cat "${_cdaw_tmp}" >"${_cdaw_f}"; } || {
+            _cdaw_rc=1
+            # `>` truncated the store: put the old content back (best effort).
+            [ ! -f "${_cdaw_f}" ] || cat "${_cdaw_bak}" >"${_cdaw_f}" 2>/dev/null || :
+        }
+    fi
+    rm -f "${_cdaw_tmp}" "${_cdaw_bak}"
+    set -- "${_cdaw_rc}"
+    unset _cdaw_name _cdaw_f _cdaw_tmp _cdaw_bak _cdaw_rc
+    return "$1"
 }
 
 # Priority (b) alone: the stored value, or return 1 when there is none.

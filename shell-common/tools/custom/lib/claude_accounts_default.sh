@@ -15,7 +15,7 @@ command -v _dotfiles_setup_mode_accounts >/dev/null 2>&1 ||
     . "$_cad_sc/util/setup_mode_read.sh"
 unset _cad_sc
 
-# Shared by `default --help` and the main `claude-accounts --help`.
+# `default --help` text (the main `claude-accounts --help` repeats the examples).
 _claude_accounts_default_usage() {
     ux_info "Usage: claude-accounts default [<account>]"
     ux_info "  (no arg)    Show the default account, where it comes from, and the enabled accounts"
@@ -28,6 +28,13 @@ _claude_accounts_default_usage() {
 }
 
 claude_accounts_default() {
+    _claude_accounts_default_run "$@"
+    set -- $?
+    unset _cad_single _cad_cur _cad_a _cad_dir
+    return "$1"
+}
+
+_claude_accounts_default_run() {
     if [ "$#" -gt 1 ]; then
         ux_error "Too many arguments: $*"
         _claude_accounts_default_usage
