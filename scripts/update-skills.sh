@@ -340,8 +340,6 @@ _us_digest() {
                 commits=$(_us_count "Upstream commits merged")
                 STEP_DIGEST="upstream 병합 $n plugin${commits:+ (커밋 $commits)} / push 대기"
                 _US_SUBTREE_MERGED=$n
-                # The sub-script's exact push command (monorepo path + branch).
-                _US_PUSH_CMD=$(sed -En 's/^.*병합 후:[[:space:]]+(git -C .* push origin [^[:space:]]+).*$/\1/p' <<<"$_US_CLEAN" | tail -n 1)
             else
                 STEP_DIGEST="upstream 변경 있음 $n"
             fi
@@ -357,9 +355,10 @@ _us_digest() {
             if [ -z "$_US_SUBTREE_MERGED" ]; then
                 STEP_DIGEST="$STEP_DIGEST / push 대기"
                 _US_SUBTREE_MERGED=$up
-                _US_PUSH_CMD=$(sed -En 's/^.*병합 후:[[:space:]]+(git -C .* push origin [^[:space:]]+).*$/\1/p' <<<"$_US_CLEAN" | tail -n 1)
             fi
         fi
+        # The sub-script's exact push command (monorepo path + branch).
+        [ -z "$_US_SUBTREE_MERGED" ] || _US_PUSH_CMD=$(sed -En 's/^.*병합 후:[[:space:]]+(git -C .* push origin [^[:space:]]+).*$/\1/p' <<<"$_US_CLEAN" | tail -n 1)
         # Folders no manifest names are skipped; say so instead of hiding them (#2561).
         up=$(_us_count "Excluded")
         if [ -n "$up" ] && [ "$up" != 0 ]; then
