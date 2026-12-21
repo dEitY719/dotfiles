@@ -772,7 +772,7 @@ _marketplace_drift() {
 			SYNCED=$((SYNCED + 1))
 			drift="$(grep '^루트에만 있음' <<<"$drift")"
 		else
-			[ ! -e "$tmp" ] || rm -f "$tmp"
+			rm -f "$tmp"
 			git -C "$MONO_DIR" checkout -q HEAD -- .claude-plugin/marketplace.json 2>/dev/null
 			ux_warning "$1: 루트 marketplace sync 실패 (파일 되돌림)"
 		fi
@@ -787,6 +787,13 @@ _marketplace_drift() {
 		fi
 	done <<<"$drift"
 	[ "$left" -eq 0 ] || { DRIFT=$((DRIFT + 1)) DRIFT_REPOS+=("$1"); }
+}
+
+# _merged <name> <new-commits> — count a successful merge and run its post-merge checks.
+_merged() {
+	MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + $2))
+	_plugin_test "$1"
+	_marketplace_drift "$1"
 }
 
 for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
@@ -830,9 +837,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	new="$(git -C "$MONO_DIR" rev-list --count "$tip" --not "$start" ${split:+"$split"} 2>/dev/null || echo 0)"
 	if out="$(cd "$MONO_DIR" && _subtree merge --prefix="$prefix" -m "Merge upstream $url into $prefix" "$tip" 2>&1)"; then
 		ux_success "$name: merged upstream ($url)"
-		MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + new))
-		_plugin_test "$name"
-		_marketplace_drift "$name"
+		_merged "$name" "$new"
 	else
 		conflict=false
 		if [ -n "$(git -C "$MONO_DIR" ls-files -u 2>/dev/null)" ]; then conflict=true; fi
@@ -841,9 +846,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			if git -C "$MONO_DIR" merge -q --no-ff --allow-unrelated-histories -X subtree="$prefix" -X ours \
 				-m "Merge upstream $url into $prefix (on-conflict: ours)" "$tip" >/dev/null 2>&1; then
 				ux_success "$name: merged upstream ($url, conflicts kept as monorepo)"
-				MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + new))
-				_plugin_test "$name"
-				_marketplace_drift "$name"
+				_merged "$name" "$new"
 				continue
 			fi
 			_restore "$start"
@@ -854,9 +857,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			_adopt "$name" "$prefix" "$tip" "$url" "$start" || rc=$?
 			if [ "$rc" -eq 0 ]; then
 				ux_success "$name: merged upstream ($url, upstream tree adopted)"
-				MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + new))
-				_plugin_test "$name"
-				_marketplace_drift "$name"
+				_merged "$name" "$new"
 				continue
 			fi
 			[ "$rc" -eq 2 ] || _restore "$start"
