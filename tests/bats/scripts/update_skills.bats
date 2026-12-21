@@ -991,14 +991,22 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     assert_output "subtree-pull --on-conflict=ours"
 }
 
-@test "#2573: bare upstream pull, or <repo> with --all, is a usage error that runs nothing" {
+@test "#2588: bare upstream pull is --all; options ride along" {
     _make_fake_root 0
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull
-    assert_failure 2
-    assert_output --partial "upstream pull 에 병합할 <repo> 또는 --all 이 필요합니다"
-    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills --all
-    assert_failure 2
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --all-plugins"
+    : >"$CALL_LOG"
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull --adopt
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --all-plugins --on-conflict=upstream"
+}
+
+@test "#2573: <repo> with --all is a usage error that runs nothing" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills --all
     assert_failure 2
     # Conflicting flags stop a full sync before clone/pull, not inside step 2b.
     run "$FAKE_ROOT/scripts/update-skills.sh" --keep-local --force-adopt

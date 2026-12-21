@@ -44,7 +44,8 @@
 # --upstream-status 는 2b 스크립트 --status (읽기 전용 표) 만 실행하고 끝난다. --plugin,
 # --on-conflict, --yes, --plugin-test 는 2b 로만 전달되며 subtree-pull 스텝을 켠다 (#2561).
 # 서브커맨드 (#2573): upstream = --upstream-status, upstream pull <repo>.. = --only
-# subtree-pull --plugin <repo>,.., upstream pull --all = --only subtree-pull --all-plugins.
+# subtree-pull --plugin <repo>,.., upstream pull [--all] = --only subtree-pull --all-plugins
+# (#2588: bare pull = --all — every plugin whose upstream is ahead).
 # --adopt = --on-conflict upstream, --keep-local = --on-conflict ours, --force-adopt 는
 # 로컬 전용 변경까지 덮어쓴다 (--yes 로는 그 확인을 건너뛰지 않는다).
 # #2582: --sync-marketplace 는 2b 로 전달 (병합 repo 의 루트 marketplace entry 갱신 + 커밋),
@@ -69,9 +70,10 @@ _us_help() {
     ux_bullet "skills-sync                        전체 동기화 (clone, pull, 플러그인 갱신, 점검)"
     ux_bullet "skills-sync --restore              이 PC 에 없는 plugin 설치 포함"
     ux_bullet "skills-sync upstream               모노레포 plugin 이 upstream 과 얼마나 다른지 확인"
-    ux_bullet "skills-sync upstream pull <repo>   upstream 변경을 모노레포로 병합 (push 는 직접)"
+    ux_bullet "skills-sync upstream pull          뒤처진 모든 plugin 병합 (push 는 직접)"
+    ux_bullet "skills-sync upstream pull <repo>   그 plugin 만 병합"
     ux_bullet "skills-sync upstream verify        push 후 CI run 과 사내 mirror 버전 확인 (읽기 전용)"
-    ux_usage "skills-sync" "[upstream [pull <repo>..|--all|verify]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
+    ux_usage "skills-sync" "[upstream [pull [<repo>..|--all]|verify]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
         "clone -> pull -> claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh"
     ux_section "동기화"
     ux_bullet "-v, --verbose: stream full sub-script output (SKILLS_SYNC_VERBOSE=1 is the same)"
@@ -82,7 +84,7 @@ _us_help() {
     ux_bullet "git-pull-skills options (passed to pull): --all-branches, --target <dir> (see: claude/plugin/git-pull-skills.sh --help)"
     ux_section "upstream (모노레포 plugins/<repo> <- 각 plugin 의 upstream repo, push 안 함)"
     ux_bullet "upstream: read-only table vs upstream + next command (exit 1 if a fetch failed; GHES-only repos are not failures)"
-    ux_bullet "upstream pull <repo>.. | --all: merge those plugins (--all: every plugin whose upstream is ahead); then git push yourself"
+    ux_bullet "upstream pull [<repo>.. | --all]: merge those plugins (bare or --all: every plugin whose upstream is ahead); then git push yourself"
     ux_bullet "--adopt: on conflict adopt the upstream tree (lists files, asks unless --yes; default is abort)"
     ux_bullet "--force-adopt: --adopt --yes that also overwrites local-only changes (--yes alone never does)"
     ux_bullet "--plugin-test: after each merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
@@ -114,7 +116,7 @@ _us_bad_arg() {
 }
 
 # Subcommand form (#2573): rewritten into the option form before parsing, so both
-# behave the same. A bare "upstream pull" names nothing to merge: usage error.
+# behave the same. A bare "upstream pull" (no <repo>, no --plugin) is --all (#2588).
 # -v/--verbose may come before the subcommand; it is put back after the rewrite.
 _up_lead=()
 while [ "${1:-}" = -v ] || [ "${1:-}" = --verbose ]; do
@@ -147,16 +149,14 @@ if [ "${1:-}" = upstream ]; then
         if [ -n "$_up_repos" ] && [ "$_up_all" = 1 ]; then
             _us_bad_arg "upstream pull: <repo> 와 --all 은 함께 쓸 수 없습니다"
         fi
-        if [ -z "$_up_repos" ] && [ "$_up_all" = 0 ] && [[ " ${_up_rest[*]-} " != *" --plugin"[=\ ]* ]]; then
-            _us_bad_arg "upstream pull 에 병합할 <repo> 또는 --all 이 필요합니다 (상태 확인: skills-sync upstream)"
-        fi
+        if [ -z "$_up_repos" ] && [[ " ${_up_rest[*]-} " != *" --plugin"[=\ ]* ]]; then _up_all=1; fi
         if [ "$_up_all" = 1 ]; then _up_rest=(--all-plugins ${_up_rest[@]+"${_up_rest[@]}"}); fi
         set -- --only subtree-pull ${_up_repos:+"--plugin=$_up_repos"} ${_up_rest[@]+"${_up_rest[@]}"}
     else
         case "${1:-}" in
         '' | -*) set -- --upstream-status "$@" ;;
         verify) set -- --upstream-verify "${@:2}" ;;
-        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull <repo>.. | upstream pull --all | upstream verify)" ;;
+        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull [<repo>..|--all] | upstream verify)" ;;
         esac
     fi
 fi

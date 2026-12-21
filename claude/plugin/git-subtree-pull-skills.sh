@@ -927,7 +927,7 @@ fi
 if $STATUS; then
 	if [ ${#AHEAD[@]} -gt 0 ]; then
 		ux_info "upstream 이 앞선 plugin ${#AHEAD[@]}개: $(printf '%s, ' "${AHEAD[@]}" | sed 's/, $//')"
-		ux_bullet "병합:       skills-sync upstream pull ${AHEAD[*]}${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+		ux_bullet "병합:       skills-sync upstream pull${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
 		ux_bullet "병합 후:    $PUSH_HINT"
 		if [ ${#LOCAL_ONLY[@]} -gt 0 ]; then
 			ux_warning "로컬 전용 변경 있음: ${LOCAL_ONLY[*]} — 충돌 시 --adopt 는 확인을 받고, 덮어쓰려면 --force-adopt"
