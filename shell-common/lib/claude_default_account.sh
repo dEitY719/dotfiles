@@ -44,38 +44,38 @@ _claude_accounts_default_file_value() {
 # active assignment, then appends one literal `export` line so the parser's
 # "single literal line" assumption holds. Comments and other lines are kept.
 # The name is not checked against CLAUDE_ENABLED_ACCOUNTS: the caller does that.
-# The new content is copied over the target (not mv'd) so a symlinked store
-# and the file's mode survive (#2579).
-# shortcut: not atomic, an interrupted write can leave the file partial; the
-# store is a few lines, upgrade to a same-dir rename if it grows.
+# A symlinked store is resolved first and the new content is renamed onto
+# its target from a temp file in the same directory: atomic for concurrent
+# readers (aicron, new shells), and the symlink and file mode survive (#2579).
 _claude_default_account_write() {
     _cdaw_name="${1:-}"
     case "${_cdaw_name}" in
     '' | *[!A-Za-z0-9._-]*) return 2 ;;
     esac
     _cdaw_f="${2:-${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}/env/claude.local.sh}}"
-    _cdaw_tmp=$(mktemp "${TMPDIR:-/tmp}/claude-default-account.XXXXXX") || return 1
-    _cdaw_bak=$(mktemp "${TMPDIR:-/tmp}/claude-default-account.XXXXXX") || {
-        rm -f "${_cdaw_tmp}"
-        return 1
-    }
+    # shortcut: readlink -f is not POSIX (GNU, BSD/macOS 12.3+); without it a
+    # symlinked store is replaced by a regular file. Upgrade if older hosts matter.
+    _cdaw_real=$(readlink -f -- "${_cdaw_f}" 2>/dev/null) && [ -n "${_cdaw_real}" ] &&
+        _cdaw_f="${_cdaw_real}"
+    _cdaw_tmp=$(mktemp "${_cdaw_f}.XXXXXX") || return 1
     _cdaw_rc=0
     if [ -f "${_cdaw_f}" ]; then
-        cat "${_cdaw_f}" >"${_cdaw_bak}" || _cdaw_rc=1
-        # grep -v exits 1 when every line was dropped; that is fine here.
-        grep -vE "^[[:space:]]*(export[[:space:]]+)?CLAUDE_DEFAULT_ACCOUNT=" "${_cdaw_f}" >"${_cdaw_tmp}" || :
+        # cp -p hands the temp file the store's mode; `>` below keeps it.
+        cp -p "${_cdaw_f}" "${_cdaw_tmp}" || _cdaw_rc=1
+        # grep -v exits 1 when every line was dropped; 2 is a real read error.
+        grep -vE "^[[:space:]]*(export[[:space:]]+)?CLAUDE_DEFAULT_ACCOUNT=" "${_cdaw_f}" >"${_cdaw_tmp}"
+        [ "$?" -le 1 ] || _cdaw_rc=1
     fi
-    if [ "${_cdaw_rc}" -eq 0 ]; then
-        { printf 'export CLAUDE_DEFAULT_ACCOUNT=%s\n' "${_cdaw_name}" >>"${_cdaw_tmp}" &&
-            cat "${_cdaw_tmp}" >"${_cdaw_f}"; } || {
-            _cdaw_rc=1
-            # `>` truncated the store: put the old content back (best effort).
-            [ ! -f "${_cdaw_f}" ] || cat "${_cdaw_bak}" >"${_cdaw_f}" 2>/dev/null || :
-        }
+    if [ "${_cdaw_rc}" -eq 0 ] &&
+        printf 'export CLAUDE_DEFAULT_ACCOUNT=%s\n' "${_cdaw_name}" >>"${_cdaw_tmp}" &&
+        mv -f "${_cdaw_tmp}" "${_cdaw_f}"; then
+        :
+    else
+        _cdaw_rc=1
+        rm -f "${_cdaw_tmp}"
     fi
-    rm -f "${_cdaw_tmp}" "${_cdaw_bak}"
     set -- "${_cdaw_rc}"
-    unset _cdaw_name _cdaw_f _cdaw_tmp _cdaw_bak _cdaw_rc
+    unset _cdaw_name _cdaw_f _cdaw_real _cdaw_tmp _cdaw_rc
     return "$1"
 }
 

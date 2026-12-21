@@ -27,6 +27,13 @@ _claude_accounts_default_usage() {
     ux_info "  claude-accounts default --help"
 }
 
+# Warn when the calling shell exports a value the store no longer holds.
+_claude_accounts_default_stale_warn() {
+    if [ -n "${CLAUDE_DEFAULT_ACCOUNT:-}" ] && [ "$CLAUDE_DEFAULT_ACCOUNT" != "$_cad_cur" ]; then
+        ux_warning "This shell still has CLAUDE_DEFAULT_ACCOUNT=$CLAUDE_DEFAULT_ACCOUNT (start a new shell: exec \$SHELL)"
+    fi
+}
+
 claude_accounts_default() {
     _claude_accounts_default_run "$@"
     set -- $?
@@ -40,6 +47,12 @@ _claude_accounts_default_run() {
         _claude_accounts_default_usage
         return 1
     fi
+    case "${1:-}" in
+    -h | --help | help)
+        _claude_accounts_default_usage
+        return 0
+        ;;
+    esac
     _cad_single=""
     [ "$(_dotfiles_setup_mode_accounts)" = single ] &&
         _cad_single="Single-account PC: ~/.claude only; claude-yolo and cron ignore CLAUDE_DEFAULT_ACCOUNT"
@@ -60,14 +73,8 @@ _claude_accounts_default_run() {
                 ux_info "    $_cad_a"
             fi
         done
-        if [ -z "$_cad_single" ] && [ -n "${CLAUDE_DEFAULT_ACCOUNT:-}" ] &&
-            [ "$CLAUDE_DEFAULT_ACCOUNT" != "$_cad_cur" ]; then
-            ux_warning "This shell still has CLAUDE_DEFAULT_ACCOUNT=$CLAUDE_DEFAULT_ACCOUNT (start a new shell: exec \$SHELL)"
-        fi
+        [ -n "$_cad_single" ] || _claude_accounts_default_stale_warn
         [ -z "$_cad_single" ] || ux_info "$_cad_single"
-        ;;
-    -h | --help | help)
-        _claude_accounts_default_usage
         ;;
     -*)
         ux_error "Unknown option: $1"
@@ -92,6 +99,7 @@ _claude_accounts_default_run() {
         # write, so it silences aicron's "nothing stored" warning.
         if [ "$1" = "$_cad_cur" ] && _claude_default_account_stored >/dev/null; then
             ux_info "Default account is already $1 — nothing to change."
+            _claude_accounts_default_stale_warn
             return 0
         fi
         _claude_default_account_write "$1" || { ux_error "Could not write claude.local.sh"; return 1; }
