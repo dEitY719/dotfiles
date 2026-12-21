@@ -30,7 +30,10 @@ _ai_ask_help_summary() {
 }
 
 ai_ask_help() {
-    _ai_ask_help_summary
+    case "${1:-}" in
+    -h | --help | help | "") _ai_ask_help_summary ;;
+    *) _ai_ask_help_summary ;;
+    esac
 }
 
 # Help registry (#2135): skipped when sourced without util/help_registry.sh.
