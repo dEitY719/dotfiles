@@ -303,7 +303,7 @@ fi
 # point the clone at a GHES copy); mirrors are <origin-owner>/<folder>, the
 # release split rule. Only "git fetch origin" touches the clone.
 _verify() {
-	local url host repo branch sha ahead runs total id concl pending jobs rc=0 d p v_mono v_mirror
+	local url host repo branch sha ahead behind runs total id concl pending jobs rc=0 d p v_mono v_mirror
 	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
 	if ! host="$(_gh_host_from_url "$url" 2>/dev/null)" || ! repo="$(_gh_parse_owner_repo_url "$url" 2>/dev/null)"; then
 		ux_error "$MONO_DIR: origin '$url' is not a known GitHub remote (verify needs it)"
@@ -325,6 +325,12 @@ _verify() {
 		ahead="?"
 	else
 		ahead="$(git -C "$MONO_DIR" rev-list --count "origin/$branch..HEAD")"
+		behind="$(git -C "$MONO_DIR" rev-list --count "HEAD..origin/$branch")"
+	fi
+	if [ "$ahead" = 0 ] && [ "${behind:-0}" != 0 ]; then
+		ux_warning "HEAD 가 origin/$branch 보다 ${behind}커밋 뒤처짐 — 최신 push 를 확인하려면 먼저 pull"
+		ux_bullet "pull:       git -C $MONO_DIR pull --ff-only origin $branch"
+		return 1
 	fi
 	if [ "$ahead" != 0 ]; then
 		ux_warning "push 전: HEAD 가 origin/$branch 보다 ${ahead}커밋 앞섬 — CI 와 mirror 는 push 후에 갱신된다"
@@ -339,11 +345,12 @@ _verify() {
 			| ([$done[] | select(.conclusion | IN("success", "skipped", "neutral") | not)] | max_by(.id)) as $bad
 			| ([$lat[] | select(.status != "completed")] | length) as $pend
 			| ($bad // ($done | max_by(.id))) as $c
-			| "\($all | length)\t\(if $pend > 0 and $bad == null then "" else ($c.id // "") end)\t\(if $bad == null and $c != null then "success" else ($c.conclusion // "") end)\t\($pend)"')"; then
+			| "\($all | length)|\(if $pend > 0 and $bad == null then "" else ($c.id // "") end)|\(if $bad == null and $c != null then "success" else ($c.conclusion // "") end)|\($pend)"')"; then
 		ux_warning "CI run 조회 실패: gh api repos/$repo/actions/runs?head_sha=$sha"
 		rc=1
 	else
-		IFS=$'\t' read -r total id concl pending <<<"$runs"
+		# "|" not a tab: IFS whitespace would fold the empty id of a pending run.
+		IFS='|' read -r total id concl pending <<<"$runs"
 		[ "$total" -le 1 ] || ux_info "같은 커밋의 CI run ${total}개 — workflow 별 마지막 run 기준"
 		if [ "$total" -eq 0 ]; then
 			ux_warning "CI run 없음: push 이벤트 미전달 가능 — GHES 는 수 분 지연·중복이 관측됨. 몇 분 뒤 다시 실행"
