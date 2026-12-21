@@ -166,6 +166,11 @@ _IW_DISPATCH_PER_TICK=$(_iw_cap "${IW_DISPATCH_PER_TICK-}" 1 IW_DISPATCH_PER_TIC
 # couple of ticks (cron runs every ~3 minutes) plus a typical delegation, which
 # runs for minutes rather than the milliseconds between two tool calls.
 _IW_ZOMBIE_GRACE_SECONDS=$(_iw_cap "${IW_ZOMBIE_GRACE_SECONDS-}" 600 IW_ZOMBIE_GRACE_SECONDS)
+# How old an `ambiguous`/`submitting` start-pending record whose tab still
+# exists has to be before the tick warns about it (#2580). Warn only: whether
+# its prompt already landed is unknown, so removing the record could open a
+# second PR on the same issue. Six hours is far past any real startup.
+_IW_PENDING_STALE_WARN_SECONDS=$(_iw_cap "${IW_PENDING_STALE_WARN_SECONDS-}" 21600 IW_PENDING_STALE_WARN_SECONDS)
 # How long a targeted run waits for a tick that holds the lock (#2315). A cron
 # tick skips at once and retries next period; a targeted run has no retry, so
 # it queues instead. Ten minutes covers a tick's tab create + start wait +
@@ -1272,6 +1277,11 @@ _iw_label_cmd() {
 # own shell so the subshells below inherit a warm cache.
 _IW_LIVE_AGENTS=""
 _IW_LIVE_AGENTS_LOADED=0
+# Side tables of the same snapshot, read only to explain a skip (#2580): the
+# raw `agent list` JSON, and one `<repo>\t<number>\t<phase>\t<tab>\t<age>\t<file>`
+# row per start-pending record that holds an issue on its own.
+_IW_LIVE_AGENTS_JSON=""
+_IW_LIVE_PENDING=""
 
 # Emit `<owner/repo><TAB><number>` for every issue with a live session.
 # Non-zero when herdr could not be asked at all.
@@ -1335,6 +1345,7 @@ _iw_live_agents() {
     _tabs=$(herdr tab list 2>/dev/null) || return 1
     _wss=$(herdr workspace list 2>/dev/null) || return 1
     [ -n "${_tabs}" ] && [ -n "${_wss}" ] || return 1
+    _IW_LIVE_AGENTS_JSON="${_agents}"
 
     # repo -> workspace label, resolved here because the label rule needs the
     # whole watch list (_iw_workspace_label) and jq cannot call a shell function.
@@ -1424,12 +1435,26 @@ _iw_live_agents() {
         done)
 
     # A timed-out start may not yet appear in agent list. Its durable record
-    # still reserves the issue and the tab's concurrency slot.
-    local _pending _pending_repo _pending_number _pending_pane _pending_tab _pending_phase _pending_flow
+    # still reserves the issue and the tab's concurrency slot — but only while
+    # its tab exists (#2580). The record is written after `tab create`
+    # succeeded, so a tab herdr no longer lists means the start failed or the
+    # user closed the tab: nothing can still run there. `_tabs` is the list
+    # fetched above, whose failure already returned 1 — "not listed" here is
+    # never a herdr outage. Ids compare whole-line, so t5 is not t50.
+    local _pending _pending_repo _pending_number _pending_pane _pending_tab _pending_phase _pending_flow _tab_ids _age
+    _IW_LIVE_PENDING=""
+    _tab_ids=$(printf '%s' "${_tabs}" | jq -r '.result.tabs[]?.tab_id // empty' 2>/dev/null) || return 1
     for _pending in "$(_iw_state_dir)"/start-pending/*; do
         [ -f "${_pending}" ] || continue
         IFS="${_IW_TAB}" read -r _pending_repo _pending_number _pending_pane _pending_tab _pending_phase _pending_flow <"${_pending}" || return 1
         [ -n "${_pending_repo}" ] && [ -n "${_pending_number}" ] && [ -n "${_pending_tab}" ] || return 1
+        if ! printf '%s\n' "${_tab_ids}" | grep -Fxq -- "${_pending_tab}"; then
+            # A real tick has already reaped it (_iw_reap_pending_starts); a
+            # dry run changes nothing, so it only says what it ignored.
+            [ "${_IW_DRY_RUN}" -eq 0 ] ||
+                ux_info "Dry run — start-pending record for ${_pending_repo}#${_pending_number} ignored as stale (tab ${_pending_tab} is gone; a real tick removes ${_pending})." >&2
+            continue
+        fi
         if printf '%s\n' "${_IW_LIVE_AGENTS}" | awk -F "${_IW_TAB}" -v r="${_pending_repo}" -v n="${_pending_number}" -v t="${_pending_tab}" '$1 == r && $2 == n { count=split($3, tabs, ","); for (i=1; i<=count; i++) if (tabs[i] == t) found=1 } END { exit !found }'; then
             if [ "${_pending_phase}" = submitted ] && [ "${_IW_DRY_RUN}" -eq 0 ]; then
                 rm -f "${_pending}" || return 1
@@ -1438,6 +1463,16 @@ _iw_live_agents() {
             [ -z "${_IW_LIVE_AGENTS}" ] || _IW_LIVE_AGENTS="${_IW_LIVE_AGENTS}
 "
             _IW_LIVE_AGENTS="${_IW_LIVE_AGENTS}${_pending_repo}${_IW_TAB}${_pending_number}${_IW_TAB}${_pending_tab}"
+            _age=$(_iw_file_age "${_pending}") || _age=""
+            _IW_LIVE_PENDING="${_IW_LIVE_PENDING}${_pending_repo}${_IW_TAB}${_pending_number}${_IW_TAB}${_pending_phase}${_IW_TAB}${_pending_tab}${_IW_TAB}${_age}${_IW_TAB}${_pending}
+"
+            case "${_pending_phase}" in
+            ambiguous | submitting)
+                if [ -n "${_age}" ] && [ "${_age}" -ge "${_IW_PENDING_STALE_WARN_SECONDS}" ]; then
+                    ux_warning "Start-pending record for ${_pending_repo}#${_pending_number} (phase=${_pending_phase}) is $(_iw_fmt_age "${_age}") old and still reserves the issue — if no agent works in it, close tab ${_pending_tab} to release it (${_pending})." >&2
+                fi
+                ;;
+            esac
         fi
     done
     _IW_LIVE_AGENTS_LOADED=1
@@ -1562,6 +1597,8 @@ _iw_zombie_candidate_clear() {
 # written out at the call site so the memo's two-variable invariant stays here.
 _iw_live_agents_assume_none() {
     _IW_LIVE_AGENTS=""
+    _IW_LIVE_AGENTS_JSON=""
+    _IW_LIVE_PENDING=""
     _IW_LIVE_AGENTS_LOADED=1
 }
 
@@ -1574,6 +1611,32 @@ _iw_live_count() {
 
 _iw_live_count_repo() {
     _iw_live_agents | awk -F "${_IW_TAB}" -v r="$1" '$1 == r { n++ } END { print n + 0 }'
+}
+
+# Why <owner/repo> <number> is in the live set, for the skip line (#2580). A
+# start-pending record and a running session used to read the same "already
+# running", which sent a human hunting for a tab-name collision instead of the
+# record file that was really holding the issue.
+_iw_live_reason() {
+    local _row _r _n _phase _tab _age _file _tids _status
+
+    _row=$(printf '%s' "${_IW_LIVE_PENDING}" |
+        awk -F "${_IW_TAB}" -v r="$1" -v n="$2" '$1 == r && $2 == n { print; exit }')
+    if [ -n "${_row}" ]; then
+        IFS="${_IW_TAB}" read -r _r _n _phase _tab _age _file <<EOF
+${_row}
+EOF
+        [ -z "${_age}" ] || _age=$(_iw_fmt_age "${_age}")
+        printf 'reserved by start-pending (phase=%s, tab %s, age %s) — file: %s' \
+            "${_phase}" "${_tab}" "${_age:-unknown}" "${_file}"
+        return 0
+    fi
+    _tids=$(_iw_live_agents | awk -F "${_IW_TAB}" -v r="$1" -v n="$2" '$1 == r && $2 == n { print $3; exit }')
+    _status=$(printf '%s' "${_IW_LIVE_AGENTS_JSON}" | jq -r --arg t "${_tids}" '
+        ($t | split(",")) as $ts
+        | [ .result.agents[]? | select(.tab_id | IN($ts[])) | (.agent_status // "unknown") ]
+        | unique | join(",")' 2>/dev/null)
+    printf 'already running (tab %s, agent %s)' "${_tids:-unknown}" "${_status:-unknown}"
 }
 
 # 0 when <owner/repo> issue <number> already has a live session.
@@ -2088,7 +2151,7 @@ _iw_select_candidates() {
 
         for _number in ${_numbers}; do
             if _iw_live_has "${_repo}" "${_number}"; then
-                ux_info "Skipping ${_repo}#${_number} — already running." >&2
+                ux_info "Skipping ${_repo}#${_number} — $(_iw_live_reason "${_repo}" "${_number}")." >&2
                 continue
             fi
 
@@ -2178,9 +2241,64 @@ _iw_start_pending_create() {
     (set -C; printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$@" >"${_file}") 2>/dev/null
 }
 
+# Seconds since <file> was last written; non-zero when that cannot be read.
+_iw_file_age() {
+    local _m
+    _m=$(stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null) || return 1
+    case "${_m}" in '' | *[!0-9]*) return 1 ;; esac
+    printf '%s' "$(($(date +%s) - _m))"
+}
+
+# <seconds> as `2h05m`, or `7m` under an hour.
+_iw_fmt_age() {
+    if [ "$1" -ge 3600 ]; then
+        printf '%dh%02dm' "$(($1 / 3600))" "$(($1 % 3600 / 60))"
+    else
+        printf '%dm' "$(($1 / 60))"
+    fi
+}
+
+# Drop the start-pending records nothing can act on any more (#2580): the tab
+# is gone from `herdr tab list`, or herdr answers pane_not_found for the
+# pane. Tab first — a closed tab takes its panes with it, and one list call
+# covers every record. This only deletes and never prompts, so a targeted run
+# reaps too, and _iw_tick_guards runs it ahead of the rate-limit gate so a
+# closed gate cannot keep a stale record forever. A tab list that cannot be
+# read reaps nothing by tab: an outage is not proof of absence, and the live
+# snapshot holds the tick on the same failure.
+_iw_reap_pending_starts() {
+    local _file _repo _number _pane _tab _phase _flow _tabs _tab_ids="" _listed="" _gone
+    for _file in "$(_iw_state_dir)"/start-pending/*; do
+        [ -f "${_file}" ] || continue
+        IFS="${_IW_TAB}" read -r _repo _number _pane _tab _phase _flow <"${_file}" || return 1
+        [ -n "${_repo}" ] && [ -n "${_number}" ] && [ -n "${_pane}" ] && [ -n "${_tab}" ] || return 1
+        if [ -z "${_listed}" ]; then
+            _listed=0
+            if _tabs=$(herdr tab list 2>/dev/null) &&
+                _tab_ids=$(printf '%s' "${_tabs}" | jq -r '.result.tabs | if type == "array" then .[].tab_id // empty else error("no tab list") end' 2>/dev/null); then
+                _listed=1
+            fi
+        fi
+        _gone=""
+        if [ "${_listed}" -eq 1 ] && ! printf '%s\n' "${_tab_ids}" | grep -Fxq -- "${_tab}"; then
+            _gone="tab ${_tab}"
+        elif [ "$(herdr pane get "${_pane}" 2>&1 | _hp_json_value '.error.code')" = pane_not_found ]; then
+            _gone="pane ${_pane}"
+        fi
+        [ -n "${_gone}" ] || continue
+        if [ -d "${_file}.resume" ]; then
+            rmdir "${_file}.resume" 2>/dev/null || [ ! -d "${_file}.resume" ] || return 1
+        fi
+        rm -f "${_file}" || return 1
+        ux_warning "Pending ${_gone} no longer exists; ${_repo}#${_number} may be retried (removed ${_file})."
+    done
+}
+
 # A pending start occupies a slot even before herdr detects an agent. A later
 # tick may resume only an idle agent in the original pane. A missing or
 # unreachable agent is not proof that the launch failed, so it stays pending.
+# Records whose tab or pane is gone were already reaped by
+# _iw_reap_pending_starts.
 _iw_resume_pending_starts() {
     local _file _repo _number _pane _tab _phase _flow _status _json _pane_json _pane_rc _state _labels _host _saved_flow _saved_resolved _rc _claim _snapshot
     for _file in "$(_iw_state_dir)"/start-pending/*; do
@@ -2190,14 +2308,6 @@ _iw_resume_pending_starts() {
         case "${_flow}" in /*) ;; *) return 1 ;; esac
         _pane_rc=0
         _pane_json=$(herdr pane get "${_pane}" 2>&1) || _pane_rc=$?
-        if [ "$(printf '%s' "${_pane_json}" | _hp_json_value '.error.code')" = pane_not_found ]; then
-            if [ -d "${_file}.resume" ]; then
-                rmdir "${_file}.resume" 2>/dev/null || [ ! -d "${_file}.resume" ] || return 1
-            fi
-            rm -f "${_file}" || return 1
-            ux_warning "Pending pane ${_pane} no longer exists; ${_repo}#${_number} may be retried."
-            continue
-        fi
         [ "${_pane_rc}" -eq 0 ] || continue
         printf '%s' "${_pane_json}" | jq -e --arg pane "${_pane}" '.result.pane.pane_id == $pane' >/dev/null 2>&1 || continue
         # A name collision or unknown prompt outcome does not identify the
@@ -4051,11 +4161,21 @@ _iw_tick_guards() {
         _iw_acquire_lock || return 1
     fi
 
+    # Ahead of the gate and for a targeted run too (#2580): reaping only
+    # deletes records whose tab or pane is gone, so it is safe under the lock
+    # either way, and a gate that stays closed must not keep a stale record
+    # holding its issue for weeks. No record, no herdr call.
+    _iw_reap_pending_starts || {
+        ux_warning "Cannot reconcile pending starts — holding this tick."
+        return 1
+    }
+
     # Before any tab is opened: a closed gate must cost nothing.
     _iw_limit_gate_check || return 1
 
     # Reconcile before taking the live snapshot. Taking it twice also advances
-    # the stopped-session grace state twice in one tick.
+    # the stopped-session grace state twice in one tick. Resuming prompts an
+    # agent, so only an untargeted tick does it.
     if [ "${_IW_TARGETED}" -eq 0 ]; then
         _iw_resume_pending_starts || {
             ux_warning "Cannot reconcile pending starts — holding this tick."
