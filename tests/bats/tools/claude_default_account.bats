@@ -187,6 +187,7 @@ _aicron_run() {
 # --- claude-accounts default subcommand --------------------------------------
 
 @test "default: writes one literal line, replaces the old one, keeps comments" {
+    mkdir -p "${HOME}/.claude-work1"
     printf '# keep me\nexport CLAUDE_DEFAULT_ACCOUNT=personal\nexport CLAUDE_ENABLED_ACCOUNTS="personal work1"\n' >"${_LOCAL}"
     run env CLAUDE_ACCOUNTS_LOCAL_FILE="${_LOCAL}" CLAUDE_ENABLED_ACCOUNTS="personal work1" \
         bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" default work1
@@ -211,4 +212,107 @@ _aicron_run() {
 @test "default: --help documents the subcommand" {
     run bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" --help
     assert_output --partial "default [<acct>]"
+}
+
+# --- #2579: help, input checks, safe write -----------------------------------
+
+# _ca ARGS... — run claude-accounts in external mode with work/work1 dirs present.
+_ca() {
+    mkdir -p "${HOME}/.claude-personal" "${HOME}/.claude-work" "${HOME}/.claude-work1"
+    run env -u CLAUDE_DEFAULT_ACCOUNT DOTFILES_SETUP_MODE="${_MODE:-external}" \
+        CLAUDE_ACCOUNTS_LOCAL_FILE="${_LOCAL}" CLAUDE_ENABLED_ACCOUNTS="${_ENABLED:-personal work work1}" \
+        bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" default "$@"
+}
+
+@test "default: -h, --help and help print usage with examples" {
+    for _h in -h --help help; do
+        _ca "${_h}"
+        assert_success
+        assert_output --partial "Usage: claude-accounts default"
+        assert_output --partial "Examples:"
+    done
+}
+
+@test "default: main --help has an Examples section and CLAUDE_ACCOUNTS_LOCAL_FILE" {
+    run bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" --help
+    assert_output --partial "Examples:"
+    assert_output --partial "claude-accounts default work1"
+    assert_output --partial "CLAUDE_ACCOUNTS_LOCAL_FILE"
+}
+
+@test "default: two arguments are rejected and the file is untouched" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=personal\n' >"${_LOCAL}"
+    _ca work 1
+    assert_failure
+    assert_output --partial "Too many arguments: work 1"
+    run cat "${_LOCAL}"
+    assert_output "export CLAUDE_DEFAULT_ACCOUNT=personal"
+}
+
+@test "default: an enabled account without a config dir is rejected" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=personal\n' >"${_LOCAL}"
+    _ENABLED="personal work work1 work2" _ca work2
+    assert_failure
+    assert_output --partial "Config dir missing"
+    assert_output --partial "claude-accounts setup"
+    run cat "${_LOCAL}"
+    assert_output "export CLAUDE_DEFAULT_ACCOUNT=personal"
+}
+
+@test "default: a symlinked store stays a symlink and its target changes" {
+    mkdir -p "${_WORK_DIR}/real"
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=personal\n' >"${_WORK_DIR}/real/l.sh"
+    ln -s "${_WORK_DIR}/real/l.sh" "${_LOCAL}"
+    _ca work1
+    assert_success
+    [ -L "${_LOCAL}" ]
+    run cat "${_WORK_DIR}/real/l.sh"
+    assert_output "export CLAUDE_DEFAULT_ACCOUNT=work1"
+}
+
+@test "default: the store keeps its file mode" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=personal\n' >"${_LOCAL}"
+    chmod 644 "${_LOCAL}"
+    _ca work1
+    assert_success
+    run stat -c %a "${_LOCAL}"
+    assert_output "644"
+}
+
+@test "default: single-account mode refuses to store and writes nothing" {
+    _MODE=internal _ENABLED=work _ca work
+    assert_failure
+    assert_output --partial "Single-account PC"
+    [ ! -e "${_LOCAL}" ]
+}
+
+@test "default: storing the current value is a no-op (mtime kept)" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=work1\n' >"${_LOCAL}"
+    touch -d '2020-01-01' "${_LOCAL}"
+    _before=$(stat -c %Y "${_LOCAL}")
+    _ca work1
+    assert_success
+    assert_output --partial "already work1"
+    [ "$(stat -c %Y "${_LOCAL}")" = "${_before}" ]
+}
+
+@test "default: no argument lists enabled accounts and marks the current one" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=work1\n' >"${_LOCAL}"
+    _ca
+    assert_success
+    assert_output --partial "default: work1 (stored in claude.local.sh)"
+    assert_output --partial "Enabled accounts:"
+    assert_output --partial "* work1"
+    refute_output --partial "* work
+"
+}
+
+@test "default: warns when the calling shell still exports an old value" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=work1\n' >"${_LOCAL}"
+    mkdir -p "${HOME}/.claude-work1"
+    run env CLAUDE_DEFAULT_ACCOUNT=personal DOTFILES_SETUP_MODE=external \
+        CLAUDE_ACCOUNTS_LOCAL_FILE="${_LOCAL}" CLAUDE_ENABLED_ACCOUNTS="personal work1" \
+        bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" default
+    assert_output --partial "default: work1"
+    assert_output --partial "This shell still has CLAUDE_DEFAULT_ACCOUNT=personal"
 }
