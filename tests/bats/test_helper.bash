@@ -79,6 +79,9 @@ setup_isolated_home() {
     # the host the code under test would resolve from the setup mode (#2469).
     unset GH_HOST
     unset HERDR_PANE_ID
+    # A shell that ran `claude-accounts default` exports the account (#2576);
+    # it would beat every fixture claude.local.sh in resolver/pane tests.
+    unset CLAUDE_DEFAULT_ACCOUNT CLAUDE_ACCOUNTS_LOCAL_FILE
     # Per-PC fetch tuning (#2512) would change retry counts and timeouts.
     unset GIT_PULL_SKILLS_FETCH_TIMEOUT GIT_PULL_SKILLS_FETCH_ATTEMPTS GIT_PULL_SKILLS_FETCH_BACKOFF
     # The developer's real ~/.opencode/bin on PATH makes ai_cli_manage.sh see
