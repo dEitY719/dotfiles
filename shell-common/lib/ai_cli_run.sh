@@ -463,25 +463,26 @@ _ai_cli_run() {
             . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/functions/agy_run.sh"
         _agy_run_stream 2>>"$_stderr_file" <"$prompt_file" || _rc=$?
         ;;
-    claude)
-        # Executable from the shared resolver (#2575: claude-aws on the
-        # internal PC). Review lanes stay read-only: never
-        # --dangerously-skip-permissions here, unlike claude_yolo.
-        local _claude_bin
-        _claude_bin=$(_ai_cli_claude_bin)
+    claude | claude-onprem)
+        # Review lanes stay read-only: never --dangerously-skip-permissions
+        # here, unlike claude_yolo.
         [ -n "$workdir" ] && set -- --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"
-        if [ -n "$cfg_dir" ]; then
-            CLAUDE_CONFIG_DIR="$cfg_dir" "$_claude_bin" -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
+        if [ "$ai" = claude-onprem ]; then
+            # No resolver and no --user routing (--user stays claude-only in
+            # gh_pr_review_args.sh); bounded like the other #2575 lanes.
+            _ai_cli_timeout "$_slow_cli_timeout_sec" \
+                claude-onprem -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
         else
-            "$_claude_bin" -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
+            # Executable from the shared resolver (#2575: claude-aws on the
+            # internal PC).
+            local _claude_bin
+            _claude_bin=$(_ai_cli_claude_bin)
+            if [ -n "$cfg_dir" ]; then
+                CLAUDE_CONFIG_DIR="$cfg_dir" "$_claude_bin" -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
+            else
+                "$_claude_bin" -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
+            fi
         fi
-        ;;
-    claude-onprem)
-        # Same shape as claude (#2575), minus the resolver and --user routing
-        # (--user stays claude-only in gh_pr_review_args.sh).
-        [ -n "$workdir" ] && set -- --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch"
-        _ai_cli_timeout "$_slow_cli_timeout_sec" \
-            claude-onprem -p "$@" <"$prompt_file" 2>"$_stderr_file" || _rc=$?
         ;;
     omp)
         # `@<file>` attaches the prompt, so no argv ceiling (#2575).
