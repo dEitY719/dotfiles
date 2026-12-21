@@ -355,19 +355,13 @@ claude_yolo() {
     # AND a populated .claude.json AND a mismatch are all present.
     _claude_validate_login "$_cy_config_dir" "$_cy_account"
 
-    # Apply settings.local.json env block at the shell level too — works
-    # around Claude Code releases where the env block isn't propagated to
-    # the spawned process. The subshell isolates exports so the caller's
-    # shell env (which may persist after `claude-yolo` exits) is not
-    # polluted with e.g. NODE_TLS_REJECT_UNAUTHORIZED=0.
+    # Apply settings.local.json env block at the shell level too (some Claude Code
+    # releases don't propagate it). The subshell keeps those exports (e.g.
+    # NODE_TLS_REJECT_UNAUTHORIZED=0) out of the caller's persistent shell env.
     (
         _claude_yolo_export_settings_env "$_cy_config_dir"
-        # A registry that cannot load must not stop claude-yolo launching: fall back to plain claude.
-        _cy_bin=claude
-        # shellcheck disable=SC1091
-        if . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" 2>/dev/null; then
-            _cy_bin=$(_ai_cli_claude_bin)
-        fi
+        # Binary: _ai_cli_claude_bin (#2575); a registry that cannot load falls back to plain claude.
+        if . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" 2>/dev/null; then _cy_bin=$(_ai_cli_claude_bin); else _cy_bin=claude; fi
         CLAUDE_CONFIG_DIR="$_cy_config_dir" command "$_cy_bin" --dangerously-skip-permissions "$@"
     )
 }
