@@ -1004,6 +1004,13 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     assert_output "subtree-pull --all-plugins --on-conflict=upstream"
 }
 
+@test "#2588: an empty <repo> (unset variable) is a usage error, not --all" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull "" --adopt --yes
+    assert_failure 2
+    [ ! -s "$CALL_LOG" ]
+}
+
 @test "#2573: <repo> with --all is a usage error that runs nothing" {
     _make_fake_root 0
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills --all
