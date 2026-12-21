@@ -303,8 +303,7 @@ _ca() {
     assert_output --partial "default: work1 (stored in claude.local.sh)"
     assert_output --partial "Enabled accounts:"
     assert_output --partial "* work1"
-    refute_output --partial "* work
-"
+    refute_line --regexp '\* work$'
 }
 
 @test "default: warns when the calling shell still exports an old value" {
@@ -315,4 +314,29 @@ _ca() {
         bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" default
     assert_output --partial "default: work1"
     assert_output --partial "This shell still has CLAUDE_DEFAULT_ACCOUNT=personal"
+}
+
+@test "default: the no-op path also warns about a stale shell value" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=work1\n' >"${_LOCAL}"
+    mkdir -p "${HOME}/.claude-work1"
+    run env CLAUDE_DEFAULT_ACCOUNT=personal DOTFILES_SETUP_MODE=external \
+        CLAUDE_ACCOUNTS_LOCAL_FILE="${_LOCAL}" CLAUDE_ENABLED_ACCOUNTS="personal work1" \
+        bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" default work1
+    assert_success
+    assert_output --partial "already work1"
+    assert_output --partial "This shell still has CLAUDE_DEFAULT_ACCOUNT=personal"
+}
+
+@test "default: a failed write leaves the store and no temp file behind" {
+    mkdir -p "${_WORK_DIR}/ro"
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=personal\n' >"${_WORK_DIR}/ro/l.sh"
+    chmod 555 "${_WORK_DIR}/ro"
+    [ ! -w "${_WORK_DIR}/ro" ] || skip "running as root: directory stays writable"
+    _LOCAL="${_WORK_DIR}/ro/l.sh" _ca work1
+    chmod 755 "${_WORK_DIR}/ro"
+    assert_failure
+    run cat "${_WORK_DIR}/ro/l.sh"
+    assert_output "export CLAUDE_DEFAULT_ACCOUNT=personal"
+    run ls "${_WORK_DIR}/ro"
+    assert_output "l.sh"
 }
