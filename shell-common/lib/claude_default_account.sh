@@ -39,6 +39,30 @@ _claude_accounts_default_file_value() {
     unset _cdafv
 }
 
+# Persist the default: $1 = account name, $2 = store file (optional; default
+# CLAUDE_ACCOUNTS_LOCAL_FILE or <shell-common>/env/claude.local.sh). Drops every
+# active assignment, then appends one literal `export` line so the parser's
+# "single literal line" assumption holds. Comments and other lines are kept.
+# The name is not checked against CLAUDE_ENABLED_ACCOUNTS: the caller does that.
+_claude_default_account_write() {
+    _cdaw_name="${1:-}"
+    case "${_cdaw_name}" in
+    '' | *[!A-Za-z0-9._-]*) return 2 ;;
+    esac
+    _cdaw_f="${2:-${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}/env/claude.local.sh}}"
+    _cdaw_tmp=$(mktemp "${_cdaw_f}.XXXXXX") || return 1
+    if [ -f "${_cdaw_f}" ]; then
+        # grep -v exits 1 when every line was dropped; that is fine here.
+        grep -vE "^[[:space:]]*(export[[:space:]]+)?CLAUDE_DEFAULT_ACCOUNT=" "${_cdaw_f}" >"${_cdaw_tmp}" || :
+    fi
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=%s\n' "${_cdaw_name}" >>"${_cdaw_tmp}"
+    if ! mv "${_cdaw_tmp}" "${_cdaw_f}"; then
+        rm -f "${_cdaw_tmp}"
+        return 1
+    fi
+    unset _cdaw_name _cdaw_f _cdaw_tmp
+}
+
 # Priority (b) alone: the stored value, or return 1 when there is none.
 # $1 = shell-common dir (optional). Lets a caller tell "stored" from
 # "fell through to the mode default" (aicron warns on the latter).

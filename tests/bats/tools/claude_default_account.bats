@@ -183,3 +183,32 @@ _aicron_run() {
     refute_output --partial ".claude-personal"
     assert_output --partial "rc=1"
 }
+
+# --- claude-accounts default subcommand --------------------------------------
+
+@test "default: writes one literal line, replaces the old one, keeps comments" {
+    printf '# keep me\nexport CLAUDE_DEFAULT_ACCOUNT=personal\nexport CLAUDE_ENABLED_ACCOUNTS="personal work1"\n' >"${_LOCAL}"
+    run env CLAUDE_ACCOUNTS_LOCAL_FILE="${_LOCAL}" CLAUDE_ENABLED_ACCOUNTS="personal work1" \
+        bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" default work1
+    assert_success
+    run grep -c '^export CLAUDE_DEFAULT_ACCOUNT=' "${_LOCAL}"
+    assert_output "1"
+    run grep -c 'keep me\|CLAUDE_ENABLED_ACCOUNTS' "${_LOCAL}"
+    assert_output "2"
+    _resolve "CLAUDE_ACCOUNTS_LOCAL_FILE=${_LOCAL}"
+    assert_output "work1"
+}
+
+@test "default: rejects an account that is not enabled and leaves the file alone" {
+    printf 'export CLAUDE_DEFAULT_ACCOUNT=personal\n' >"${_LOCAL}"
+    run env CLAUDE_ACCOUNTS_LOCAL_FILE="${_LOCAL}" CLAUDE_ENABLED_ACCOUNTS="personal" \
+        bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" default nope
+    assert_failure
+    run cat "${_LOCAL}"
+    assert_output "export CLAUDE_DEFAULT_ACCOUNT=personal"
+}
+
+@test "default: --help documents the subcommand" {
+    run bash "${SHELL_COMMON}/tools/custom/claude_accounts.sh" --help
+    assert_output --partial "default [<acct>]"
+}
