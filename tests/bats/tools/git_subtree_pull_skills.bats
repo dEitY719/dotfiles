@@ -937,3 +937,26 @@ _verify() {
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
     assert_equal "$(git -C "$MONO" rev-parse origin/main)" "$(git -C "$MONO" rev-parse HEAD^)"
 }
+
+@test "#2582: --verify reports a pending run and a HEAD behind origin instead of passing" {
+    local head
+    _verify_setup
+    # A pending run with no failure: the empty id must not shift the fields.
+    printf '{"workflow_runs": [{"id": 4, "workflow_id": 1, "status": "in_progress", "conclusion": null}, {"id": 2, "workflow_id": 2, "status": "completed", "conclusion": "success"}]}\n' >"$GHD/runs.json"
+    _verify
+    assert_failure 1
+    assert_output --partial "CI run 1개 진행 중"
+    run cat "$GHD/gh.log"
+    refute_output --partial "/jobs"
+    # Behind origin: never claim "pushed", no CI query.
+    head=$(git -C "$MONO" rev-parse HEAD)
+    git -C "$MONO" commit -q --allow-empty -m newer
+    git -C "$MONO" push -q origin main
+    git -C "$MONO" reset -q --hard "$head"
+    : >"$GHD/gh.log"
+    _verify
+    assert_failure 1
+    assert_output --partial "1커밋 뒤처짐"
+    refute_output --partial "pushed: HEAD"
+    [ ! -s "$GHD/gh.log" ]
+}
