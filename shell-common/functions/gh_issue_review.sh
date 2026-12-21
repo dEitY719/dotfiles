@@ -89,7 +89,8 @@ _gh_issue_review_help_list_sections() {
 }
 
 _gh_issue_review_help_full() {
-    cat <<'EOF'
+    # @AI_NAMES@ is the lane list from lib/ai_cli_registry.sh (#2575).
+    sed "s/@AI_NAMES@/$(_ai_cli_names '|')/g" <<'EOF'
 gh-issue-review — have an external AI CLI review one GitHub issue (the spec,
 not code) and post the review as one issue comment.
 
@@ -98,11 +99,12 @@ Usage:
   gh-issue-review -h | --help | help
 
 Flags:
-  --ai <codex|agy|claude|opencode|hermes>   required; reviewer CLI
+  --ai <@AI_NAMES@>
+                        required; reviewer CLI
   --repo <owner/repo>   required; never defaulted (dual-host safety, #1403)
   --host <host>         required; GH_HOST for every gh call
   --workdir <dir>       the CLI runs here so it can check the issue's claims
-                        against code (opencode gets it as --dir). Omitted:
+                        against code (opencode included). Omitted:
                         the caller's cwd (opencode: an empty temp dir)
 
 Behavior:

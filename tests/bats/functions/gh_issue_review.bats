@@ -200,18 +200,18 @@ _hash() {
     [ "$(cat "$AI_SEEN/cwd")" = "$WD_REAL" ]
 }
 
-@test "workdir: opencode gets it as --dir, the prompt copy lives inside and is removed" {
+@test "workdir: opencode runs in it (no --dir, #2575), the prompt copy lives inside and is removed" {
     run _gh_issue_review_main --ai opencode --repo o/r --host github.com --workdir "$WD" 7
     assert_success
-    grep -qxF "[--dir]" "$AI_SEEN/args"
-    grep -qxF "[$WD_REAL]" "$AI_SEEN/args"
+    ! grep -qxF "[--dir]" "$AI_SEEN/args" || false
+    [ "$(cat "$AI_SEEN/cwd")" = "$WD_REAL" ]
     grep -qxF "[첨부 파일의 지시사항에 따라 이슈를 리뷰해줘.]" "$AI_SEEN/args"
     case "$(cat "$AI_SEEN/file")" in "$WD_REAL"/.ai-cli-prompt.*) ;; *) false ;; esac
     [ ! -e "$(cat "$AI_SEEN/file")" ]
     grep -q "Body text" "$AI_SEEN/prompt"
 }
 
-@test "run_ai without workdir (PR path): opencode keeps a private temp --dir and the PR sentence" {
+@test "run_ai without workdir (PR path): opencode keeps a private temp cwd and the PR sentence" {
     local f="$TEST_TEMP_HOME/prompt.txt"
     printf 'review this diff' >"$f"
     run _ai_cli_run opencode "$f"

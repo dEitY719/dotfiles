@@ -1722,7 +1722,8 @@ EOF
     assert_success
     assert_output --partial "opencode args: [run]"
     assert_output --partial "[--model] [example-corp/example-model]"
-    assert_output --partial "[--dir]"
+    # #2575: `opencode run` has no --dir flag; the cwd carries the directory.
+    refute_output --partial "[--dir]"
     refute_output --partial "[--file] [$f]"
 }
 
@@ -1762,25 +1763,27 @@ EOF
     refute_output --partial "SHOULD_NOT_RUN"
 }
 
-@test "run_ai opencode: --file prompt path lives inside --dir (issue #1763)" {
+@test "run_ai opencode: --file prompt path lives inside its cwd (issue #1763, #2575)" {
     # opencode-guard rejects, in non-interactive mode, any --file path
-    # outside --dir. Passing the original $prompt_file (always under
-    # /tmp/gh-pr-review-prompt.*, a sibling of --dir's own /tmp/gh-pr-
-    # review-opencode.* directory) makes opencode unable to read its own
-    # prompt and return empty output every time.
+    # outside the run directory. Passing the original $prompt_file (always
+    # under /tmp/gh-pr-review-prompt.*, a sibling of the private
+    # /tmp/gh-pr-review-opencode.* directory) makes opencode unable to read
+    # its own prompt and return empty output every time. Since #2575 that
+    # directory is the cwd (`opencode run` has no --dir flag).
     _source_module
     local stub_dir="$TEST_TEMP_HOME/bin"
     mkdir -p "$stub_dir"
     cat >"$stub_dir/opencode" <<'EOF'
 #!/bin/sh
-dir="" file="" prev=""
+dir=$(pwd -P) file="" prev=""
 for arg in "$@"; do
     case "$prev" in
-    --dir) dir="$arg" ;;
+    --dir) echo "REFUSED: Unrecognized flag: --dir" >&2; exit 1 ;;
     --file) file="$arg" ;;
     esac
     prev="$arg"
 done
+file=$(cd -P "$(dirname "$file")" && pwd)/$(basename "$file")
 printf 'dir=%s\n' "$dir"
 printf 'file=%s\n' "$file"
 case "$file" in
@@ -1834,14 +1837,7 @@ EOF
     mkdir -p "$stub_dir"
     cat >"$stub_dir/opencode" <<'EOF'
 #!/bin/sh
-dir=""
-prev=""
-for arg in "$@"; do
-    if [ "$prev" = "--dir" ]; then
-        dir="$arg"
-    fi
-    prev="$arg"
-done
+dir=$(pwd)
 printf 'opencode dir: %s\n' "$dir"
 printf 'agent write\n' >"$dir/tracked.txt"
 echo "review output"
@@ -2478,7 +2474,7 @@ EOF
         gh_pr_review_parse 1 --ai nope >/dev/null
     "
     assert_failure 2
-    assert_output "Unknown --ai value: 'nope' (allowed: codex, agy, claude, opencode, hermes)"
+    assert_output "Unknown --ai value: 'nope' (allowed: codex, agy, claude, claude-onprem, opencode, opencode-onprem, hermes, omp)"
     refute_output --partial "command not found"
 }
 
@@ -2488,7 +2484,8 @@ EOF
     local sc="$TEST_TEMP_HOME/sc"
     mkdir -p "$sc/functions" "$sc/lib"
     cp "${_BATS_REAL_DOTFILES_ROOT}/shell-common/functions/gh_pr_review.sh" "$sc/functions/"
-    cp "${_BATS_REAL_DOTFILES_ROOT}/shell-common/lib/ai_cli_run.sh" \
+    cp "${_BATS_REAL_DOTFILES_ROOT}/shell-common/lib/ai_cli_registry.sh" \
+        "${_BATS_REAL_DOTFILES_ROOT}/shell-common/lib/ai_cli_run.sh" \
         "${_BATS_REAL_DOTFILES_ROOT}/shell-common/lib/gh_pr_review_args.sh" "$sc/lib/"
     run bash -c "export SHELL_COMMON='$sc' DOTFILES_FORCE_INIT=1
         ux_error() { printf '%s\n' \"\$1\" >&2; }

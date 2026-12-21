@@ -36,7 +36,7 @@ teardown() {
     run gh_pr_review_parse --ai chatgpt 99
     assert_failure 2
     assert_output --partial "Unknown --ai value: 'chatgpt'"
-    assert_output --partial "allowed: codex, agy, claude, opencode, hermes"
+    assert_output --partial "allowed: codex, agy, claude, claude-onprem, opencode, opencode-onprem, hermes, omp"
 }
 
 @test "ai: --ai codex → ok, ai=codex" {

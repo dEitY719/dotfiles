@@ -72,23 +72,27 @@ teardown() {
         run _gh_pr_reply_reviewer_is_bot "$_bot"
         assert_success
     done
-    for _cli in codex agy claude opencode hermes; do
+    [ -n "$(_ai_cli_names)" ]
+    for _cli in $(_ai_cli_names); do
         run _gh_pr_reply_reviewer_is_bot "$_cli"
         assert_failure
+        run _gh_pr_reply_origin_line "$_cli" BLOCKER ACCEPT
+        assert_success
     done
 }
 
 @test "F-1 (PR #1637 review): the --ai enum did not absorb the bots" {
     # The two sets stay separate on purpose: nothing re-invokes a bot, and
     # folding them together would make a typo'd `--ai` value look valid to
-    # every caller that validates against one list. The library's `--ai` case
-    # arm must therefore still list exactly the five CLIs.
-    run grep -qE '^\s*codex \| agy \| claude \| opencode \| hermes\) ;;' \
+    # every caller that validates against one list. Since #2575 the AI half
+    # is the shared lane registry, which must not know any bot login.
+    run grep -qF '_ai_cli_is_known "$_reviewer"' \
         "${_BATS_REAL_DOTFILES_ROOT}/shell-common/lib/gh_pr_reply_targeted_review.sh"
     assert_success
-    run grep -qE '^\s*codex \| agy \| claude \| opencode \| hermes \| gemini' \
-        "${_BATS_REAL_DOTFILES_ROOT}/shell-common/lib/gh_pr_reply_targeted_review.sh"
-    assert_failure
+    for _bot in gemini-code-assist sourcery-ai copilot; do
+        run _ai_cli_is_known "$_bot"
+        assert_failure
+    done
 }
 
 @test "F-1 (PR #1637 review): a bare 'gemini' is still not a reviewer (exit 2)" {
@@ -1276,7 +1280,8 @@ _lib_code_file() {
 
 @test "#1636: the library's code no longer re-invokes any reviewer CLI" {
     _lib_code_file
-    run grep -qF -- '_ai_cli_' "$LIB_CODE"
+    # The registry's name predicates (#2575) are fine; the runner is not.
+    run grep -qE -- '_ai_cli_(run|require|timeout)' "$LIB_CODE"
     assert_failure
     run grep -qF -- '_gh_pr_review_require_ai_cli' "$LIB_CODE"
     assert_failure
