@@ -548,11 +548,20 @@ case "$1 $2" in
         exit 1
     fi
     if [ -f "${CALL_LOG}.tabcreated" ] && [ -f "${HERDR_TABS_AFTER_CREATE_FILE:-}" ]; then
-        cat "${HERDR_TABS_AFTER_CREATE_FILE}"
+        _out=$(cat "${HERDR_TABS_AFTER_CREATE_FILE}")
     elif [ -f "${HERDR_TABS_FILE:-}" ]; then
-        cat "${HERDR_TABS_FILE}"
+        _out=$(cat "${HERDR_TABS_FILE}")
     else
-        printf '%s\n' '{"id":"cli:tab:list","result":{"tabs":[]}}'
+        _out='{"id":"cli:tab:list","result":{"tabs":[]}}'
+    fi
+    # Tabs `tab create` opened (or _open_tab seeded) stay listed until closed,
+    # as in herdr: a start-pending record only holds while its tab exists (#2580).
+    if [ -s "${CALL_LOG}.opentabs" ]; then
+        printf '%s\n' "${_out}" | jq -c --rawfile o "${CALL_LOG}.opentabs" \
+            '.result.tabs += [ $o | split("\n")[] | select(length > 0)
+                | { tab_id: ., workspace_id: (split(":")[0]), label: "" } ]'
+    else
+        printf '%s\n' "${_out}"
     fi
     ;;
 "workspace list")
@@ -578,9 +587,14 @@ case "$1 $2" in
         _n=$(_bump "${CALL_LOG}.tabcount")
         [ "${_n}" -gt "${HERDR_TAB_FAIL_AFTER}" ] && exit 1
     fi
+    printf '%s\n' 'ws-test-1:t9' >>"${CALL_LOG}.opentabs"
     printf '%s\n' '{"id":"cli:tab:create","result":{"tab":{"tab_id":"ws-test-1:t9"},"pane":{"pane_id":"ws-test-1:p9"}}}'
     ;;
 "tab close")
+    if [ -f "${CALL_LOG}.opentabs" ]; then
+        grep -vxF -- "$3" "${CALL_LOG}.opentabs" >"${CALL_LOG}.opentabs.new" || true
+        mv -f "${CALL_LOG}.opentabs.new" "${CALL_LOG}.opentabs"
+    fi
     printf '%s\n' '{"id":"cli:tab:close","result":{"ok":true}}'
     ;;
 "tab rename")
@@ -5189,8 +5203,10 @@ _iw_parse_issue_ref \"\$1\"" _ "$1"
     _set_running 12
     _run_tick -- "acme/dotfiles#12" --force
     [ "${status}" -eq 3 ]
-    assert_output --partial "Skipping acme/dotfiles#12 — already running."
-    assert_output --partial "Not dispatched: acme/dotfiles#12 — already running"
+    # The live session names its tab and agent status, never a record (#2580).
+    assert_output --partial "Skipping acme/dotfiles#12 — already running (tab ws-existing:t1, agent working)."
+    assert_output --partial "Not dispatched: acme/dotfiles#12 — already running (tab ws-existing:t1, agent working)"
+    refute_output --partial "start-pending"
     _refute_logged "tab create"
 }
 
@@ -5649,4 +5665,109 @@ _only_run_log() {
     _run_tick -- --dry-run
     assert_success
     [ -f "${_STATE_DIR}/start-pending/test" ]
+}
+
+# ---------------------------------------------------------------------------
+# Start-pending records whose tab is gone (issue #2580)
+# ---------------------------------------------------------------------------
+
+# _pending_at <number> <tab> <phase>: a start-pending record at the path the
+# tick's own dispatch writes, so a stale record that survived would also break
+# the next dispatch's noclobber create. The file is ${_PENDING}.
+_pending_at() {
+    local _key
+    _key=$(printf '%s' acme/dotfiles | od -An -tx1 | tr -d ' \n')
+    _PENDING="${_STATE_DIR}/start-pending/${_key}-$1"
+    mkdir -p "${_STATE_DIR}/start-pending"
+    printf 'acme/dotfiles\t%s\tws-test-1:p9\t%s\t%s\t/gh-flow:wave\n' "$1" "$2" "$3" >"${_PENDING}"
+}
+
+# A tab the herdr stub lists until `tab close` names it.
+_open_tab() {
+    printf '%s\n' "$1" >>"${_LOG}.opentabs"
+}
+
+@test "avatar_issue_watcher: a record whose tab is gone does not hold a targeted run (#2580)" {
+    _pending_at 12 ws-test-1:t9 ambiguous
+    _run_tick -- "acme/dotfiles#12"
+    assert_success
+    refute_output --partial "already running"
+    refute_output --partial "reserved by start-pending"
+    assert_output --partial "Pending tab ws-test-1:t9 no longer exists"
+    _assert_logged "--label iw-dotfiles-issue-12 --no-focus"
+}
+
+@test "avatar_issue_watcher: a tick removes a record whose tab is gone, then dispatches (#2580)" {
+    _pending_at 11 ws-test-1:t9 starting
+    _run_tick
+    assert_success
+    assert_output --partial "Pending tab ws-test-1:t9 no longer exists"
+    refute_output --partial "already running"
+    _assert_logged 'agent prompt iw-dotfiles-issue-11'
+    [ "$(_log_count 'agent prompt ws-test-1:p9')" -eq 0 ]
+}
+
+@test "avatar_issue_watcher: a closed rate-limit gate still removes a record whose tab is gone (#2580)" {
+    _set_limit_state 2 "$(($(date +%s) + 600))"
+    _pending_at 11 ws-test-1:t9 ambiguous
+    _run_tick
+    assert_success
+    [ ! -e "${_PENDING}" ]
+    _refute_logged "tab create"
+}
+
+@test "avatar_issue_watcher: a record whose tab is alive holds the issue in every phase (#2580)" {
+    local _phase
+    _open_tab ws-test-1:t9
+    for _phase in ambiguous starting submitting; do
+        _pending_at 12 ws-test-1:t9 "${_phase}"
+        _run_tick -- "acme/dotfiles#12"
+        [ "${status}" -eq 3 ]
+        assert_output --partial "Skipping acme/dotfiles#12 — reserved by start-pending (phase=${_phase}, tab ws-test-1:t9, age 0m) — file: ${_PENDING}"
+        assert_output --partial "Not dispatched: acme/dotfiles#12 — reserved by start-pending (phase=${_phase}"
+        refute_output --partial "already running"
+        refute_output --partial "close tab"
+        [ -f "${_PENDING}" ]
+    done
+    _refute_logged "tab create"
+}
+
+@test "avatar_issue_watcher: an unreadable tab list keeps the record and holds the tick (#2580)" {
+    _pending_at 11 ws-test-1:t9 ambiguous
+    _run_tick "HERDR_TAB_LIST_FAIL=1"
+    assert_success
+    assert_output --partial "holding this tick"
+    [ -f "${_PENDING}" ]
+    _refute_logged "tab create"
+}
+
+@test "avatar_issue_watcher: dry run reports a record whose tab is gone as stale and keeps it (#2580)" {
+    _pending_at 11 ws-test-1:t9 ambiguous
+    _run_tick -- --dry-run
+    assert_success
+    assert_output --partial "ignored as stale (tab ws-test-1:t9 is gone"
+    [ -f "${_PENDING}" ]
+}
+
+@test "avatar_issue_watcher: a t5 record is not kept alive by a t50 tab (#2580)" {
+    _pending_at 12 ws-test-1:t5 ambiguous
+    _open_tab ws-test-1:t50
+    _run_tick -- "acme/dotfiles#12"
+    assert_success
+    refute_output --partial "reserved by start-pending"
+    assert_output --partial "Pending tab ws-test-1:t5 no longer exists"
+    _assert_logged "--label iw-dotfiles-issue-12 --no-focus"
+}
+
+@test "avatar_issue_watcher: an old ambiguous record with a live tab warns but still holds (#2580)" {
+    _open_tab ws-test-1:t9
+    _pending_at 12 ws-test-1:t9 ambiguous
+    touch -d "@$(($(date +%s) - 7 * 3600))" "${_PENDING}"
+    _run_tick -- "acme/dotfiles#12"
+    [ "${status}" -eq 3 ]
+    assert_output --partial "is 7h00m old and still reserves the issue"
+    assert_output --partial "close tab ws-test-1:t9 to release it"
+    assert_output --partial "age 7h00m"
+    [ -f "${_PENDING}" ]
+    _refute_logged "tab create"
 }
