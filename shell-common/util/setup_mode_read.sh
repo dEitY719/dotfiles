@@ -91,6 +91,16 @@ _dotfiles_setup_mode_ca() {
     esac
 }
 
+# _dotfiles_setup_mode_ai_lanes [mode] — ai-ask default lane set (#2587):
+# "internal" (every registered lane plus the internal gateway-wrapper lanes
+# from DOTFILES_AI_ASK_EXTRA_LANES) or "generic" (the public CLI subset).
+_dotfiles_setup_mode_ai_lanes() {
+    case "${1-$(_dotfiles_setup_mode)}" in
+        internal) echo "internal" ;;
+        *)        echo "generic" ;;
+    esac
+}
+
 # _dotfiles_company_active <plugin-dir> — true when the private company/
 # manifest repo under <plugin-dir> (claude/plugin) is in scope: mode internal
 # AND <plugin-dir>/company/.git exists (#2251). An unreadable/missing mode or
