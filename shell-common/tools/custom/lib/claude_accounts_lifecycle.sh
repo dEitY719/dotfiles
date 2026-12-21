@@ -959,6 +959,12 @@ _claude_accounts_help() {
     ux_info "                             cron jobs (aicron run) read the CLAUDE_DEFAULT_ACCOUNT= line of"
     ux_info "                             claude.local.sh when the manifest pins none (issue #2576)"
     ux_info "  CLAUDE_ENABLED_ACCOUNTS    Whitelist (default: 'personal work')"
+    ux_info "  CLAUDE_ACCOUNTS_LOCAL_FILE Store file for \`default\` (default: shell-common/env/claude.local.sh)"
     ux_info "  DOTFILES_ROOT_NO_CANONICALIZE=1  Skip worktree canonicalization (issue #589 escape hatch)"
     ux_info "  Override per-PC in shell-common/env/claude.local.sh"
+    ux_info ""
+    ux_info "Examples:"
+    ux_info "  claude-accounts default            # show current default + enabled accounts"
+    ux_info "  claude-accounts default work1      # monthly switch: claude-yolo and cron now use work1"
+    ux_info "  claude-accounts default --help"
 }
