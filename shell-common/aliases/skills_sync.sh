@@ -5,7 +5,7 @@
 # Output: summary mode by default (one line per step, #2126); full output with
 # `skills-sync -v` or SKILLS_SYNC_VERBOSE=1. Preview: `skills-sync --dry-run`.
 # One step only: `skills-sync --only <step>` (e.g. restore-check); list: `skills-sync -h`.
-# Monorepo upstream: skills-sync upstream [pull <repo>..|--all] (#2550, #2573).
+# Monorepo upstream: skills-sync upstream [pull <repo>..|--all|verify] (#2550, #2573, #2582).
 
 case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac
 

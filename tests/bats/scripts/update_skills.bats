@@ -73,10 +73,11 @@ skills-ssot"
 
 @test "SKILLS_SYNC_SUBTREE_PULL=1 opts into subtree-pull right after pull, with pull's args and a digest (#2550)" {
     _make_fake_root 0
-    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\n  * Upstream merged: 1\n  * Manual pull needed: 0\n'
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\n  * Upstream merged: 1\n  * Upstream commits merged: 5\n  * Manual pull needed: 0\n'
     SKILLS_SYNC_SUBTREE_PULL=1 run "$FAKE_ROOT/scripts/update-skills.sh" --all-branches
     assert_success
-    assert_output --partial "upstream 반영 1 (push 대기)"
+    # Plugins and upstream commits are told apart (#2582).
+    assert_output --partial "upstream 병합 1 plugin (커밋 5) / push 대기"
     assert_output --partial "a-skills"
     run cat "$CALL_LOG"
     assert_output "clone
@@ -108,7 +109,7 @@ skills-ssot"
     _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\nWARN: b-skills: merge conflict — aborted, manual pull needed\nWARN: c-skills: merge conflict — aborted, manual pull needed\n  * Upstream merged: 1\n  * Manual pull needed: 2\n'
     SKILLS_SYNC_SUBTREE_PULL=1 run "$FAKE_ROOT/scripts/update-skills.sh"
     assert_success
-    assert_output --regexp '⚠️  git-subtree-pull-skills \([0-9]+\.[0-9]s\) — 경고 2줄 · upstream 반영 1 \(push 대기\) / 수동 pull 필요 2'
+    assert_output --regexp '⚠️  git-subtree-pull-skills \([0-9]+\.[0-9]s\) — 경고 2줄 · upstream 병합 1 plugin / push 대기 / 수동 pull 필요 2'
     assert_output --partial "b-skills: merge conflict"
 }
 
@@ -1029,10 +1030,66 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\n  * Upstream merged: 1\n  * Manual pull needed: 0\n  * 병합 후:    git -C /m y/skills push origin master      (push 하지 않으면)\n'
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills
     assert_success
-    assert_output --partial "upstream 반영 1 (push 대기)"
+    assert_output --partial "upstream 병합 1 plugin / push 대기"
+    assert_output --partial "push 후 확인: skills-sync upstream verify"
     # The sub-script's exact command: monorepo path and branch (PR #2574 review).
     assert_output --partial "병합 후: git -C /m y/skills push origin master (push 하지 않으면"
     _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 '  * Upstream merged: 1\n'
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills
     assert_output --partial "병합 후: 모노레포에서 git push origin main"
+}
+
+# --- #2582: marketplace drift digest, --sync-marketplace, upstream verify ---
+
+@test "#2582: drift and sync counts reach the digest; a sync-only rerun still gets the push hint" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: a-skills: merged upstream (u)\nWARN: a-skills: 루트 marketplace 드리프트\n  * Upstream merged: 1\n  * Upstream commits merged: 5\n  * Marketplace drift: 1\n  * Manual pull needed: 0\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills
+    assert_success
+    assert_output --partial "upstream 병합 1 plugin (커밋 5) / push 대기 / marketplace 드리프트 1"
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 '  * Upstream merged: 0\n  * Upstream commits merged: 0\n  * Marketplace synced: 1\n  * Manual pull needed: 0\n  * 병합 후:    git -C /m push origin main      (push)\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills --sync-marketplace
+    assert_success
+    assert_output --partial "marketplace sync 1 / push 대기"
+    assert_output --partial "병합 후: git -C /m push origin main"
+}
+
+@test "#2582: --sync-marketplace is forwarded to subtree-pull only; with --only <other> it exits 2" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull a-skills --sync-marketplace
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --plugin=a-skills --sync-marketplace"
+    : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only pull --sync-marketplace
+    assert_failure 2
+    [ ! -s "$CALL_LOG" ]
+    run "$FAKE_ROOT/scripts/update-skills.sh" --help
+    assert_output --partial "--sync-marketplace"
+    assert_output --partial "skills-sync upstream verify"
+}
+
+@test "#2582: upstream verify maps onto the read-only subtree --verify with --plugin and --target only" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream verify
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --verify"
+    : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" -v upstream verify --plugin a-skills,b-skills --target /x
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --verify --target /x --plugin=a-skills,b-skills"
+    : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream verify --yes
+    assert_failure 2
+    assert_output --partial "upstream verify 는 --plugin, --target 만 받습니다"
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream verify bogus
+    assert_failure 2
+    [ ! -s "$CALL_LOG" ]
+    # The verify exit code is the command's own.
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 1 'WARN: CI run 없음\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream verify
+    assert_failure 1
+    assert_output --partial "CI run 없음"
 }
