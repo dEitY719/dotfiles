@@ -128,6 +128,33 @@ teardown() {
     [ -s "$TMPDIR/ai-ask/s5/gw-long.md" ]
 }
 
+@test "ai_ask: non-ASCII subjects of equal length get distinct run dirs" {
+    [ "$(_ai_ask_subject '설계')" != "$(_ai_ask_subject '리뷰')" ]
+}
+
+@test "ai_ask: the run dir is a private git repo (codex refuses a non-repo cwd)" {
+    ai_ask --subject s7 --context "$CTX" --lanes claude >/dev/null
+    [ -d "$TMPDIR/ai-ask/s7/.git" ]
+    [ "$(stat -c %a "$TMPDIR/ai-ask/s7")" = 700 ]
+}
+
+@test "ai_ask: a rerun may read the previous run's own context file" {
+    ai_ask --subject s8 --context "$CTX" --lanes claude >/dev/null
+    run ai_ask --subject s8 --context "$TMPDIR/ai-ask/s8/context.txt" --lanes claude
+    assert_success
+    grep -q 'The context material.' "$TMPDIR/ai-ask/s8/context.txt"
+}
+
+@test "ai_ask: a symlinked run dir is refused and its target left alone" {
+    mkdir -p "$TEST_TEMP_HOME/victim" "$TMPDIR/ai-ask"
+    echo keep >"$TEST_TEMP_HOME/victim/note.md"
+    ln -s "$TEST_TEMP_HOME/victim" "$TMPDIR/ai-ask/s9"
+    run ai_ask --subject s9 --context "$CTX" --lanes claude
+    assert_failure 1
+    assert_output --partial "unsafe run dir"
+    [ -s "$TEST_TEMP_HOME/victim/note.md" ]
+}
+
 # ── default lanes per setup mode ──────────────────────────────────────
 
 @test "ai_ask: default lanes — internal = registry + extra lanes" {
@@ -226,4 +253,23 @@ EOF
     assert_failure 1
     assert_output --partial "no opinions"
     [ ! -e "$GH_LOG" ]
+}
+
+@test "ai_ask --persist: a repo that could leave the GHES host is rejected" {
+    _persist_setup
+    for r in github.com/o/r https://github.com/o/r git@github.com:o/r repo-only; do
+        run ai_ask --persist --dir "$TMPDIR/ai-ask/p1" --subject p1 --repo "$r"
+        assert_failure 2
+    done
+    [ ! -e "$GH_LOG" ]
+}
+
+@test "ai_ask --persist: a summary inside the run dir is not listed as an opinion" {
+    _persist_setup
+    printf 'Sum.\n' >"$TMPDIR/ai-ask/p1/summary.md"
+    run ai_ask --persist --dir "$TMPDIR/ai-ask/p1" --subject p1 --repo o/r \
+        --summary "$TMPDIR/ai-ask/p1/summary.md"
+    assert_success
+    run grep -qx '## summary' "$GH_LOG.body"
+    assert_failure
 }

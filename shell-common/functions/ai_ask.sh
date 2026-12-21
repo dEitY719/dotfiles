@@ -72,9 +72,13 @@ _ai_ask_usage_error() {
 }
 
 # Subject -> [A-Za-z0-9._-]; all-dot names (., ..) are rejected by callers
-# because they would escape the run root.
+# because they would escape the run root. Non-ASCII input also gets a
+# checksum, else two Korean names of equal length share one run dir.
 _ai_ask_subject() {
     printf '%s' "${1-}" | tr -c 'A-Za-z0-9._-' '-'
+    if [ -n "$(printf '%s' "${1-}" | LC_ALL=C tr -d '\000-\177')" ]; then
+        printf -- '-%s' "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
+    fi
 }
 
 # Lane -> opinion file name (':' is not portable in file names).
@@ -212,12 +216,25 @@ _ai_ask_fanout() {
         ux_error "ai-ask: cannot create $dir"
         return 1
     }
+    # Shared /tmp: never delete or write through a planted symlink, and keep
+    # the attached conversation private.
+    if [ -L "${dir%/*}" ] || [ -L "$dir" ] || [ ! -O "$dir" ] || ! chmod 700 "$dir"; then
+        ux_error "ai-ask: unsafe run dir (symlink or not yours): $dir"
+        return 1
+    fi
+    # Read inputs before the cleanup: they may be the previous run's own files.
+    _ai_ask_read "$ctx" "$dir/.context" || return 1
+    if [ -n "$q" ]; then
+        _ai_ask_read "$q" "$dir/.question" || return 1
+    fi
     # A rerun of the same subject replaces the previous run's files.
     rm -f "$dir"/*.md "$dir"/*.txt
-    _ai_ask_read "$ctx" "$dir/context.txt" || return 1
+    mv -f "$dir/.context" "$dir/context.txt" || return 1
     if [ -n "$q" ]; then
-        _ai_ask_read "$q" "$dir/question.txt" || return 1
+        mv -f "$dir/.question" "$dir/question.txt" || return 1
     fi
+    # codex exec refuses a cwd outside a git repo, and the run dir is its cwd.
+    git init -q "$dir" >/dev/null 2>&1 || :
     _ai_ask_write_prompt "$dir" "$q"
 
     # Subshell: the inner-cap export must not leak into the caller's shell.
@@ -287,7 +304,7 @@ _ai_ask_persist() {
             ;;
         esac
     done
-    subject=$(_ai_ask_subject "$subject")
+    # Raw subject: it is only the issue title here, never a path.
     [ -n "$subject" ] || {
         _ai_ask_usage_error "--subject is required"
         return
@@ -296,8 +313,15 @@ _ai_ask_persist() {
         _ai_ask_usage_error "--dir is required"
         return
     }
+    # Exactly owner/repo: a HOST/ or URL form would override GH_HOST and could
+    # publish the run to github.com.
+    case "$repo" in
+    *:* | */*/* | /* | */) repo="" ;;
+    */*) ;;
+    *) repo="" ;;
+    esac
     [ -n "$repo" ] || {
-        _ai_ask_usage_error "--repo or DOTFILES_AI_ASK_PERSIST_REPO is required"
+        _ai_ask_usage_error "--repo or DOTFILES_AI_ASK_PERSIST_REPO must be set to owner/repo"
         return
     }
     if [ -n "$summary" ] && [ ! -r "$summary" ]; then
@@ -323,6 +347,8 @@ _ai_ask_persist() {
         fi
         for f in "$dir"/*.md; do
             [ -f "$f" ] || continue
+            # A summary saved in the run dir is not an opinion.
+            [ -n "$summary" ] && [ "$f" -ef "$summary" ] && continue
             name="${f##*/}"
             name="${name%.md}"
             [ "$name" = prompt ] && continue
