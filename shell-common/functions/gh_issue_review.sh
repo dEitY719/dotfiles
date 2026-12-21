@@ -117,10 +117,11 @@ Behavior:
     the comment must not match LEAK_PATTERNS_ERE; an empty variable blocks.
     It is a regex over the posted text, nothing more: external mode and GHES
     targets are not checked, and with --workdir the CLI can read that tree.
-  - With --workdir, codex runs under `--sandbox read-only` and claude with
-    Bash/Edit/Write/web tools disallowed. The issue text is untrusted input;
-    the prompt's "read only" line is not the only barrier, but other CLIs
-    (agy, hermes, opencode) get no extra sandbox flag.
+  - With --workdir, codex runs under `--sandbox read-only` and claude /
+    claude-onprem with Bash/Edit/Write/web tools disallowed. The issue text
+    is untrusted input; the prompt's "read only" line is not the only
+    barrier, but other CLIs (agy, hermes, opencode, opencode-onprem, omp)
+    get no extra sandbox flag.
 
 Exit: 0 posted or skipped | 1 runtime / output gate / CLI failure (CLI rc
       passes through, 124 = timeout) | 2 argument error | 3 leak-guard
