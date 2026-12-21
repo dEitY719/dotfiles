@@ -333,13 +333,18 @@ _verify() {
 	fi
 	ux_success "pushed: HEAD ${sha:0:8} = origin/$branch"
 	if ! runs="$(GH_HOST="$host" gh api "repos/$repo/actions/runs?head_sha=$sha" 2>/dev/null |
-		jq -r '[.workflow_runs[]?] as $all | ([$all[] | select(.status == "completed")] | max_by(.id)) as $c
-			| "\($all | length)\t\($c.id // "")\t\($c.conclusion // "")\t\([$all[] | select(.status != "completed")] | length)"')"; then
+		jq -r '[.workflow_runs[]?] as $all
+			| ($all | group_by(.workflow_id) | map(max_by(.id))) as $lat
+			| [$lat[] | select(.status == "completed")] as $done
+			| ([$done[] | select(.conclusion | IN("success", "skipped", "neutral") | not)] | max_by(.id)) as $bad
+			| ([$lat[] | select(.status != "completed")] | length) as $pend
+			| ($bad // ($done | max_by(.id))) as $c
+			| "\($all | length)\t\(if $pend > 0 and $bad == null then "" else ($c.id // "") end)\t\(if $bad == null and $c != null then "success" else ($c.conclusion // "") end)\t\($pend)"')"; then
 		ux_warning "CI run 조회 실패: gh api repos/$repo/actions/runs?head_sha=$sha"
 		rc=1
 	else
 		IFS=$'\t' read -r total id concl pending <<<"$runs"
-		[ "$total" -le 1 ] || ux_info "같은 커밋의 CI run ${total}개 — 마지막 completed run 기준"
+		[ "$total" -le 1 ] || ux_info "같은 커밋의 CI run ${total}개 — workflow 별 마지막 run 기준"
 		if [ "$total" -eq 0 ]; then
 			ux_warning "CI run 없음: push 이벤트 미전달 가능 — GHES 는 수 분 지연·중복이 관측됨. 몇 분 뒤 다시 실행"
 			ux_bullet "그래도 없으면: GH_HOST=$host gh workflow run validate --ref $branch -R $repo"
