@@ -681,6 +681,13 @@ _local_setup() {
     refute_output --partial "모두 최신"
 }
 
+@test "#2588: --status --plugin keeps the names in the next command (bare pull would merge all)" {
+    _local_setup
+    _run --status --plugin a-skills
+    assert_success
+    assert_output --partial "병합:       skills-sync upstream pull a-skills"
+}
+
 @test "#2573: --status says 모두 최신 when nothing is ahead" {
     local url
     url=$(_upstream a-skills)

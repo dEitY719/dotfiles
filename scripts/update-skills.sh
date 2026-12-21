@@ -143,6 +143,8 @@ if [ "${1:-}" = upstream ]; then
                 exit 0
                 ;;
             -*) _up_rest+=("$arg") ;;
+            # An unset variable must not turn a named pull into --all.
+            '') _us_bad_arg "upstream pull: 빈 <repo> 인자" ;;
             *) _up_repos="${_up_repos:+$_up_repos,}$arg" ;;
             esac
         done
