@@ -5688,6 +5688,7 @@ _open_tab() {
 }
 
 @test "avatar_issue_watcher: a record whose tab is gone does not hold a targeted run (#2580)" {
+    _open_tab ws-test-1:t1  # herdr lists other tabs, just not the record's
     _pending_at 12 ws-test-1:t9 ambiguous
     _run_tick -- "acme/dotfiles#12"
     assert_success
@@ -5698,6 +5699,7 @@ _open_tab() {
 }
 
 @test "avatar_issue_watcher: a tick removes a record whose tab is gone, then dispatches (#2580)" {
+    _open_tab ws-test-1:t1  # herdr lists other tabs, just not the record's
     _pending_at 11 ws-test-1:t9 starting
     _run_tick
     assert_success
@@ -5708,6 +5710,7 @@ _open_tab() {
 }
 
 @test "avatar_issue_watcher: a closed rate-limit gate still removes a record whose tab is gone (#2580)" {
+    _open_tab ws-test-1:t1  # herdr lists other tabs, just not the record's
     _set_limit_state 2 "$(($(date +%s) + 600))"
     _pending_at 11 ws-test-1:t9 ambiguous
     _run_tick
@@ -5742,6 +5745,7 @@ _open_tab() {
 }
 
 @test "avatar_issue_watcher: dry run reports a record whose tab is gone as stale and keeps it (#2580)" {
+    _open_tab ws-test-1:t1  # herdr lists other tabs, just not the record's
     _pending_at 11 ws-test-1:t9 ambiguous
     _run_tick -- --dry-run
     assert_success
@@ -5770,4 +5774,24 @@ _open_tab() {
     assert_output --partial "age 7h00m"
     [ -f "${_PENDING}" ]
     _refute_logged "tab create"
+}
+
+@test "avatar_issue_watcher: an empty tab list does not release a record (#2580 review)" {
+    _pending_at 12 ws-test-1:t9 ambiguous
+    printf '{"id":"cli:tab:list","result":{"tabs":[]}}\n' >"${_WORK_DIR}/tabs.json"
+    _run_tick -- "acme/dotfiles#12"
+    [ "${status}" -eq 3 ]
+    assert_output --partial "reserved by start-pending (phase=ambiguous"
+    [ -f "${_PENDING}" ]
+    _refute_logged "tab create"
+}
+
+@test "avatar_issue_watcher: a running session beside a record is named over the record (#2580 review)" {
+    _set_running 12
+    _open_tab ws-test-1:t9
+    _pending_at 12 ws-test-1:t9 ambiguous
+    _run_tick -- "acme/dotfiles#12"
+    [ "${status}" -eq 3 ]
+    assert_output --partial "Skipping acme/dotfiles#12 — already running (tab ws-existing:t1, agent working)."
+    refute_output --partial "reserved by start-pending"
 }

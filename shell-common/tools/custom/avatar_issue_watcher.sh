@@ -1448,7 +1448,10 @@ _iw_live_agents() {
         [ -f "${_pending}" ] || continue
         IFS="${_IW_TAB}" read -r _pending_repo _pending_number _pending_pane _pending_tab _pending_phase _pending_flow <"${_pending}" || return 1
         [ -n "${_pending_repo}" ] && [ -n "${_pending_number}" ] && [ -n "${_pending_tab}" ] || return 1
-        if ! printf '%s\n' "${_tab_ids}" | grep -Fxq -- "${_pending_tab}"; then
+        # An empty tab list beside a record is suspicious (herdr restarting or
+        # restoring): a watched workspace always holds a tab, so it keeps the
+        # reservation rather than risk a second dispatch.
+        if [ -n "${_tab_ids}" ] && ! printf '%s\n' "${_tab_ids}" | grep -Fxq -- "${_pending_tab}"; then
             # A real tick has already reaped it (_iw_reap_pending_starts); a
             # dry run changes nothing, so it only says what it ignored.
             [ "${_IW_DRY_RUN}" -eq 0 ] ||
@@ -1464,7 +1467,7 @@ _iw_live_agents() {
 "
             _IW_LIVE_AGENTS="${_IW_LIVE_AGENTS}${_pending_repo}${_IW_TAB}${_pending_number}${_IW_TAB}${_pending_tab}"
             _age=$(_iw_file_age "${_pending}") || _age=""
-            _IW_LIVE_PENDING="${_IW_LIVE_PENDING}${_pending_repo}${_IW_TAB}${_pending_number}${_IW_TAB}${_pending_phase}${_IW_TAB}${_pending_tab}${_IW_TAB}${_age}${_IW_TAB}${_pending}
+            _IW_LIVE_PENDING="${_IW_LIVE_PENDING}${_pending_repo}${_IW_TAB}${_pending_number}${_IW_TAB}${_pending_phase}${_IW_TAB}${_pending_tab}${_IW_TAB}${_age:-?}${_IW_TAB}${_pending}
 "
             case "${_pending_phase}" in
             ambiguous | submitting)
@@ -1622,16 +1625,21 @@ _iw_live_reason() {
 
     _row=$(printf '%s' "${_IW_LIVE_PENDING}" |
         awk -F "${_IW_TAB}" -v r="$1" -v n="$2" '$1 == r && $2 == n { print; exit }')
-    if [ -n "${_row}" ]; then
+    # A running session beside the record names the session: that is what works
+    # the issue, and the record's tab is not the one to close.
+    _tids=$(_iw_live_agents | awk -F "${_IW_TAB}" -v r="$1" -v n="$2" -v p="${_row}" '
+        BEGIN { split(p, f, "\t"); pt = f[4] }
+        $1 == r && $2 == n && $3 != pt { print $3; exit }')
+    if [ -n "${_row}" ] && [ -z "${_tids}" ]; then
         IFS="${_IW_TAB}" read -r _r _n _phase _tab _age _file <<EOF
 ${_row}
 EOF
-        [ -z "${_age}" ] || _age=$(_iw_fmt_age "${_age}")
+        # `?` stands in for an unreadable age: read would swallow an empty tab field.
+        case "${_age}" in '' | '?') _age="" ;; *) _age=$(_iw_fmt_age "${_age}") ;; esac
         printf 'reserved by start-pending (phase=%s, tab %s, age %s) — file: %s' \
             "${_phase}" "${_tab}" "${_age:-unknown}" "${_file}"
         return 0
     fi
-    _tids=$(_iw_live_agents | awk -F "${_IW_TAB}" -v r="$1" -v n="$2" '$1 == r && $2 == n { print $3; exit }')
     _status=$(printf '%s' "${_IW_LIVE_AGENTS_JSON}" | jq -r --arg t "${_tids}" '
         ($t | split(",")) as $ts
         | [ .result.agents[]? | select(.tab_id | IN($ts[])) | (.agent_status // "unknown") ]
@@ -2275,7 +2283,9 @@ _iw_reap_pending_starts() {
         if [ -z "${_listed}" ]; then
             _listed=0
             if _tabs=$(herdr tab list 2>/dev/null) &&
-                _tab_ids=$(printf '%s' "${_tabs}" | jq -r '.result.tabs | if type == "array" then .[].tab_id // empty else error("no tab list") end' 2>/dev/null); then
+                _tab_ids=$(printf '%s' "${_tabs}" | jq -r '.result.tabs | if type == "array" then .[].tab_id // empty else error("no tab list") end' 2>/dev/null) &&
+                [ -n "${_tab_ids}" ]; then
+                # An empty list is not proof either: herdr may be restarting.
                 _listed=1
             fi
         fi
