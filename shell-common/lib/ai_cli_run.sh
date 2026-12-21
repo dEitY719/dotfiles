@@ -20,7 +20,11 @@
 # this file. A caller that already loaded it (gh_pr_review.sh) is not re-read.
 if ! command -v _ai_cli_names >/dev/null 2>&1; then
     # shellcheck disable=SC1091
-    . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" || return 1
+    . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/ai_cli_registry.sh" || {
+        printf 'ai_cli_run.sh: cannot load %s/lib/ai_cli_registry.sh (a vendored copy must ship it, #2575)\n' \
+            "${SHELL_COMMON:-$HOME/dotfiles/shell-common}" >&2
+        return 1
+    }
 fi
 
 # _ai_cli_require — validates that the requested AI CLI is
@@ -68,9 +72,15 @@ _ai_cli_require() {
 # gitignored env/internal.local.sh.
 _ai_cli_opencode_model() {
     _gpom_var="${1:-DOTFILES_OPENCODE_REVIEW_MODEL}"
-    # Callers pass a fixed name; refuse anything else before it reaches eval.
-    case "$_gpom_var" in "" | *[!A-Z0-9_]*) return 1 ;; esac
-    eval "_gpom_val=\${$_gpom_var-}"
+    # Only the two known names: no eval, and the sed pattern below stays literal.
+    case "$_gpom_var" in
+    DOTFILES_OPENCODE_REVIEW_MODEL) _gpom_val="${DOTFILES_OPENCODE_REVIEW_MODEL-}" ;;
+    DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL) _gpom_val="${DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL-}" ;;
+    *)
+        unset _gpom_var
+        return 1
+        ;;
+    esac
     if [ -n "$_gpom_val" ]; then
         printf '%s\n' "$_gpom_val"
         unset _gpom_var _gpom_val
