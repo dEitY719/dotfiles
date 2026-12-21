@@ -49,6 +49,15 @@
 #   drop them, so it asks even with --yes and only --force-adopt skips that.
 # - --all-plugins (#2573, skills-sync upstream pull --all): every folder, like
 #   --status, instead of only marketplaces.json targets.
+# - Root marketplace drift (#2582): the monorepo's root .claude-plugin/marketplace.json
+#   lies outside every subtree prefix, so a merge never updates it. After each
+#   merge plugins/<repo>/.claude-plugin/marketplace.json {name, description} is
+#   compared with the root entries (the monorepo tests/marketplace-list.sh key);
+#   drift only warns unless --sync-marketplace rewrites the root file (jq) and
+#   commits it on top of the merge. Entries only the root has are never deleted.
+# - --verify (#2582, skills-sync upstream verify): read-only check after a push —
+#   HEAD pushed to origin, the CI run for HEAD, and each mirror's plugin.json
+#   version (mirror <origin-owner>/<repo>). Exits 1 when any check is not green.
 # Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
 set -uo pipefail
 
@@ -82,6 +91,8 @@ MANIFEST="$SCRIPT_DIR/marketplaces.json"
 DRY_RUN=false
 STATUS=false
 PLUGIN_TEST=false
+SYNC_MARKETPLACE=false
+VERIFY=false
 ON_CONFLICT=abort
 YES=false
 FORCE_ADOPT=false
@@ -112,6 +123,10 @@ Options:
   --all-plugins         Every plugins/<repo> like --status, not only marketplaces.json ones
   --plugin-test         After each merge run plugins/<repo>'s package.json test
                         (npm test, 300s cap; failure only warns). Runs upstream code
+  --sync-marketplace    Rewrite the root .claude-plugin/marketplace.json entries of
+                        each merged plugin and commit it (default: warn on drift only)
+  --verify              Read-only: HEAD pushed, CI run for HEAD, mirror plugin.json
+                        versions (exit 1 when one is not green)
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
   --all-branches        Accepted for git-pull-skills.sh compatibility (ignored)
   -h, --help, help      Show this help message
@@ -127,6 +142,8 @@ while [ $# -gt 0 ]; do
 	--force-adopt) FORCE_ADOPT=true ;;
 	--all-plugins) ALL_PLUGINS=true ;;
 	--plugin-test) PLUGIN_TEST=true ;;
+	--sync-marketplace) SYNC_MARKETPLACE=true ;;
+	--verify) VERIFY=true ;;
 	--plugin | --on-conflict)
 		if [ -z "${2:-}" ]; then
 			ux_error "$1 requires a value."
@@ -271,6 +288,105 @@ while IFS= read -r p; do
 		exit 2
 	fi
 done <<<"$SELECTED"
+
+# Cap each fetch like git-pull-skills.sh: an unreachable host must not hang the
+# whole skills-sync. shortcut: no retry/backoff, add one if the network is flaky.
+TIMEOUT_CMD=()
+if command -v timeout >/dev/null 2>&1; then
+	TIMEOUT_CMD=(timeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
+elif command -v gtimeout >/dev/null 2>&1; then
+	TIMEOUT_CMD=(gtimeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
+fi
+
+# _verify — --verify (#2582): read-only report after a push. The monorepo and
+# its host come from the clone's own origin URL (the .local.json overlay may
+# point the clone at a GHES copy); mirrors are <origin-owner>/<folder>, the
+# release split rule. Only "git fetch origin" touches the clone.
+_verify() {
+	local url host repo branch sha ahead runs total id concl pending jobs rc=0 d p v_mono v_mirror
+	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
+	if ! host="$(_gh_host_from_url "$url" 2>/dev/null)" || ! repo="$(_gh_parse_owner_repo_url "$url" 2>/dev/null)"; then
+		ux_error "$MONO_DIR: origin '$url' is not a known GitHub remote (verify needs it)"
+		return 1
+	fi
+	if ! command -v gh >/dev/null 2>&1; then
+		ux_error "gh is required for --verify but was not found in PATH."
+		return 1
+	fi
+	branch="$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)"
+	[ -n "$branch" ] || branch=main
+	ux_header "Upstream Verify: $repo ($host)"
+	if ! GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null; then
+		ux_error "git fetch origin failed: cannot compare HEAD with origin/$branch"
+		return 1
+	fi
+	sha="$(git -C "$MONO_DIR" rev-parse HEAD)"
+	if ! git -C "$MONO_DIR" rev-parse -q --verify "origin/$branch" >/dev/null; then
+		ahead="?"
+	else
+		ahead="$(git -C "$MONO_DIR" rev-list --count "origin/$branch..HEAD")"
+	fi
+	if [ "$ahead" != 0 ]; then
+		ux_warning "push 전: HEAD 가 origin/$branch 보다 ${ahead}커밋 앞섬 — CI 와 mirror 는 push 후에 갱신된다"
+		ux_bullet "push:       git -C $MONO_DIR push origin $branch"
+		return 1
+	fi
+	ux_success "pushed: HEAD ${sha:0:8} = origin/$branch"
+	if ! runs="$(GH_HOST="$host" gh api "repos/$repo/actions/runs?head_sha=$sha" 2>/dev/null |
+		jq -r '[.workflow_runs[]?] as $all | ([$all[] | select(.status == "completed")] | max_by(.id)) as $c
+			| "\($all | length)\t\($c.id // "")\t\($c.conclusion // "")\t\([$all[] | select(.status != "completed")] | length)"')"; then
+		ux_warning "CI run 조회 실패: gh api repos/$repo/actions/runs?head_sha=$sha"
+		rc=1
+	else
+		IFS=$'\t' read -r total id concl pending <<<"$runs"
+		[ "$total" -le 1 ] || ux_info "같은 커밋의 CI run ${total}개 — 마지막 completed run 기준"
+		if [ "$total" -eq 0 ]; then
+			ux_warning "CI run 없음: push 이벤트 미전달 가능 — GHES 는 수 분 지연·중복이 관측됨. 몇 분 뒤 다시 실행"
+			ux_bullet "그래도 없으면: GH_HOST=$host gh workflow run validate --ref $branch -R $repo"
+			rc=1
+		elif [ -z "$id" ]; then
+			ux_warning "CI run ${pending}개 진행 중 (queued/in_progress) — 완료 후 다시 실행"
+			rc=1
+		elif [ "$concl" = success ]; then
+			ux_success "CI run $id: success"
+		else
+			jobs="$(GH_HOST="$host" gh api "repos/$repo/actions/runs/$id/jobs" 2>/dev/null |
+				jq -r '[.jobs[]? | select(.conclusion == "failure") | .name] | join(", ")' 2>/dev/null)"
+			ux_warning "CI run $id: $concl — 실패 job: ${jobs:-확인 불가}"
+			if [[ ", $jobs, " == *", test, "* ]]; then
+				ux_bullet "test 잡: 루트 marketplace 드리프트 의심 — skills-sync upstream pull <repo> --sync-marketplace 후 push"
+			fi
+			rc=1
+		fi
+	fi
+	for d in "$MONO_DIR/$PLUGINS"/*/; do
+		p="${d%/}"
+		p="${p##*/}"
+		[ ! -e "$d.git" ] || continue
+		[ "$SELECTED" = $'\n' ] || [[ "$SELECTED" == *$'\n'"$p"$'\n'* ]] || continue
+		# No plugin.json = no version source (silbal-skills ..): skipped silently.
+		v_mono="$(jq -r '.version // empty' "$d.claude-plugin/plugin.json" 2>/dev/null)"
+		[ -n "$v_mono" ] || continue
+		if ! v_mirror="$(GH_HOST="$host" gh api -H 'Accept: application/vnd.github.raw+json' \
+			"repos/${repo%%/*}/$p/contents/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty')" ||
+			[ -z "$v_mirror" ]; then
+			ux_warning "mirror ${repo%%/*}/$p: plugin.json version 조회 실패"
+			rc=1
+		elif [ "$v_mirror" != "$v_mono" ]; then
+			ux_warning "mirror $p 아직 $v_mirror (모노레포 $v_mono) — release 대기/실패 의심"
+			rc=1
+		else
+			ux_success "mirror $p: $v_mirror"
+		fi
+	done
+	[ "$rc" -ne 0 ] || ux_success "verify 통과: push · CI · mirror 모두 최신"
+	return "$rc"
+}
+if $VERIFY; then
+	_verify
+	exit $?
+fi
+
 # Upstream owner comes from the tracked manifest only (#2566): the overlay moves
 # the clone (e.g. to a GHES copy) but upstream URLs are always github.com.
 TRACKED_REPO="$(jq -r '.repo // empty' "$SCRIPT_DIR/skills-monorepo.json" 2>/dev/null)"
@@ -456,15 +572,10 @@ FAILED=0
 MANUAL=()
 AHEAD=()     # --status: plugins whose upstream is ahead (#2573)
 LOCAL_ONLY=() # --status: of those, the ones with local-only changes
-
-# Cap each fetch like git-pull-skills.sh: an unreachable host must not hang the
-# whole skills-sync. shortcut: no retry/backoff, add one if the network is flaky.
-TIMEOUT_CMD=()
-if command -v timeout >/dev/null 2>&1; then
-	TIMEOUT_CMD=(timeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
-elif command -v gtimeout >/dev/null 2>&1; then
-	TIMEOUT_CMD=(gtimeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
-fi
+COMMITS=0     # upstream commits the merges brought in (#2582)
+DRIFT=0       # merged repos whose root marketplace entries drifted (#2582)
+DRIFT_REPOS=()
+SYNCED=0 # --sync-marketplace commits made
 
 # _restore <sha> — undo a failed merge; the tree was clean before it began.
 _restore() {
@@ -615,6 +726,64 @@ _plugin_test() {
 	fi
 }
 
+# _marketplace_drift <name> (#2582) — root .claude-plugin/marketplace.json vs
+# plugins/<name>/.claude-plugin/marketplace.json on {name, description}, the
+# monorepo tests/marketplace-list.sh key. Either file missing: silent skip (a
+# monorepo without a marketplace). Default warns; --sync-marketplace replaces
+# descriptions, appends missing entries (source mapped like that test's
+# expected(): "./" -> github <owner>/<name>, a subfolder -> git-subdir + path)
+# and commits on top of the merge. Root-only entries are never deleted.
+_marketplace_drift() {
+	local pmp="$MONO_DIR/$PLUGINS/$1/.claude-plugin/marketplace.json" rmp="$MONO_DIR/.claude-plugin/marketplace.json"
+	local drift tmp kind entry left=0
+	[ -f "$pmp" ] && [ -f "$rmp" ] || return 0
+	# shellcheck disable=SC2016 # jq program, not shell
+	if ! drift="$(jq -r --slurpfile p "$pmp" --arg repo "$1" '
+		((.owner.name // "") + "/" + $repo) as $r | .plugins as $root | ($p[0].plugins // []) as $mine
+		| ($mine[] | . as $e | ([$root[] | select(.name == $e.name)] | first) as $hit
+			| if $hit == null then "누락\t\($e.name)" elif $hit.description != $e.description then "description 불일치\t\($e.name)" else empty end),
+		  ($root[] | select((.source.repo // .source.url) == $r) | .name as $n
+			| select([$mine[] | select(.name == $n)] == []) | "루트에만 있음\t\($n)")' "$rmp" 2>/dev/null)"; then
+		ux_warning "$1: marketplace.json 을 읽지 못해 루트 드리프트 확인 불가"
+		return 0
+	fi
+	[ -n "$drift" ] || return 0
+	if $SYNC_MARKETPLACE && grep -qv '^루트에만 있음' <<<"$drift"; then
+		tmp="$rmp.sync.$$"
+		# shellcheck disable=SC2016 # jq program, not shell
+		if jq --indent 2 --slurpfile p "$pmp" --arg repo "$1" '
+			((.owner.name // "") + "/" + $repo) as $r
+			| reduce ($p[0].plugins // [])[] as $e (.;
+				if any(.plugins[]; .name == $e.name)
+				then .plugins |= map(if .name == $e.name then .description = $e.description else . end)
+				else .plugins += [{name: $e.name, description: $e.description, source: (
+					if $e.source == "./" then {source: "github", repo: $r}
+					else {source: "git-subdir", url: $r, path: ($e.source | ltrimstr("./"))} end)}] end)' \
+			"$rmp" >"$tmp" 2>/dev/null && mv "$tmp" "$rmp" &&
+			{ git -C "$MONO_DIR" diff --quiet -- .claude-plugin/marketplace.json ||
+				{ git -C "$MONO_DIR" add -- .claude-plugin/marketplace.json &&
+					git -C "$MONO_DIR" commit -q -m "chore(marketplace): sync $1 with the merged upstream" -- .claude-plugin/marketplace.json; }; }; then
+			ux_success "$1: 루트 marketplace sync 커밋 (chore(marketplace): sync $1 with the merged upstream)"
+			SYNCED=$((SYNCED + 1))
+			drift="$(grep '^루트에만 있음' <<<"$drift")"
+		else
+			[ ! -e "$tmp" ] || rm -f "$tmp"
+			git -C "$MONO_DIR" checkout -q HEAD -- .claude-plugin/marketplace.json 2>/dev/null
+			ux_warning "$1: 루트 marketplace sync 실패 (파일 되돌림)"
+		fi
+	fi
+	while IFS=$'\t' read -r kind entry; do
+		[ -n "$kind" ] || continue
+		left=1
+		if [ "$kind" = "루트에만 있음" ]; then
+			ux_warning "$1: 루트 marketplace 드리프트 — entry $entry 루트에만 있음, 직접 삭제 필요"
+		else
+			ux_warning "$1: 루트 marketplace 드리프트 — entry $entry $kind, push 전 sync 필요"
+		fi
+	done <<<"$drift"
+	[ "$left" -eq 0 ] || { DRIFT=$((DRIFT + 1)) DRIFT_REPOS+=("$1"); }
+}
+
 for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 	name="${t%%$'\t'*}" url="${t#*$'\t'}" split=""
 	[[ "$AMBIGUOUS" != *$'\n'"$name"$'\n'* ]] || continue
@@ -634,6 +803,8 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			git -C "$MONO_DIR" merge-base --is-ancestor "$tip" "$split" 2>/dev/null; }; then
 		ux_success "$name: up-to-date with upstream"
 		UP_TO_DATE=$((UP_TO_DATE + 1))
+		# A rerun with --sync-marketplace repairs a repo merged by an earlier run.
+		! $SYNC_MARKETPLACE || $DRY_RUN || _marketplace_drift "$name"
 		continue
 	fi
 	if $DRY_RUN; then
@@ -651,10 +822,12 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		continue
 	fi
 	start="$(git -C "$MONO_DIR" rev-parse HEAD)"
+	new="$(git -C "$MONO_DIR" rev-list --count "$tip" --not "$start" ${split:+"$split"} 2>/dev/null || echo 0)"
 	if out="$(cd "$MONO_DIR" && _subtree merge --prefix="$prefix" -m "Merge upstream $url into $prefix" "$tip" 2>&1)"; then
 		ux_success "$name: merged upstream ($url)"
-		MERGED=$((MERGED + 1))
+		MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + new))
 		_plugin_test "$name"
+		_marketplace_drift "$name"
 	else
 		conflict=false
 		if [ -n "$(git -C "$MONO_DIR" ls-files -u 2>/dev/null)" ]; then conflict=true; fi
@@ -663,8 +836,9 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			if git -C "$MONO_DIR" merge -q --no-ff --allow-unrelated-histories -X subtree="$prefix" -X ours \
 				-m "Merge upstream $url into $prefix (on-conflict: ours)" "$tip" >/dev/null 2>&1; then
 				ux_success "$name: merged upstream ($url, conflicts kept as monorepo)"
-				MERGED=$((MERGED + 1))
+				MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + new))
 				_plugin_test "$name"
+				_marketplace_drift "$name"
 				continue
 			fi
 			_restore "$start"
@@ -675,8 +849,9 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			_adopt "$name" "$prefix" "$tip" "$url" "$start" || rc=$?
 			if [ "$rc" -eq 0 ]; then
 				ux_success "$name: merged upstream ($url, upstream tree adopted)"
-				MERGED=$((MERGED + 1))
+				MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + new))
 				_plugin_test "$name"
+				_marketplace_drift "$name"
 				continue
 			fi
 			[ "$rc" -eq 2 ] || _restore "$start"
@@ -699,7 +874,10 @@ if $DRY_RUN; then
 	ux_bullet "Upstream changes available: $MERGED"
 else
 	ux_bullet "Upstream merged: $MERGED"
+	ux_bullet "Upstream commits merged: $COMMITS"
 fi
+[ "$DRIFT" -eq 0 ] || ux_bullet "Marketplace drift: $DRIFT"
+[ "$SYNCED" -eq 0 ] || ux_bullet "Marketplace synced: $SYNCED"
 ux_bullet "Up to date: $UP_TO_DATE"
 ux_bullet "Fetch failed: $FAILED"
 [ "$NO_UPSTREAM" -eq 0 ] || ux_bullet "No upstream (GHES only): $NO_UPSTREAM"
@@ -719,7 +897,17 @@ if [ ${#MANUAL[@]} -gt 0 ]; then
 fi
 PUSH_HINT="git -C $MONO_DIR push origin $PUSH_BRANCH      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
 if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
-	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기. 모노레포 marketplace 검증이 실패하면 직접 확인"
+	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기. push 후 확인: skills-sync upstream verify"
+fi
+if [ "$DRIFT" -gt 0 ]; then
+	ux_warning "sync 먼저: 루트 marketplace 드리프트 ${DRIFT}개 repo — push 하면 모노레포 CI test 잡이 실패한다"
+	if $SYNC_MARKETPLACE; then
+		ux_bullet "루트에만 있는 entry 를 .claude-plugin/marketplace.json 에서 직접 정리한 뒤 push"
+	else
+		ux_bullet "sync:       skills-sync upstream pull ${DRIFT_REPOS[*]} --sync-marketplace${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+	fi
+fi
+if ! $DRY_RUN && [ $((MERGED + SYNCED)) -gt 0 ]; then
 	ux_bullet "병합 후:    $PUSH_HINT"
 fi
 # --status ends with the command to run next (#2573).

@@ -751,3 +751,189 @@ _local_setup() {
     assert_output --partial "d-skills: merged upstream"
     assert_equal "$(cat "$MONO/plugins/d-skills/a.txt")" "v2"
 }
+
+# --- #2582: root marketplace drift, --sync-marketplace, --verify ---
+
+# _pmp <dir> <json-plugins-array> — write <dir>/.claude-plugin/marketplace.json.
+_pmp() {
+    mkdir -p "$1/.claude-plugin"
+    jq -n --argjson p "$2" '{name: "x", plugins: $p}' >"$1/.claude-plugin/marketplace.json"
+}
+
+# _drift_setup — a-skills (upstream marketplace "a": desc "old") merged into a
+# monorepo whose root marketplace (owner o) lists it in sync; then the upstream
+# changes the description (2 commits). Root also lists "gone", only it has.
+_drift_setup() {
+    local url wt="$TEST_TEMP_HOME/upwt/a-skills"
+    url=$(_upstream a-skills)
+    _pmp "$wt" '[{"name": "a", "description": "old", "source": "./"}]'
+    git -C "$wt" add . && git -C "$wt" commit -q -m mkt && git -C "$wt" push -q origin HEAD:main
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    mkdir -p "$MONO/.claude-plugin"
+    jq -n --indent 2 '{name: "skills", owner: {name: "o", url: "https://github.com/o"}, plugins: [
+        {name: "a", description: "old", source: {source: "github", repo: "o/a-skills"}}]}' >"$MONO/.claude-plugin/marketplace.json"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m root
+    _pmp "$wt" '[{"name": "a", "description": "new", "source": "./"}, {"name": "a2", "description": "sub", "source": "./sub"}]'
+    git -C "$wt" add . && git -C "$wt" commit -q -m desc && git -C "$wt" push -q origin HEAD:main
+    _upstream_commit a-skills v2
+}
+
+@test "#2582: a merge with root marketplace drift only warns, changes no file, and counts commits" {
+    local before
+    _drift_setup
+    cp "$MONO/.claude-plugin/marketplace.json" "$TEST_TEMP_HOME/rmp.before"
+    before=$(git -C "$MONO" rev-parse HEAD)
+    _run
+    assert_success
+    assert_output --partial "Upstream merged: 1"
+    assert_output --partial "Upstream commits merged: 2"
+    assert_output --partial "Marketplace drift: 1"
+    assert_output --partial "entry a description 불일치, push 전 sync 필요"
+    assert_output --partial "entry a2 누락"
+    assert_output --partial "sync 먼저"
+    assert_output --partial "skills-sync upstream pull a-skills --sync-marketplace"
+    cmp "$MONO/.claude-plugin/marketplace.json" "$TEST_TEMP_HOME/rmp.before"
+    assert_equal "$(git -C "$MONO" rev-list --count --first-parent "$before..HEAD")" 1
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+    # A rerun with --sync-marketplace repairs the already merged repo.
+    _run --sync-marketplace
+    assert_success
+    assert_output --partial "Marketplace synced: 1"
+    assert_equal "$(git -C "$MONO" log -1 --format=%s)" "chore(marketplace): sync a-skills with the merged upstream"
+}
+
+@test "#2582: --sync-marketplace adds one sync commit on the merge; root matches the plugin marketplace" {
+    local before want got
+    _drift_setup
+    jq --indent 2 '.plugins += [{name: "gone", description: "g", source: {source: "github", repo: "o/a-skills"}}]' \
+        "$MONO/.claude-plugin/marketplace.json" >"$TEST_TEMP_HOME/r" && mv "$TEST_TEMP_HOME/r" "$MONO/.claude-plugin/marketplace.json"
+    git -C "$MONO" commit -q -am gone
+    before=$(git -C "$MONO" rev-parse HEAD)
+    _run --sync-marketplace
+    assert_success
+    assert_equal "$(git -C "$MONO" rev-list --count --first-parent "$before..HEAD")" 2
+    assert_equal "$(git -C "$MONO" log -1 --format=%s)" "chore(marketplace): sync a-skills with the merged upstream"
+    assert_equal "$(git -C "$MONO" log -1 --format=%s HEAD^)" "Merge upstream file://$TEST_TEMP_HOME/up/a-skills.git into plugins/a-skills"
+    assert_equal "$(git -C "$MONO" diff --name-only HEAD^ HEAD)" ".claude-plugin/marketplace.json"
+    # Same mapping as the monorepo tests/marketplace-list.sh expected().
+    want='[{"description":"new","name":"a","source":{"repo":"o/a-skills","source":"github"}},{"description":"sub","name":"a2","source":{"path":"sub","source":"git-subdir","url":"o/a-skills"}},{"description":"g","name":"gone","source":{"repo":"o/a-skills","source":"github"}}]'
+    got=$(jq -cS '.plugins | sort_by(.name)' "$MONO/.claude-plugin/marketplace.json")
+    assert_equal "$got" "$want"
+    # A root-only entry is never deleted: it stays a warned drift.
+    assert_output --partial "entry gone 루트에만 있음, 직접 삭제 필요"
+    assert_output --partial "Marketplace drift: 1"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+}
+
+@test "#2582: a plugin without its own marketplace.json is skipped silently" {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    mkdir -p "$MONO/.claude-plugin"
+    printf '{"name": "skills", "owner": {"name": "o"}, "plugins": []}\n' >"$MONO/.claude-plugin/marketplace.json"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m root
+    _upstream_commit a-skills v2
+    _run --sync-marketplace
+    assert_success
+    assert_output --partial "Upstream merged: 1"
+    refute_output --partial "Marketplace drift"
+    refute_output --partial "드리프트"
+    assert_equal "$(git -C "$MONO" log -1 --format=%s)" "Merge upstream $url into plugins/a-skills"
+}
+
+# _verify_setup — monorepo with origin https://github.com/o/skills.git (redirected
+# to a local bare repo), pushed; a-skills has plugin.json 1.2.0, b-skills has none.
+# A gh stub answers from $GHD/{runs,jobs,mirror-<repo>}.json and logs to $GHD/gh.log.
+_verify_setup() {
+    local url
+    url=$(_upstream a-skills)
+    _add a-skills "$url"
+    printf '{"a-skills": "%s"}\n' "$url" >"$PDIR/marketplaces.json"
+    mkdir -p "$MONO/plugins/a-skills/.claude-plugin" "$MONO/plugins/b-skills"
+    printf '{"name": "a", "version": "1.2.0"}\n' >"$MONO/plugins/a-skills/.claude-plugin/plugin.json"
+    printf 'b\n' >"$MONO/plugins/b-skills/f"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m plugin
+    git init -q --bare -b main "$TEST_TEMP_HOME/origin.git"
+    git -C "$MONO" remote add origin https://github.com/o/skills.git
+    git -C "$MONO" config url."file://$TEST_TEMP_HOME/origin.git".insteadOf https://github.com/o/skills.git
+    git -C "$MONO" push -q origin main
+    export GHD="$TEST_TEMP_HOME/ghd"
+    mkdir -p "$GHD" "$TEST_TEMP_HOME/bin"
+    cat >"$TEST_TEMP_HOME/bin/gh" <<'EOF'
+#!/bin/bash
+printf 'GH_HOST=%s %s\n' "${GH_HOST:-}" "$*" >>"$GHD/gh.log"
+case "$*" in
+*"actions/runs?head_sha="*) cat "$GHD/runs.json" ;;
+*/jobs) cat "$GHD/jobs.json" ;;
+*/contents/*)
+    r="$*"
+    r="${r#*repos/}"
+    r="${r#*/}"
+    cat "$GHD/mirror-${r%%/*}.json" 2>/dev/null || exit 1
+    ;;
+*) exit 1 ;;
+esac
+EOF
+    chmod +x "$TEST_TEMP_HOME/bin/gh"
+    printf '{"version": "1.2.0"}\n' >"$GHD/mirror-a-skills.json"
+    printf '{"total_count": 1, "workflow_runs": [{"id": 7, "status": "completed", "conclusion": "success"}]}\n' >"$GHD/runs.json"
+}
+
+_verify() {
+    PATH="$TEST_TEMP_HOME/bin:$PATH" _run --verify "$@"
+}
+
+@test "#2582: --verify passes when pushed, CI green and mirrors current; it changes nothing" {
+    local head
+    _verify_setup
+    head=$(git -C "$MONO" rev-parse HEAD)
+    _verify
+    assert_success
+    assert_output --partial "pushed: HEAD"
+    assert_output --partial "CI run 7: success"
+    assert_output --partial "mirror a-skills: 1.2.0"
+    assert_output --partial "verify 통과"
+    run cat "$GHD/gh.log"
+    assert_output --partial "GH_HOST=github.com api repos/o/skills/actions/runs?head_sha=$head"
+    assert_output --partial "repos/o/a-skills/contents/.claude-plugin/plugin.json"
+    refute_output --partial "b-skills"
+    # (e) a stale mirror warns and fails.
+    printf '{"version": "1.1.0"}\n' >"$GHD/mirror-a-skills.json"
+    _verify --plugin a-skills
+    assert_failure 1
+    assert_output --partial "mirror a-skills 아직 1.1.0 (모노레포 1.2.0)"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+    assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
+}
+
+@test "#2582: --verify fails on an unpushed HEAD, a missing CI run, and a failed run naming its jobs" {
+    local head
+    _verify_setup
+    # (b) duplicate runs: the latest completed one decides; failed jobs are named.
+    printf '{"workflow_runs": [{"id": 3, "status": "completed", "conclusion": "cancelled"}, {"id": 5, "status": "completed", "conclusion": "failure"}]}\n' >"$GHD/runs.json"
+    printf '{"jobs": [{"name": "lint", "conclusion": "success"}, {"name": "test", "conclusion": "failure"}]}\n' >"$GHD/jobs.json"
+    _verify
+    assert_failure 1
+    assert_output --partial "같은 커밋의 CI run 2개"
+    assert_output --partial "CI run 5: failure — 실패 job: test"
+    assert_output --partial "--sync-marketplace"
+    # (c) no run yet: delay warning plus the manual trigger.
+    printf '{"total_count": 0, "workflow_runs": []}\n' >"$GHD/runs.json"
+    _verify
+    assert_failure 1
+    assert_output --partial "push 이벤트 미전달 가능"
+    assert_output --partial "gh workflow run validate --ref main"
+    # (a) unpushed: push hint, no CI query.
+    git -C "$MONO" commit -q --allow-empty -m local
+    head=$(git -C "$MONO" rev-parse HEAD)
+    : >"$GHD/gh.log"
+    _verify
+    assert_failure 1
+    assert_output --partial "push 전: HEAD 가 origin/main 보다 1커밋 앞섬"
+    assert_output --partial "push origin main"
+    [ ! -s "$GHD/gh.log" ]
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+    assert_equal "$(git -C "$MONO" rev-parse origin/main)" "$(git -C "$MONO" rev-parse HEAD^)"
+}

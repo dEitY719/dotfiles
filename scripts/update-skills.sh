@@ -47,6 +47,8 @@
 # subtree-pull --plugin <repo>,.., upstream pull --all = --only subtree-pull --all-plugins.
 # --adopt = --on-conflict upstream, --keep-local = --on-conflict ours, --force-adopt 는
 # 로컬 전용 변경까지 덮어쓴다 (--yes 로는 그 확인을 건너뛰지 않는다).
+# #2582: --sync-marketplace 는 2b 로 전달 (병합 repo 의 루트 marketplace entry 갱신 + 커밋),
+# upstream verify [--plugin <repo>[,..]] = 2b --verify (push · CI run · mirror 버전 읽기 전용 확인).
 # Alias: skills-sync (shell-common/aliases/skills_sync.sh)
 
 set -euo pipefail
@@ -68,7 +70,8 @@ _us_help() {
     ux_bullet "skills-sync --restore              이 PC 에 없는 plugin 설치 포함"
     ux_bullet "skills-sync upstream               모노레포 plugin 이 upstream 과 얼마나 다른지 확인"
     ux_bullet "skills-sync upstream pull <repo>   upstream 변경을 모노레포로 병합 (push 는 직접)"
-    ux_usage "skills-sync" "[upstream [pull <repo>..|--all]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
+    ux_bullet "skills-sync upstream verify        push 후 CI run 과 사내 mirror 버전 확인 (읽기 전용)"
+    ux_usage "skills-sync" "[upstream [pull <repo>..|--all|verify]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
         "clone -> pull -> claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh"
     ux_section "동기화"
     ux_bullet "-v, --verbose: stream full sub-script output (SKILLS_SYNC_VERBOSE=1 is the same)"
@@ -83,6 +86,8 @@ _us_help() {
     ux_bullet "--adopt: on conflict adopt the upstream tree (lists files, asks unless --yes; default is abort)"
     ux_bullet "--force-adopt: --adopt --yes that also overwrites local-only changes (--yes alone never does)"
     ux_bullet "--plugin-test: after each merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
+    ux_bullet "--sync-marketplace: fix root marketplace drift of merged plugins in a separate commit (default: warn only)"
+    ux_bullet "upstream verify [--plugin <repo>[,..]]: read-only — HEAD pushed, CI run for HEAD, mirror plugin.json version (exit 1 if not green)"
     ux_section "고급"
     ux_bullet "--keep-local: on conflict keep the monorepo hunks (= --on-conflict ours)"
     ux_bullet "--upstream-status, --plugin <repo>[,..], --on-conflict abort|upstream|ours, --yes, --all-plugins: the option forms of upstream / upstream pull"
@@ -150,7 +155,8 @@ if [ "${1:-}" = upstream ]; then
     else
         case "${1:-}" in
         '' | -*) set -- --upstream-status "$@" ;;
-        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull <repo>.. | upstream pull --all)" ;;
+        verify) set -- --upstream-verify "${@:2}" ;;
+        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull <repo>.. | upstream pull --all | upstream verify)" ;;
         esac
     fi
 fi
@@ -164,6 +170,7 @@ only=""
 pull_args=()
 subtree_args=()
 upstream_status=0
+upstream_verify=0
 prev=""
 for arg in "$@"; do
     # A --target value is git-pull-skills' own, even when it reads "-v"/"help".
@@ -192,10 +199,11 @@ for arg in "$@"; do
     prev="$arg"
     case "$arg" in
     --jobs | --only | --plugin | --on-conflict) ;;
-    --plugin=* | --on-conflict=* | --yes | --plugin-test | --force-adopt | --all-plugins) subtree_args+=("$arg") ;;
+    --plugin=* | --on-conflict=* | --yes | --plugin-test | --force-adopt | --all-plugins | --sync-marketplace) subtree_args+=("$arg") ;;
     --adopt) subtree_args+=(--on-conflict=upstream) ;;
     --keep-local) subtree_args+=(--on-conflict=ours) ;;
     --upstream-status) upstream_status=1 ;;
+    --upstream-verify) upstream_verify=1 ;;
     --jobs=*) export DOTFILES_SKILLS_JOBS="${arg#*=}" ;;
     --only=*) only="${arg#*=}" ;;
     -h | --help | help)
@@ -235,7 +243,15 @@ if [[ $_us_joined == *" --all-plugins "* && $_us_joined == *" --plugin="* ]]; th
     _us_bad_arg "--all-plugins 와 --plugin 은 함께 쓸 수 없습니다"
 fi
 if [ ${#subtree_args[@]} -gt 0 ] && [ -n "$only" ] && [ "$only" != subtree-pull ]; then
-    _us_bad_arg "--plugin/--on-conflict/--adopt/--keep-local/--force-adopt/--yes/--plugin-test/--all-plugins 는 subtree-pull 스텝 옵션입니다 (--only $only 와 함께 쓸 수 없음)"
+    _us_bad_arg "--plugin/--on-conflict/--adopt/--keep-local/--force-adopt/--yes/--plugin-test/--all-plugins/--sync-marketplace 는 subtree-pull 스텝 옵션입니다 (--only $only 와 함께 쓸 수 없음)"
+fi
+# Read-only verify after a push (#2582): only --target / --plugin apply.
+if [ "$upstream_verify" = 1 ]; then
+    for arg in ${subtree_args[@]+"${subtree_args[@]}"}; do
+        case "$arg" in --plugin=*) ;; *) _us_bad_arg "upstream verify 는 --plugin, --target 만 받습니다 (입력: $arg)" ;; esac
+    done
+    exec "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --verify \
+        ${pull_args[@]+"${pull_args[@]}"} ${subtree_args[@]+"${subtree_args[@]}"}
 fi
 # Read-only status: the subtree script's own table, no sync step runs (#2561).
 if [ "$upstream_status" = 1 ]; then
@@ -279,7 +295,7 @@ _us_items() {
 # A missing/changed Summary or per-item format just drops the digest/detail.
 # shellcheck disable=SC2317  # reached only via the STEP_*_FN callbacks
 _us_digest() {
-    local n up odd merged pending
+    local n up odd merged pending commits
     # Strip SGR (\e[..m) and charset selects (\e(B — part of `tput sgr0` on
     # xterm-like TERMs, which ux_lib emits even when output is redirected).
     _US_CLEAN=$(sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\x1b[()][0-9A-Za-z]//g' "$STEP_OUT")
@@ -321,7 +337,8 @@ _us_digest() {
         up=$(_us_count "Manual pull needed")
         if [ -n "$n" ] && [ "$n" != 0 ]; then
             if [ -n "$merged" ]; then
-                STEP_DIGEST="upstream 반영 $n (push 대기)"
+                commits=$(_us_count "Upstream commits merged")
+                STEP_DIGEST="upstream 병합 $n plugin${commits:+ (커밋 $commits)} / push 대기"
                 _US_SUBTREE_MERGED=$n
                 # The sub-script's exact push command (monorepo path + branch).
                 _US_PUSH_CMD=$(sed -En 's/^.*병합 후:[[:space:]]+(git -C .* push origin [^[:space:]]+).*$/\1/p' <<<"$_US_CLEAN" | tail -n 1)
@@ -331,6 +348,18 @@ _us_digest() {
             STEP_DETAIL=$(_us_items '([^[:space:]]+): merged upstream .*$/\1')
         fi
         if [ -n "$up" ] && [ "$up" != 0 ]; then STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }수동 pull 필요 $up"; fi
+        # Root marketplace drift fails the monorepo CI after a push (#2582).
+        up=$(_us_count "Marketplace drift")
+        if [ -n "$up" ] && [ "$up" != 0 ]; then STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }marketplace 드리프트 $up"; fi
+        up=$(_us_count "Marketplace synced")
+        if [ -n "$up" ] && [ "$up" != 0 ]; then
+            STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }marketplace sync $up"
+            if [ -z "$_US_SUBTREE_MERGED" ]; then
+                STEP_DIGEST="$STEP_DIGEST / push 대기"
+                _US_SUBTREE_MERGED=$up
+                _US_PUSH_CMD=$(sed -En 's/^.*병합 후:[[:space:]]+(git -C .* push origin [^[:space:]]+).*$/\1/p' <<<"$_US_CLEAN" | tail -n 1)
+            fi
+        fi
         # Folders no manifest names are skipped; say so instead of hiding them (#2561).
         up=$(_us_count "Excluded")
         if [ -n "$up" ] && [ "$up" != 0 ]; then
@@ -598,7 +627,7 @@ if _us_want subtree-pull; then
     subtree_rc=$STEP_LAST_RC
     # Summary mode hides the sub-script's own push hint (#2573).
     if [ -n "$_US_SUBTREE_MERGED" ]; then
-        ux_info "병합 후: ${_US_PUSH_CMD:-모노레포에서 git push origin main} (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
+        ux_info "병합 후: ${_US_PUSH_CMD:-모노레포에서 git push origin main} (push 하지 않으면 사내 mirror 가 갱신되지 않는다) — push 후 확인: skills-sync upstream verify"
     fi
 fi
 if _us_want setup; then
