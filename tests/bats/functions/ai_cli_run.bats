@@ -250,6 +250,10 @@ EOF
     run _ai_cli_run agy "$PROMPT"
     assert_success
     ! grep -qxF -- "--mode" "$REC/agy.args" || false
+    # agy_run.sh is interactive-guarded: it must load without FORCE_INIT too.
+    unset DOTFILES_FORCE_INIT
+    run _ai_cli_run agy "$PROMPT"
+    assert_success
 }
 
 @test "hermes: -t todo (no file/terminal/web toolsets) only with a workdir" {

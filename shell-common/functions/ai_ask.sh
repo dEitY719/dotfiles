@@ -107,8 +107,8 @@ _ai_ask_lane() {
     # ':' is not portable in file names.
     out="$dir/$(printf '%s' "$lane" | tr ':' '.').md"
     if _ai_cli_is_known "$lane"; then
-        # Tool stance is _ai_cli_run's: codex/claude run read-only in the run
-        # dir; the other lanes rely on the prompt plus the isolated cwd.
+        # Tool stance is _ai_cli_run's, per lane, with the run dir as workdir
+        # (see its comment for which lanes are enforced, partial or not, #2591).
         _ai_cli_require "$lane" &&
             _ai_cli_run "$lane" "$dir/prompt.md" "" "" "$dir" \
                 "첨부 파일의 지시사항에 따라 의견을 줘." >"$out.tmp"
