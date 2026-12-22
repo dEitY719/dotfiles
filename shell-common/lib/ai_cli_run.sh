@@ -482,8 +482,10 @@ _ai_cli_run() {
         # Auto-sourced with the rest of functions/ in a real shell; the
         # explicit source is for standalone `. gh_pr_review.sh` (skills, bats).
         # shellcheck disable=SC1090
+        # FORCE_INIT: agy_run.sh has an interactive guard, and a caller's
+        # `DOTFILES_FORCE_INIT=1 . engine.sh` prefix is gone by now.
         command -v _agy_run_stream >/dev/null 2>&1 ||
-            . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/functions/agy_run.sh"
+            DOTFILES_FORCE_INIT=1 . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/functions/agy_run.sh"
         [ -n "$workdir" ] && set -- --mode plan
         _agy_run_stream "$@" 2>>"$_stderr_file" <"$prompt_file" || _rc=$?
         ;;

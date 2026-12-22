@@ -130,6 +130,17 @@ _hash() {
     grep -q "판정: 우려있음" "$POSTED"
 }
 
+@test "post: hermes has no file tools, so --workdir is not claimed as review basis" {
+    cat >"$STUB/hermes" <<'EOF'
+#!/bin/sh
+printf '%s\n' "$AI_REPLY"
+EOF
+    chmod +x "$STUB/hermes"
+    run _gh_issue_review_main --ai hermes --repo o/r --host github.com --workdir "$WD" 7
+    assert_success
+    grep -qxF '리뷰 기준: `no-workdir`' "$POSTED"
+}
+
 @test "gh: every call pins GH_HOST and every issue call carries --repo" {
     run _gh_issue_review_main --ai codex --repo o/r --host github.com 7
     assert_success

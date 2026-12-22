@@ -117,11 +117,13 @@ Behavior:
     the comment must not match LEAK_PATTERNS_ERE; an empty variable blocks.
     It is a regex over the posted text, nothing more: external mode and GHES
     targets are not checked, and with --workdir the CLI can read that tree.
-  - With --workdir, codex runs under `--sandbox read-only` and claude /
-    claude-onprem with Bash/Edit/Write/web tools disallowed. The issue text
-    is untrusted input; the prompt's "read only" line is not the only
-    barrier, but other CLIs (agy, hermes, opencode, opencode-onprem, omp)
-    get no extra sandbox flag.
+  - With --workdir, codex runs under `--sandbox read-only`, claude /
+    claude-onprem with Bash/Edit/Write/web tools disallowed, agy with
+    `--mode plan`. The issue text is untrusted input.
+  - hermes gets `-t todo` (no file tools), so it cannot check claims against
+    code: its comment says no-workdir even with --workdir.
+  - opencode gets `--agent plan` (no edits, shell still allowed);
+    opencode-onprem and omp get no flag, only the prompt's "read only" line.
 
 Exit: 0 posted or skipped | 1 runtime / output gate / CLI failure (CLI rc
       passes through, 124 = timeout) | 2 argument error | 3 leak-guard
@@ -409,8 +411,11 @@ EOF
     # ---- review basis: <branch>@<short-sha> of the tree the CLI reads ----
     local _ref _br _sha
     # Without --workdir the CLI reads no code of ours, so the caller's cwd
-    # branch/sha would be a false basis: say so instead.
-    if [ -n "$workdir" ]; then
+    # branch/sha would be a false basis: say so instead. Same for hermes, which
+    # has no file tools under `-t todo` (#2591).
+    local _code="$workdir"
+    [ "$ai" = hermes ] && _code=""
+    if [ -n "$_code" ]; then
         _br=$(git -C "$workdir" rev-parse --abbrev-ref HEAD 2>/dev/null) || _br="unknown"
         _sha=$(git -C "$workdir" rev-parse --short HEAD 2>/dev/null) || _sha="unknown"
         _ref="$_br@$_sha"
@@ -439,7 +444,7 @@ EOF
         echo ""
         _gh_issue_review_perspective_body "$_kind"
         echo ""
-        if [ -n "$workdir" ]; then
+        if [ -n "$_code" ]; then
             printf 'Code to check claims against: your current working directory (%s).\n\n' "$_ref"
         else
             printf 'Your current working directory may not be this repository; mark claims you cannot check UNVERIFIABLE.\n\n'
