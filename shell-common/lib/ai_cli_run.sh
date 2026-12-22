@@ -444,8 +444,21 @@ _ai_cli_run() {
         }
     fi
     # A workdir is a real tree read by a CLI fed untrusted text (an issue body):
-    # codex and claude get an explicit read-only stance there, beyond the
-    # prompt's own "read only" line. No workdir (the PR path): argv unchanged.
+    # each lane gets the narrowest tool stance its CLI can enforce there, beyond
+    # the prompt's own "read only" line (#2591). No workdir (the PR path): argv
+    # unchanged. Flags come only from the real CLI's --help — an unknown flag
+    # would make the lane fail on every run, so an unverified CLI gets none:
+    #   codex           --sandbox read-only
+    #   claude(-onprem) --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch
+    #   agy             --mode plan (agy 1.6.1; enforcement is agy's own plan mode)
+    #   hermes          -t todo: only the todo toolset, so no file/terminal/web
+    #                   tools and no MCP servers (hermes 1.0.8)
+    #   opencode        --agent plan: denies edits but still allows shell
+    #                   (opencode 2.4.2 `debug agents`) — partial, not read-only
+    # Not enforced: opencode-onprem and omp are not installed where this was
+    # written, so their flags are unverified and none are passed; the prompt
+    # line and the run dir are their only guard (AC-2 of #2591 is the manual
+    # check on the internal PC).
     # All positional args were read above, so `set --` is free to reuse.
     set --
     case "$ai" in
@@ -471,7 +484,8 @@ _ai_cli_run() {
         # shellcheck disable=SC1090
         command -v _agy_run_stream >/dev/null 2>&1 ||
             . "${SHELL_COMMON:-$HOME/dotfiles/shell-common}/functions/agy_run.sh"
-        _agy_run_stream 2>>"$_stderr_file" <"$prompt_file" || _rc=$?
+        [ -n "$workdir" ] && set -- --mode plan
+        _agy_run_stream "$@" 2>>"$_stderr_file" <"$prompt_file" || _rc=$?
         ;;
     claude | claude-onprem)
         # Review lanes stay read-only: never --dangerously-skip-permissions
@@ -496,9 +510,8 @@ _ai_cli_run() {
         ;;
     omp)
         # `@<file>` attaches the prompt, so no argv ceiling (#2575).
-        # Read-only enforcement (--tools / --approval-mode) is pending
-        # verification of those flags on the internal PC — omp is not
-        # installed where this lane was written, so none are passed yet.
+        # No read-only flag yet (#2591): omp is not installed where this lane
+        # was written, so --tools / --approval-mode stay unverified and unpassed.
         _ai_cli_timeout "$_slow_cli_timeout_sec" \
             omp -p --no-session "@$prompt_file" 2>"$_stderr_file" || _rc=$?
         ;;
@@ -510,8 +523,9 @@ _ai_cli_run() {
         # _ai_cli_argv_prompt_or_fail — see that helper's header for why
         # this lane still has an argv ceiling.
         if _prompt_content=$(_ai_cli_argv_prompt_or_fail "hermes -z" "$prompt_file" "$_stderr_file"); then
+            [ -n "$workdir" ] && set -- -t todo
             _ai_cli_timeout "$_slow_cli_timeout_sec" \
-                hermes -z "$_prompt_content" 2>>"$_stderr_file" || _rc=$?
+                hermes "$@" -z "$_prompt_content" 2>>"$_stderr_file" || _rc=$?
         else
             _rc=1
         fi
@@ -562,12 +576,14 @@ _ai_cli_run() {
         if [ "$_rc" -eq 0 ]; then
             # `opencode run` has no --dir flag (v2.3.x: "Unrecognized flag:
             # --dir", #2575): the run dir is the cwd, set in a subshell.
+            # opencode-onprem: unverified build, so no --agent (#2591).
+            [ -n "$workdir" ] && [ "$ai" = opencode ] && set -- --agent plan
             (
                 cd -- "$_opencode_dir" &&
                     _ai_cli_timeout "$_slow_cli_timeout_sec" \
                         "$ai" run "$_ai_file_instruction" \
                         --model "$_opencode_model" \
-                        --file "$_opencode_prompt"
+                        --file "$_opencode_prompt" "$@"
             ) 2>"$_stderr_file" || _rc=$?
         fi
         [ -n "$_opencode_workdir" ] && rm -rf "$_opencode_workdir"
