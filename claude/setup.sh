@@ -653,6 +653,35 @@ _phase_provision_bare() {
     fi
 }
 
+# _claude_ensure_skills_map_link — skills-map CLI 링크를 symlinks.conf 행대로 맞춘다 (#2593).
+# skills-sync 는 루트 ./setup.sh 의 symlinks 스텝을 거치지 않아, 모노레포 전환 뒤
+# 옛 경로 링크가 깨진 채 남았다. 원본이 여럿이면 symlinks.conf 처럼 뒤 행이 이긴다.
+# 고칠 수 없으면 알리기만 한다 (soft).
+_claude_ensure_skills_map_link() {
+    local link="$HOME/.local/bin/skills-map" tgt src found="" fix
+    while IFS='|' read -r tgt src _; do
+        [ "$tgt" = "\${HOME}/.local/bin/skills-map" ] || continue
+        src="${src//\$\{HOME\}/$HOME}"
+        if [ -e "$src" ]; then found="$src"; fi
+    done <"$DOTFILES_ROOT/shell-common/config/symlinks.conf"
+    if [ -n "$found" ]; then
+        dotfiles_ensure_link "$found" "$link" || true
+        return 0
+    fi
+    [ ! -e "$link" ] || return 0
+
+    # 모노레포에서는 git-clone-skills.sh 가 clone 하지 않는다 (in monorepo, skipped).
+    case "$(_skill_workspace_root)" in
+    */plugins) fix="skills-sync --only pull 후 루트 ./setup.sh 재실행" ;;
+    *) fix="claude/plugin/git-clone-skills.sh 로 claudecode-mods clone 후 루트 ./setup.sh 재실행" ;;
+    esac
+    if [ -L "$link" ]; then
+        log_warning "skills-map CLI 링크 깨짐 ($(readlink "$link")) — $fix (#2593)"
+    else
+        log_dim "skills-map CLI 링크 없음 — $fix (#2502)"
+    fi
+}
+
 # _claude_link_verify <mode> <cdir> <label> — _claude_link_table 의 <mode> 행이
 # <cdir> 에 기대한 형태로 있는지 확인한다 (#2141). 실패는 log_error_and_exit.
 # skills/ 는 실디렉토리 (#707, F-8) — 스킬은 플러그인에서 오므로 비어 있어도 된다.
@@ -717,14 +746,13 @@ _phase_verify() {
     fi
 
     # mods (cache-watch·skills-map, #2502) 는 claudecode-mods 마켓 플러그인이다 — setup 은 플러그인을
-    # 설치하지 않으므로(claude/plugin/restore.sh 몫) 미설치·CLI 링크 부재를 한 줄씩 알린다 (soft).
+    # 설치하지 않으므로(claude/plugin/restore.sh 몫) 미설치를 한 줄로 알린다 (soft).
+    # CLI 링크는 _claude_ensure_skills_map_link 가 맡는다 (#2593).
     if command -v jq >/dev/null 2>&1 &&
         ! jq -e '.plugins | has("skills-map@claudecode-mods") and has("cache-watch@claudecode-mods")' \
             "$HOME/.claude-shared/plugins/installed_plugins.json" >/dev/null 2>&1; then
         log_warning "claudecode-mods 플러그인 미설치 — claude/plugin/restore.sh 실행 (skills-map·cache-watch, #2502)"
     fi
-    [ -e "$HOME/.local/bin/skills-map" ] ||
-        log_dim "skills-map CLI 링크 없음 — claude/plugin/git-clone-skills.sh 로 claudecode-mods clone 후 ./setup.sh 재실행 (#2502)"
 
     # OpenCode / Codex / Gemini / agy / Hermes entry-level 합성은
     # scripts/setup-skills-ssot.sh 가 책임짐 (#791, #1376, #1731) — 플러그인 기반이
@@ -805,6 +833,9 @@ main() {
 
     _phase_preflight
     _phase_migrate
+
+    # provision 의 skillOverrides 재투영이 이 링크를 쓰므로 먼저 맞춘다.
+    _claude_ensure_skills_map_link
 
     # internal 은 _claude_account_setup_one 을 타지 않는다 (#571) — 단 예전
     # exit 0 조기 종료 대신 verify/report 를 다중 계정 경로와 공유한다 (#2141).
