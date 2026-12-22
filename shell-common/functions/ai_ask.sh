@@ -81,11 +81,6 @@ _ai_ask_subject() {
     fi
 }
 
-# Lane -> opinion file name (':' is not portable in file names).
-_ai_ask_lane_file() {
-    printf '%s/%s.md\n' "$1" "$(printf '%s' "$2" | tr ':' '.')"
-}
-
 # Default lanes by setup-mode policy (never a raw mode compare, #2158).
 _ai_ask_default_lanes() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
@@ -102,33 +97,38 @@ _ai_ask_default_lanes() {
 
 # _ai_ask_lane <rundir> <lane> — one fan-out lane: write <lane>.md in <rundir>.
 # Runs inside the per-lane bash that ai_fanout_run starts (cwd = <rundir>).
+# The reply is staged in <lane>.md.tmp and renamed only once it passes the
+# opinion gate, so the run dir holds only accepted opinions (exactly what
+# --persist files); a failure's stderr becomes ai_fanout_run's skip reason.
 _ai_ask_lane() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
-    local dir="$1" lane="$2" out
-    out=$(_ai_ask_lane_file "$dir" "$lane")
+    local dir="$1" lane="$2" out rc
+    # ':' is not portable in file names.
+    out="$dir/$(printf '%s' "$lane" | tr ':' '.').md"
     if _ai_cli_is_known "$lane"; then
-        _ai_cli_require "$lane" || return
-        _ai_cli_run "$lane" "$dir/prompt.md" "" "" "$dir" \
-            "첨부 파일의 지시사항에 따라 의견을 줘." >"$out"
-        return
-    fi
-    # Internal gateway wrapper: a claude-compatible CLI, read-only stance.
-    if ! command -v "$lane" >/dev/null 2>&1; then
+        _ai_cli_require "$lane" &&
+            _ai_cli_run "$lane" "$dir/prompt.md" "" "" "$dir" \
+                "첨부 파일의 지시사항에 따라 의견을 줘." >"$out.tmp"
+    elif command -v "$lane" >/dev/null 2>&1; then
+        # Internal gateway wrapper: a claude-compatible CLI, read-only stance.
+        _ai_cli_timeout "${GH_PR_REVIEW_SLOW_CLI_TIMEOUT_SEC:-540}" "$lane" -p \
+            --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch" \
+            <"$dir/prompt.md" >"$out.tmp"
+    else
         ux_error "Required CLI '$lane' not found in PATH"
+        false
+    fi || {
+        rc=$?
+        rm -f "$out.tmp"
+        return "$rc"
+    }
+    # Opinion gate: exit 0 with a near-empty reply is not an opinion.
+    if [ "$(wc -c <"$out.tmp")" -lt "$_AI_ASK_MIN_OPINION_BYTES" ]; then
+        rm -f "$out.tmp"
+        ux_error "returned an empty opinion"
         return 1
     fi
-    _ai_cli_timeout "${GH_PR_REVIEW_SLOW_CLI_TIMEOUT_SEC:-540}" "$lane" -p \
-        --disallowedTools "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch" \
-        <"$dir/prompt.md" >"$out"
-}
-
-# _ai_ask_read <src> <dest> — copy a file, or stdin for '-'.
-_ai_ask_read() {
-    if [ "$1" = - ]; then
-        cat >"$2"
-    else
-        cat -- "$1" >"$2"
-    fi
+    mv -f "$out.tmp" "$out"
 }
 
 # _ai_ask_write_prompt <rundir> <has-question> — instruction + context + question.
@@ -158,7 +158,7 @@ EOF
 
 _ai_ask_fanout() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
-    local subject="" ctx="" q="" lanes="" sec=540 dir res line lane f any=0
+    local subject="" ctx="" q="" lanes="" sec=540 dir res
     local fn_dir="${SHELL_COMMON:-$HOME/dotfiles/shell-common}/functions"
     while [ "$#" -gt 0 ]; do
         case "$1" in
@@ -223,12 +223,12 @@ _ai_ask_fanout() {
         return 1
     fi
     # Read inputs before the cleanup: they may be the previous run's own files.
-    _ai_ask_read "$ctx" "$dir/.context" || return 1
+    cat -- "$ctx" >"$dir/.context" || return 1
     if [ -n "$q" ]; then
-        _ai_ask_read "$q" "$dir/.question" || return 1
+        cat -- "$q" >"$dir/.question" || return 1
     fi
     # A rerun of the same subject replaces the previous run's files.
-    rm -f "$dir"/*.md "$dir"/*.txt
+    rm -f "$dir"/*.md "$dir"/*.txt "$dir"/*.tmp
     mv -f "$dir/.context" "$dir/context.txt" || return 1
     if [ -n "$q" ]; then
         mv -f "$dir/.question" "$dir/question.txt" || return 1
@@ -251,31 +251,10 @@ _ai_ask_lane "$@"' ai-ask "$dir" \
             "$fn_dir"/ai_ask.sh
     ) || return
 
-    # Opinion gate: an ok lane with a near-empty file is downgraded to skip.
-    # Files of skipped lanes are removed, so the run dir holds only accepted
-    # opinions (exactly what --persist files).
-    while IFS= read -r line; do
-        [ -n "$line" ] || continue
-        case "$line" in
-        *:ok) lane="${line%:ok}" ;;
-        *) lane="${line%%:skip*}" ;;
-        esac
-        f=$(_ai_ask_lane_file "$dir" "$lane")
-        if [ "$line" = "$lane:ok" ]; then
-            if [ "$(wc -c <"$f" 2>/dev/null || echo 0)" -ge "$_AI_ASK_MIN_OPINION_BYTES" ]; then
-                printf '%s\n' "$line"
-                any=1
-                continue
-            fi
-            line=$(printf '%s:skip\treturned an empty opinion' "$lane")
-        fi
-        rm -f "$f"
-        printf '%s\n' "$line"
-    done <<EOF
-$res
-EOF
+    printf '%s\n' "$res"
     printf 'outputs: %s\n' "$dir"
-    [ "$any" -eq 1 ]
+    # Lane names hold no tab, so this matches only "<lane>:ok" lines.
+    printf '%s\n' "$res" | grep -q '^[^	]*:ok$'
 }
 
 _ai_ask_persist() {
