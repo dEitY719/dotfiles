@@ -228,6 +228,62 @@ EOF
     assert_equal "$(cat "$REC/omp.cwd")" "$WD_REAL"
 }
 
+# ── read-only stance with a workdir (#2591) ──────────────────────────
+# Only flags verified against the real CLI's --help get passed; the rest of
+# the lanes (opencode-onprem, omp) keep their argv unchanged — an unknown flag
+# would make the lane fail on every run.
+
+@test "agy: --mode plan only with a workdir" {
+    command -v jq >/dev/null 2>&1 || skip "jq not installed"
+    cat >"$STUB/agy" <<'EOF'
+#!/bin/sh
+: >"$REC/agy.args"
+for a in "$@"; do printf '%s\n' "$a" >>"$REC/agy.args"; done
+cat >/dev/null
+printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":"판정: LGTM"}}'
+EOF
+    chmod +x "$STUB/agy"
+    run _ai_cli_run agy "$PROMPT" "" "" "$WD"
+    assert_success
+    assert_output --partial "판정: LGTM"
+    assert_equal "$(sed -n '1,2p' "$REC/agy.args")" "$(printf '%s\n' --mode plan)"
+    run _ai_cli_run agy "$PROMPT"
+    assert_success
+    ! grep -qxF -- "--mode" "$REC/agy.args" || false
+}
+
+@test "hermes: -t todo (no file/terminal/web toolsets) only with a workdir" {
+    _stub hermes
+    run _ai_cli_run hermes "$PROMPT" "" "" "$WD"
+    assert_success
+    assert_equal "$(cat "$REC/hermes.args")" "$(printf '%s\n' -t todo -z 'review this diff')"
+    assert_equal "$(cat "$REC/hermes.cwd")" "$WD_REAL"
+    run _ai_cli_run hermes "$PROMPT"
+    assert_success
+    assert_equal "$(cat "$REC/hermes.args")" "$(printf '%s\n' -z 'review this diff')"
+}
+
+@test "opencode: --agent plan only with a workdir; opencode-onprem argv unchanged" {
+    export DOTFILES_OPENCODE_REVIEW_MODEL=corp/m1 DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL=corp/m2
+    _stub opencode
+    _stub opencode-onprem
+    run _ai_cli_run opencode "$PROMPT" "" "" "$WD"
+    assert_success
+    grep -qxF -- "--agent" "$REC/opencode.args"
+    assert_equal "$(grep -xF -A1 -- --agent "$REC/opencode.args" | sed -n 2p)" "plan"
+    run _ai_cli_run opencode "$PROMPT"
+    assert_success
+    ! grep -qxF -- "--agent" "$REC/opencode.args" || false
+    run _ai_cli_run opencode-onprem "$PROMPT" "" "" "$WD"
+    assert_success
+    ! grep -qxF -- "--agent" "$REC/opencode-onprem.args" || false
+}
+
+@test "unenforced lanes are named in the _ai_cli_run comments and ai-ask help" {
+    grep -q 'opencode-onprem and omp' "$_BATS_REAL_SHELL_COMMON/lib/ai_cli_run.sh"
+    grep -q 'opencode-onprem/omp' "$_BATS_REAL_SHELL_COMMON/functions/ai_ask_help.sh"
+}
+
 # ── timeout wrapping ─────────────────────────────────────────────────
 
 @test "new lanes are bounded by the slow-CLI timeout (rc 124)" {
