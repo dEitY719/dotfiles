@@ -75,7 +75,8 @@ _ai_ask_usage_error() {
 # because they would escape the run root. Non-ASCII input also gets a
 # checksum, else two Korean names of equal length share one run dir.
 _ai_ask_subject() {
-    printf '%s' "${1-}" | tr -c 'A-Za-z0-9._-' '-'
+    # Capped: a long non-ASCII name would otherwise pass the 255-byte limit.
+    printf '%s' "${1-}" | tr -c 'A-Za-z0-9._-' '-' | cut -c1-100 | tr -d '\n'
     if [ -n "$(printf '%s' "${1-}" | LC_ALL=C tr -d '\000-\177')" ]; then
         printf -- '-%s' "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"
     fi
@@ -106,9 +107,15 @@ _ai_ask_lane() {
     # ':' is not portable in file names.
     out="$dir/$(printf '%s' "$lane" | tr ':' '.').md"
     if _ai_cli_is_known "$lane"; then
+        # Tool stance is _ai_cli_run's: codex/claude run read-only in the run
+        # dir; the other lanes rely on the prompt plus the isolated cwd.
         _ai_cli_require "$lane" &&
             _ai_cli_run "$lane" "$dir/prompt.md" "" "" "$dir" \
                 "첨부 파일의 지시사항에 따라 의견을 줘." >"$out.tmp"
+    elif case ",$(printf '%s' "${DOTFILES_AI_ASK_EXTRA_LANES-}" | tr -d ' \t')," in *",$lane,"*) false ;; *) true ;; esac then
+        # Only declared gateway wrappers run: never an arbitrary PATH command.
+        ux_error "not an ai-ask lane: '$lane' (registered lanes or DOTFILES_AI_ASK_EXTRA_LANES)"
+        false
     elif command -v "$lane" >/dev/null 2>&1; then
         # Internal gateway wrapper: a claude-compatible CLI, read-only stance.
         _ai_cli_timeout "${GH_PR_REVIEW_SLOW_CLI_TIMEOUT_SEC:-540}" "$lane" -p \
@@ -210,6 +217,17 @@ _ai_ask_fanout() {
         return
     }
     [ -n "$lanes" ] || lanes=$(_ai_ask_default_lanes)
+    # Validate before the cleanup below deletes the previous run's opinions
+    # (ai_fanout_run would reject these only afterwards).
+    case ",$lanes," in *[!A-Za-z0-9_:,-]* | *,,*)
+        _ai_ask_usage_error "invalid lane list '$lanes'"
+        return
+        ;;
+    esac
+    if [ -n "$(printf '%s\n' "$lanes" | tr ',' '\n' | sort | uniq -d)" ]; then
+        _ai_ask_usage_error "lane repeated in '$lanes'"
+        return
+    fi
 
     dir="${TMPDIR:-/tmp}/ai-ask/$subject"
     mkdir -p "$dir" || {
@@ -218,7 +236,8 @@ _ai_ask_fanout() {
     }
     # Shared /tmp: never delete or write through a planted symlink, and keep
     # the attached conversation private.
-    if [ -L "${dir%/*}" ] || [ -L "$dir" ] || [ ! -O "$dir" ] || ! chmod 700 "$dir"; then
+    if [ -L "${dir%/*}" ] || [ ! -O "${dir%/*}" ] || [ -L "$dir" ] || [ ! -O "$dir" ] ||
+        ! chmod 700 "$dir"; then
         ux_error "ai-ask: unsafe run dir (symlink or not yours): $dir"
         return 1
     fi
@@ -309,6 +328,11 @@ _ai_ask_persist() {
     fi
     if [ ! -d "$dir" ]; then
         printf 'persist:skip\t%s\n' "no such run dir: $dir"
+        return 1
+    fi
+    # Only an ai-ask run dir: --dir . in a repo must not publish its docs.
+    if [ ! -f "$dir/context.txt" ]; then
+        printf 'persist:skip\t%s\n' "not an ai-ask run dir (no context.txt): $dir"
         return 1
     fi
     host=$(_gh_ghes_host)

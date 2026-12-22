@@ -25,6 +25,10 @@ EOF
     printf '#!/bin/sh\ncat >/dev/null\necho ok\n' >"$MOCK/codex"
     # gw-fail: a gateway wrapper that errors out.
     printf '#!/bin/sh\ncat >/dev/null\necho "gateway down" >&2\nexit 3\n' >"$MOCK/gw-fail"
+    # agy: stubbed too, so the default-set test never reaches a real install.
+    printf '#!/bin/sh\ncat >/dev/null\necho "agy stub down" >&2\nexit 2\n' >"$MOCK/agy"
+    # Declared gateway wrappers (unlisted names are refused).
+    export DOTFILES_AI_ASK_EXTRA_LANES=gw-long,gw-fail,nope-cli
     chmod +x "$MOCK"/*
     export DOTFILES_CLAUDE_CLI="$MOCK/claude"
     CTX="$TEST_TEMP_HOME/ctx.md"
@@ -96,6 +100,30 @@ teardown() {
     [ ! -e "$d/gw-fail.md" ]
     grep -q 'The context material.' "$d/prompt.md"
     grep -q 'Reply in the language of the question.' "$d/prompt.md"
+}
+
+@test "ai_ask: an undeclared PATH command is refused as a lane" {
+    printf '#!/bin/sh\necho pwned >"$TMPDIR/ran"\n' >"$MOCK/rogue"
+    chmod +x "$MOCK/rogue"
+    run ai_ask --subject s7 --context "$CTX" --lanes claude,rogue
+    assert_success
+    assert_line --index 1 "$(printf "rogue:skip\tnot an ai-ask lane: 'rogue' (registered lanes or DOTFILES_AI_ASK_EXTRA_LANES)")"
+    [ ! -e "$TMPDIR/ran" ]
+}
+
+@test "ai_ask: an invalid or repeated lane list fails before clearing the last run" {
+    ai_ask --subject s8 --context "$CTX" --lanes claude >/dev/null
+    run ai_ask --subject s8 --context "$CTX" --lanes claude,claude
+    assert_failure 2
+    run ai_ask --subject s8 --context "$CTX" --lanes 'claude,bad/lane'
+    assert_failure 2
+    [ -s "$TMPDIR/ai-ask/s8/claude.md" ]
+}
+
+@test "ai_ask: a long subject is capped under the file-name limit" {
+    local s
+    s=$(_ai_ask_subject "$(printf '설계%.0s' $(seq 1 80))")
+    [ "${#s}" -lt 255 ]
 }
 
 @test "ai_ask: every lane skipping exits 1" {
@@ -182,7 +210,8 @@ teardown() {
     run ai_ask --subject s6 --context "$CTX" --timeout 20
     assert_line --index 0 "claude:ok"
     assert_line --index 1 "$(printf 'codex:skip\treturned an empty opinion')"
-    assert_line --partial --index 2 "agy:skip"
+    # The PATH stub answers, never a real agy install.
+    assert_line --index 2 --regexp '^agy:skip.*(agy stub down|jq)'
 }
 
 # ── persist ───────────────────────────────────────────────────────────
@@ -249,6 +278,10 @@ EOF
     assert_output --partial "persist:skip"
     mkdir -p "$TEST_TEMP_HOME/empty"
     : >"$TEST_TEMP_HOME/empty/prompt.md"
+    run ai_ask --persist --dir "$TEST_TEMP_HOME/empty" --subject p1 --repo o/r
+    assert_failure 1
+    assert_output --partial "not an ai-ask run dir"
+    : >"$TEST_TEMP_HOME/empty/context.txt"
     run ai_ask --persist --dir "$TEST_TEMP_HOME/empty" --subject p1 --repo o/r
     assert_failure 1
     assert_output --partial "no opinions"
