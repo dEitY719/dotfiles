@@ -657,6 +657,7 @@ _phase_provision_bare() {
 # skills-sync 는 루트 ./setup.sh 의 symlinks 스텝을 거치지 않아, 모노레포 전환 뒤
 # 옛 경로 링크가 깨진 채 남았다. 원본이 여럿이면 symlinks.conf 처럼 뒤 행이 이긴다.
 # 고칠 수 없으면 알리기만 한다 (soft).
+# shortcut: 4번째 OPTS 필드(mode=, on-mismatch=)는 읽지 않는다 — skills-map 행에 옵션을 붙이면 여기도 반영.
 _claude_ensure_skills_map_link() {
     local link="$HOME/.local/bin/skills-map" tgt src found="" fix
     while IFS='|' read -r tgt src _; do
@@ -671,9 +672,10 @@ _claude_ensure_skills_map_link() {
     [ ! -e "$link" ] || return 0
 
     # 모노레포에서는 git-clone-skills.sh 가 clone 하지 않는다 (in monorepo, skipped).
-    case "$(_skill_workspace_root)" in
+    # 링크 원본은 WORKSPACE_ROOT 를 따르지 않으므로 레이아웃도 기본 경로로 판별한다.
+    case "$(_skill_workspace_default)" in
     */plugins) fix="skills-sync --only pull 후 루트 ./setup.sh 재실행" ;;
-    *) fix="claude/plugin/git-clone-skills.sh 로 claudecode-mods clone 후 루트 ./setup.sh 재실행" ;;
+    *) fix="claude/plugin/git-clone-skills.sh 실행(레이아웃 전환 안내가 나오면 따른다) 후 루트 ./setup.sh 재실행" ;;
     esac
     if [ -L "$link" ]; then
         log_warning "skills-map CLI 링크 깨짐 ($(readlink "$link")) — $fix (#2593)"
