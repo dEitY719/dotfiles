@@ -126,3 +126,53 @@ _run_setup_with_extra_row() {
     assert_success
     assert_output --partial "요약: 마이그레이션 1건"
 }
+
+# skills-map CLI link (#2593): skills-sync runs claude/setup.sh, not the root
+# ./setup.sh symlinks step, so setup.sh itself repairs a link left on the old path.
+_skills_map_dangling_link() {
+    mkdir -p "$HOME/.local/bin"
+    ln -s "$HOME/para/project/skills/claudecode-mods/skills-map/bin/skills_map.py" "$HOME/.local/bin/skills-map"
+}
+
+# _skills_sync_setup_step — the real update-skills.sh, setup step only.
+_skills_sync_setup_step() {
+    mkdir -p "$DOTFILES_ROOT/scripts"
+    cp "$_BATS_REAL_DOTFILES_ROOT/scripts/update-skills.sh" "$DOTFILES_ROOT/scripts/"
+    run_in_bash "TMPDIR='$TEST_TEMP_HOME' bash '${DOTFILES_ROOT}/scripts/update-skills.sh' --only setup"
+}
+
+@test "#2593: skills-sync repoints a dangling skills-map link to the monorepo path (multi, internal)" {
+    _engine="$HOME/para/project/skills/plugins/claudecode-mods/skills-map/bin/skills_map.py"
+    mkdir -p "${_engine%/*}"
+    : >"$_engine"
+    for _mode in external internal; do
+        echo "$_mode" >"$HOME/.dotfiles-setup-mode"
+        rm -f "$HOME/.local/bin/skills-map"
+        _skills_map_dangling_link
+        _skills_sync_setup_step
+        assert_success
+        [ "$(readlink -f "$HOME/.local/bin/skills-map")" = "$(readlink -f "$_engine")" ]
+        refute_output --partial "skills-map CLI 링크"
+    done
+}
+
+@test "#2593: monorepo without the engine warns in the skills-sync summary, with no clone advice" {
+    mkdir -p "$HOME/para/project/skills/plugins"
+    for _mode in external internal; do
+        echo "$_mode" >"$HOME/.dotfiles-setup-mode"
+        rm -f "$HOME/.local/bin/skills-map"
+        _skills_map_dangling_link
+        _skills_sync_setup_step
+        assert_success
+        assert_output --partial "skills-map CLI 링크 깨짐"
+        assert_output --partial "루트 ./setup.sh 재실행"
+        refute_output --partial "git-clone-skills.sh"
+    done
+}
+
+@test "#2593: standalone layout without the engine keeps the clone advice" {
+    run_in_bash "bash '${DOTFILES_ROOT}/claude/setup.sh'"
+    assert_success
+    assert_output --partial "skills-map CLI 링크 없음"
+    assert_output --partial "git-clone-skills.sh"
+}
