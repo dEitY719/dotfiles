@@ -63,6 +63,14 @@ _ai_cli_require() {
     return 0
 }
 
+# _ai_cli_reads_workdir <ai> — rc 0 when the lane can read files in a workdir
+# under _ai_cli_run's tool stance, rc 1 when it cannot (hermes: `-t todo`
+# leaves no file tools, #2591). The SSOT for callers that state a review basis,
+# kept next to the flags it describes.
+_ai_cli_reads_workdir() {
+    [ "$1" != hermes ]
+}
+
 # _ai_cli_opencode_model [<VAR>] — print the opencode review model, or
 # nothing when unconfigured (issue #2007). <VAR> names the setting, default
 # DOTFILES_OPENCODE_REVIEW_MODEL (opencode-onprem passes
