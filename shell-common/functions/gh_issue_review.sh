@@ -411,10 +411,10 @@ EOF
     # ---- review basis: <branch>@<short-sha> of the tree the CLI reads ----
     local _ref _br _sha
     # Without --workdir the CLI reads no code of ours, so the caller's cwd
-    # branch/sha would be a false basis: say so instead. Same for hermes, which
-    # has no file tools under `-t todo` (#2591).
+    # branch/sha would be a false basis: say so instead. Same for a lane whose
+    # tool stance leaves no file tools (_ai_cli_reads_workdir, #2591).
     local _code="$workdir"
-    [ "$ai" = hermes ] && _code=""
+    _ai_cli_reads_workdir "$ai" || _code=""
     if [ -n "$_code" ]; then
         _br=$(git -C "$workdir" rev-parse --abbrev-ref HEAD 2>/dev/null) || _br="unknown"
         _sha=$(git -C "$workdir" rev-parse --short HEAD 2>/dev/null) || _sha="unknown"

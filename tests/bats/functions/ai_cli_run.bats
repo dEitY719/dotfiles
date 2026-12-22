@@ -283,6 +283,16 @@ EOF
     ! grep -qxF -- "--agent" "$REC/opencode-onprem.args" || false
 }
 
+@test "_ai_cli_reads_workdir: only hermes (-t todo) has no file tools" {
+    for n in $(_ai_cli_names); do
+        if [ "$n" = hermes ]; then
+            ! _ai_cli_reads_workdir "$n" || false
+        else
+            _ai_cli_reads_workdir "$n"
+        fi
+    done
+}
+
 @test "unenforced lanes are named in the _ai_cli_run comments and ai-ask help" {
     grep -q 'opencode-onprem and omp' "$_BATS_REAL_SHELL_COMMON/lib/ai_cli_run.sh"
     grep -q 'opencode-onprem/omp' "$_BATS_REAL_SHELL_COMMON/functions/ai_ask_help.sh"
