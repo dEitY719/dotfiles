@@ -74,12 +74,31 @@ teardown() {
 @test "mysql_cmd / mysql_server reject bad input without calling a CLI (bash + zsh)" {
     local runner call
     for runner in run_in_bash run_in_zsh; do
-        for call in "mysql_cmd dmc_dev" "mysql_cmd nope version" "mysql_cmd dmc_dev describe" "mysql_server nope"; do
+        for call in "mysql_cmd dmc_dev" "mysql_cmd nope version" "mysql_cmd dmc_dev describe" "mysql_server nope" "mysql_cmd '' version" "mysql_server ''"; do
             "$runner" "$call"
             assert_failure 1
         done
     done
     [ ! -e "$CALL_LOG" ]
+}
+
+@test "mysql_cmd describe keeps the client's failure status (bash + zsh)" {
+    printf '#!/bin/sh\nexit 2\n' >"$STUB_BIN/mysql"
+    local runner
+    for runner in run_in_bash run_in_zsh; do
+        "$runner" "mysql_cmd dmc_dev describe t1"
+        assert_failure 2
+        refute_output --partial "does not exist"
+    done
+}
+
+@test "mysql helpers leave no loop variables, password included, in the shell (bash + zsh)" {
+    local runner
+    for runner in run_in_bash run_in_zsh; do
+        "$runner" 'mysql_list >/dev/null; mysql_cmd dmc_dev version >/dev/null; echo "left=${entry-}${s-}${service_name-}${db_name-}${db_user-}${db_pass-}${alias_name-}"'
+        assert_success
+        assert_line "left="
+    done
 }
 
 @test "mysql_server runs a known action through sudo service (bash + zsh)" {
