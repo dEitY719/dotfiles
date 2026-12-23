@@ -327,6 +327,9 @@ elif command -v gtimeout >/dev/null 2>&1; then
 	TIMEOUT_CMD=(gtimeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
 fi
 
+# _fetch_origin — capped, never-prompting fetch of the clone's origin; the caller reports a failure.
+_fetch_origin() { GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null; }
+
 # _origin_repo — ORIGIN_HOST / ORIGIN_REPO (<owner>/<repo>) from the clone's own origin URL.
 ORIGIN_HOST="" ORIGIN_REPO=""
 _origin_repo() {
@@ -367,7 +370,7 @@ _verify() {
 	branch="$(git -C "$MONO_DIR" branch --show-current 2>/dev/null)"
 	[ -n "$branch" ] || branch=main
 	ux_header "Upstream Verify: $repo ($host)"
-	if ! GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null; then
+	if ! _fetch_origin; then
 		ux_error "git fetch origin failed: cannot compare HEAD with origin/$branch"
 		CI_PENDING=true # only the --push wait reads it: a network blip is no verdict
 		return 1
@@ -428,7 +431,7 @@ _verify() {
 	# The release job runs last: no mirror is worth asking about before it is done.
 	if $CI_PENDING && [ -n "${1:-}" ]; then return 1; fi
 	# The bump commit can land after the fetch above and before the run read as done.
-	if [ -n "${1:-}" ] && ! GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null; then
+	if [ -n "${1:-}" ] && ! _fetch_origin; then
 		ux_error "git fetch origin failed: cannot read the released versions"
 		CI_PENDING=true
 		return 1
@@ -475,7 +478,7 @@ _push_preflight() {
 		git -C "$MONO_DIR" config --get-all remote.origin.pushurl || git -C "$MONO_DIR" config --get-all remote.origin.url
 		git -C "$MONO_DIR" remote get-url --push --all origin 2>/dev/null
 	)
-	if ! GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null ||
+	if ! _fetch_origin ||
 		! behind="$(git -C "$MONO_DIR" rev-list --count "HEAD..origin/$PUSH_BRANCH" 2>/dev/null)"; then
 		ux_error "--push 중단: origin/$PUSH_BRANCH 확인 실패 (병합 전)"
 		return 1
@@ -963,20 +966,18 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		! $SYNC_MARKETPLACE || $DRY_RUN || _marketplace_drift "$name"
 		continue
 	fi
+	lo=""
+	if $SYNC || $DRY_RUN; then lo="$(_local_only "$prefix" "$tip" "$split")"; fi
 	# --sync never decides over monorepo-only edits: an explicit conflict policy does (#2604).
-	if $SYNC && ! $ON_CONFLICT_SET && ! $FORCE_ADOPT; then
-		lo="$(_local_only "$prefix" "$tip" "$split")"
-		if [ -n "$lo" ]; then
-			ux_warning "$name: 로컬 전용 변경 $(grep -c . <<<"$lo")개 — 병합하지 않음 (skipped)"
-			_bullet_files "$prefix" "$lo"
-			HELD+=("$name")
-			_row "$name" "skip: 로컬 전용 변경"
-			continue
-		fi
+	if [ -n "$lo" ] && $SYNC && ! $ON_CONFLICT_SET && ! $FORCE_ADOPT; then
+		ux_warning "$name: 로컬 전용 변경 $(grep -c . <<<"$lo")개 — 병합하지 않음 (skipped)"
+		_bullet_files "$prefix" "$lo"
+		HELD+=("$name")
+		_row "$name" "skip: 로컬 전용 변경"
+		continue
 	fi
 	if $DRY_RUN; then
 		ahead="$(git -C "$MONO_DIR" rev-list --count "$tip" --not HEAD ${split:+"$split"} 2>/dev/null || echo "?")"
-		lo="$(_local_only "$prefix" "$tip" "$split")"
 		if [ -n "$lo" ]; then
 			ux_warning "$name: upstream changes available — upstream ${ahead}커밋 앞섬, 로컬 전용 변경 $(grep -c . <<<"$lo")개 ($MODE_TAG)"
 			_bullet_files "$prefix" "$lo"
