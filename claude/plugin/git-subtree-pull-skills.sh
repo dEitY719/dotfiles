@@ -369,6 +369,7 @@ _verify() {
 	ux_header "Upstream Verify: $repo ($host)"
 	if ! GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null; then
 		ux_error "git fetch origin failed: cannot compare HEAD with origin/$branch"
+		CI_PENDING=true # only the --push wait reads it: a network blip is no verdict
 		return 1
 	fi
 	sha="${1:-$(git -C "$MONO_DIR" rev-parse HEAD)}"
@@ -400,7 +401,7 @@ _verify() {
 			| ($bad // ($done | max_by(.id))) as $c
 			| "\($all | length)|\(if $pend > 0 and $bad == null then "" else ($c.id // "") end)|\(if $bad == null and $c != null then "success" else ($c.conclusion // "") end)|\($pend)"')"; then
 		ux_warning "CI run 조회 실패: gh api repos/$repo/actions/runs?head_sha=$sha"
-		rc=1
+		CI_PENDING=true rc=1
 	else
 		# "|" not a tab: IFS whitespace would fold the empty id of a pending run.
 		IFS='|' read -r total id concl pending <<<"$runs"
@@ -426,6 +427,12 @@ _verify() {
 	fi
 	# The release job runs last: no mirror is worth asking about before it is done.
 	if $CI_PENDING && [ -n "${1:-}" ]; then return 1; fi
+	# The bump commit can land after the fetch above and before the run read as done.
+	if [ -n "${1:-}" ] && ! GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null; then
+		ux_error "git fetch origin failed: cannot read the released versions"
+		CI_PENDING=true
+		return 1
+	fi
 	for d in "$MONO_DIR/$PLUGINS"/*/; do
 		p="${d%/}"
 		p="${p##*/}"
@@ -485,6 +492,7 @@ PUSHED=0
 _sync_push() {
 	local sha n limit="${SKILLS_SYNC_VERIFY_TIMEOUT:-900}" deadline out rc
 	[[ "$limit" =~ ^[0-9]+$ ]] || limit=900
+	limit=$((10#$limit)) # "0900" is not octal
 	sha="$(git -C "$MONO_DIR" rev-parse HEAD)"
 	n="$(git -C "$MONO_DIR" rev-list --count --first-parent "origin/$PUSH_BRANCH..HEAD")"
 	ux_section "Push"
@@ -586,6 +594,12 @@ if ! $STATUS && { [ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-file
 	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; }; then
 	ux_warning "$MONO_DIR: uncommitted changes or a merge in progress (subtree pull skipped)"
 	exit "$SKIP_RC"
+fi
+# Batch ssh never prompts (a passphrase prompt would hang the sync unseen),
+# unless the user set their own ssh command — same rule as git-pull-skills.sh.
+if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
+	! git -C "$MONO_DIR" config --get core.sshCommand >/dev/null 2>&1; then
+	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
 fi
 if $PUSH && ! $DRY_RUN; then _push_preflight || exit 1; fi
 
@@ -724,13 +738,6 @@ _restore() {
 		git -C "$MONO_DIR" reset -q --hard "$1" >/dev/null 2>&1 || true
 	fi
 }
-
-# Batch ssh never prompts (a passphrase prompt would hang the sync unseen),
-# unless the user set their own ssh command — same rule as git-pull-skills.sh.
-if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
-	! git -C "$MONO_DIR" config --get core.sshCommand >/dev/null 2>&1; then
-	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
-fi
 
 # _bullet_files <prefix> <lines> — one bullet per non-empty path, as <prefix>/<path>.
 _bullet_files() {
@@ -884,6 +891,7 @@ _marketplace_drift() {
 		  ($root[] | select((.source.repo // .source.url) == $r) | .name as $n
 			| select([$mine[] | select(.name == $n)] == []) | "루트에만 있음\t\($n)")' "$rmp" 2>/dev/null)"; then
 		ux_warning "$1: marketplace.json 을 읽지 못해 루트 드리프트 확인 불가"
+		! $PUSH || { DRIFT=$((DRIFT + 1)) DRIFT_REPOS+=("$1"); } # unknown is not clean
 		return 0
 	fi
 	[ -n "$drift" ] || return 0
@@ -1090,12 +1098,12 @@ if $SYNC; then
 	if $PUSH && ! $DRY_RUN; then
 		if [ "$DRIFT" -gt 0 ]; then
 			ux_error "push 보류: 루트 marketplace 드리프트를 먼저 정리한 뒤 다시 실행하세요"
-			rc=1
+			rc=1 verified=" / push 보류"
 		elif _sync_push; then
 			[ "$PUSHED" = 0 ] || verified=" / CI·미러 확인 통과"
 		else
-			rc=1
-			[ "$PUSHED" = 0 ] || verified=" / CI·미러 확인 미통과"
+			rc=1 verified=" / CI·미러 확인 미통과"
+			[ "$PUSHED" != 0 ] || verified=" / push 실패"
 		fi
 	fi
 	if [ ${#ROWS[@]} -gt 0 ]; then
