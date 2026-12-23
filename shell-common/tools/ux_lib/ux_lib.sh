@@ -244,7 +244,7 @@ ux_with_spinner() {
     local temp_log="/tmp/ux_spinner_$$.log"
 
     # Run command in background
-    eval "$cmd" &>"$temp_log" &
+    eval "$cmd" >"$temp_log" 2>&1 &
     local pid=$!
 
     # Show spinner
@@ -278,7 +278,7 @@ ux_with_progress() {
     local progress_script="${UX_LIB_DIR}/ux_progress.py"
 
     # Check if Python + rich is available
-    if command -v python3 &>/dev/null && python3 -c "import rich" &>/dev/null; then
+    if command -v python3 >/dev/null 2>&1 && python3 -c "import rich" >/dev/null 2>&1; then
         # Use rich Python progress bar
         python3 "$progress_script" "$message" "$cmd"
         return $?
@@ -373,7 +373,7 @@ ux_menu() {
     local menu_script="${UX_LIB_DIR}/ux_menu.py"
 
     # Check if Python + rich is available
-    if command -v python3 &>/dev/null && python3 -c "import rich" &>/dev/null && command -v jq &>/dev/null; then
+    if command -v python3 >/dev/null 2>&1 && python3 -c "import rich" >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
         # Use rich Python menu
         local config
         # "$@" (not a word-split string): plain zsh does not split unquoted vars (#1983)
@@ -566,7 +566,7 @@ ux_require() {
     local tool_name="$1"
     local msg="${2:-$tool_name is required but not installed}"
 
-    if ! command -v "$tool_name" &>/dev/null; then
+    if ! command -v "$tool_name" >/dev/null 2>&1; then
         ux_error "$msg"
         return 1
     fi
