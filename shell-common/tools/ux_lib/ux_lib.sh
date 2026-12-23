@@ -557,7 +557,7 @@ ux_handle_error() {
 # Usage: ux_enable_error_trap (call at start of function)
 ux_enable_error_trap() {
     # Plain sh has no `set -E` or ERR trap (dash exits on the unknown option).
-    if [ -z "${BASH_VERSION:-}${ZSH_VERSION:-}" ]; then
+    if ! $_UX_IS_BASH && ! $_UX_IS_ZSH; then
         set -e
         return 0
     fi
