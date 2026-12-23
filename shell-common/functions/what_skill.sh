@@ -27,7 +27,7 @@ _what_skill_local_tsv() {
 _what_skill_installed() {
     _skill_workspace_dirs | awk '{
         name = $0; sub(/.*\//, "", name)
-        desc = ""; reading = 0; n = 0; file = $0 "/SKILL.md"
+        desc = ""; reading = 0; block = 0; n = 0; file = $0 "/SKILL.md"
         while ((getline line < file) > 0) {
             sub(/\r$/, "", line)
             if (++n == 1) { if (line != "---") break; continue }
@@ -38,11 +38,19 @@ _what_skill_installed() {
                 desc = desc (desc == "" ? "" : " ") line
             } else if (sub(/^description:[ \t]*/, "", line)) {
                 reading = 1
-                desc = (line ~ /^[>|][-+]?$/) ? "" : line
+                block = (line ~ /^[>|][-+]?$/)
+                desc = block ? "" : line
             }
         }
         close(file)
-        gsub(/^["\047]|["\047]$/, "", desc)
+        # Only a quoted scalar loses its quotes: a plain one may end with one.
+        q = substr(desc, 1, 1)
+        if (!block && (q == "\"" || q == "\047")) {
+            desc = substr(desc, 2)
+            if (substr(desc, length(desc)) == q) desc = substr(desc, 1, length(desc) - 1)
+            if (q == "\"") gsub(/\\"/, "\"", desc)
+            else gsub(/\047\047/, "\047", desc)
+        }
         # Not before a lower-case letter: "e.g. foo" does not end a sentence.
         if (match(desc, /\. [^a-z]/)) desc = substr(desc, 1, RSTART)
         print name "\t" desc "\t"
@@ -127,6 +135,11 @@ _what_skill_add() (
             _ws_repo="$2"
             shift
             ;;
+        -h | --help)
+            _what_skill_add_usage
+            what_skill_help add
+            exit 0
+            ;;
         -*) ux_error "Unknown option: $1"; _what_skill_add_usage; exit 1 ;;
         *)
             [ -z "$_ws_ref" ] || { ux_error "One issue at a time"; exit 1; }
@@ -188,6 +201,13 @@ _what_skill_add() (
         [ -z "$(tail -c 1 "$_ws_file")" ] || printf '\n' >>"$_ws_file" || exit 1
         printf '%s\n' "$_ws_new" >>"$_ws_file" || exit 1
         ux_success "Added $((_ws_added)) skill(s) to $_ws_file"
+        # The overlay wins in search, so a tracked row can be hidden by it.
+        if [ "$_ws_file" != "$_ws_local" ] && [ -r "$_ws_local" ]; then
+            _ws_hidden=$(printf '%s\n' "$_ws_new" | awk -F '\t' '
+                FILENAME != "-" { have[$1] = 1; next }
+                $1 in have { printf "%s ", $1 }' "$_ws_local" -)
+            [ -z "$_ws_hidden" ] || ux_warning "Search still shows the row of $_ws_local for: $_ws_hidden"
+        fi
     fi
     [ "$((_ws_total - _ws_added))" -eq 0 ] ||
         ux_info "$((_ws_total - _ws_added)) skill(s) already listed, left as they are (edit $_ws_file to change one)"
@@ -195,7 +215,7 @@ _what_skill_add() (
     if [ "$_ws_file" = "$_ws_local" ]; then
         ux_info "Local overlay: no commit needed"
     else
-        ux_info "Tracked public file, review it and commit: git -C ${_ws_common%/*} commit shell-common/data/what_skill.tsv"
+        ux_info "Tracked public file, review it and commit: git -C '${_ws_common%/*}' commit shell-common/data/what_skill.tsv"
     fi
 )
 
