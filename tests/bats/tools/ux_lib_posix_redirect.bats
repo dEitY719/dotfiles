@@ -53,6 +53,35 @@ _assert_caller_state() {
 @test "ux_with_spinner: works under noclobber, keeps caller trap (bash)" { _assert_caller_state bash; }
 @test "ux_with_spinner: works under noclobber, keeps caller trap (zsh)" { _assert_caller_state zsh; }
 
+# Under the caller's set -e the log must still be replayed and removed.
+_assert_errexit_replay() {
+    _run_ux "$1" 'set -e; ux_with_spinner "Task" "echo captured; exit 3"'
+    assert_failure 3
+    assert_output --regexp 'Error output ---.*captured'
+}
+
+@test "ux_with_spinner: replays the log under set -e (dash)" { _assert_errexit_replay dash; }
+@test "ux_with_spinner: replays the log under set -e (bash)" { _assert_errexit_replay bash; }
+@test "ux_with_spinner: replays the log under set -e (zsh)" { _assert_errexit_replay zsh; }
+
+@test "ux_with_progress: runs the command when ux_progress.py is not found (dash)" {
+    # The python3 stub makes the rich check pass; only the missing file remains.
+    _run_ux dash 'python3() { :; }; UX_LIB_DIR=/nonexistent
+        ux_with_progress "Task" "exit 3"'
+    assert_failure 3
+}
+
+@test "UX_LIB_DIR points at the ux_lib directory (dash)" {
+    _run_ux dash '[ -f "$UX_LIB_DIR/ux_progress.py" ]'
+    assert_success
+}
+
+@test "ux_enable_error_trap: stops on the first failure (dash)" {
+    _run_ux dash 'ux_enable_error_trap; echo before; false; echo after'
+    assert_failure 1
+    assert_output "before"
+}
+
 @test "ux_lib.sh has no bash-only &> redirection" {
     run grep -n '&>' "${_BATS_REAL_DOTFILES_ROOT}/shell-common/tools/ux_lib/ux_lib.sh"
     assert_failure 1

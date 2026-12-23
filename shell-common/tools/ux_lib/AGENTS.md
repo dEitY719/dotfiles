@@ -60,8 +60,8 @@ Change the runner's output only with `tests/bats/setup/setup_runner.bats` green 
 # Dependencies
 
 - **Python**: `ux_menu.py` and `ux_progress.py` require Python 3.
-- **Paths**: Python scripts are resolved relative to `ux_lib.sh` via the `UX_LIB_DIR` variable.
-- **Shells**: Supports both bash and zsh (detected via `$BASH_VERSION` and `$ZSH_VERSION`).
+- **Paths**: Python scripts are resolved relative to `ux_lib.sh` via the `UX_LIB_DIR` variable. Plain sh cannot locate a sourced file, so there it is `$SHELL_COMMON/tools/ux_lib` (default `~/dotfiles/shell-common`).
+- **Shells**: Supports bash, zsh and plain sh such as dash (detected via `$BASH_VERSION` and `$ZSH_VERSION`).
 
 # Context Map
 
