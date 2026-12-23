@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import pytest
 
+from .conftest import MACHINE_LOCAL_VARS
+
 
 @pytest.mark.parametrize("shell", ["bash", "zsh"])
 def test_shell_runner_skips_dotenv(shell_runner, tmp_path, shell) -> None:
@@ -25,9 +27,10 @@ def test_shell_runner_skips_dotenv(shell_runner, tmp_path, shell) -> None:
 
 
 def test_shell_runner_drops_exported_keys(shell_runner, monkeypatch) -> None:
-    monkeypatch.setenv("EXA_API_KEY", "leaked")
+    for key in MACHINE_LOCAL_VARS:
+        monkeypatch.setenv(key, "leaked")
 
-    result = shell_runner("bash", 'echo "key=[${EXA_API_KEY-}]"')
+    result = shell_runner("bash", 'echo "leaked: [$(env | grep "=leaked" | cut -d= -f1 | xargs)]"')
 
     assert result.exit_code == 0, result.stderr
-    assert "key=[]" in result.stdout
+    assert "leaked: []" in result.stdout
