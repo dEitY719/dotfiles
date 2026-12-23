@@ -151,6 +151,17 @@ _skills_sync_with_dangling_link() {
     done
 }
 
+@test "#2593: with both engines present the later symlinks.conf row (monorepo) wins" {
+    for _repo in claudecode-mods plugins/claudecode-mods; do
+        _engine="$HOME/para/project/skills/$_repo/skills-map/bin/skills_map.py"
+        mkdir -p "${_engine%/*}"
+        : >"$_engine"
+    done
+    _skills_sync_with_dangling_link external
+    assert_success
+    [ "$(readlink -f "$HOME/.local/bin/skills-map")" = "$(readlink -f "$_engine")" ]
+}
+
 @test "#2593: monorepo without the engine warns in the skills-sync summary, with no clone advice" {
     mkdir -p "$HOME/para/project/skills/plugins"
     for _mode in external internal; do
