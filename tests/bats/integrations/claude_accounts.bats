@@ -362,6 +362,16 @@ LOCAL
     [ "$(jq -c '.enabledPlugins' "$HOME/.claude-personal/settings.json")" = '{"a@mp":false,"mine@mp":true}' ]
 }
 
+# The #2594 exception reads only plugins.local.json, but restore.sh also enables
+# the tracked contract: an overlap here would bring the disable/enable loop back.
+@test "SSOT settings.json disables no plugin from the tracked plugins.json contract (#2594)" {
+    run jq -rn --slurpfile ssot "${DOTFILES_ROOT}/claude/settings.json" \
+        --slurpfile contract "${DOTFILES_ROOT}/claude/plugin/plugins.json" \
+        '$contract[0].plugins[] | select($ssot[0].enabledPlugins[.] == false)'
+    assert_success
+    assert_output ""
+}
+
 @test "bash: _claude_ensure_settings_copy re-projects skills-map skillOverrides from state (#2488)" {
     mkdir -p "$HOME/.claude-personal"
     cp "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
