@@ -168,8 +168,6 @@ def shell_runner(temp_home):
             # feature branch's changes. No-op in CI / main checkout (already
             # canonical); required for TDD inside linked (AI) worktrees.
             "DOTFILES_ROOT_NO_CANONICALIZE": "1",
-            # Keep the checkout's gitignored .env / *.local.sh out (#2031, #2598).
-            "DOTFILES_SKIP_LOCAL_ENV": "1",
             "HOME": temp_home,  # Temporary home
             "ZDOTDIR": temp_home,  # Prevent zsh user rc loading
             "XDG_CONFIG_HOME": temp_home,  # Further isolation
