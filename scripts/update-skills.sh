@@ -817,11 +817,10 @@ _us_mirror_lag() {
     [ ! -t 2 ] || ux_info "미러 지연 확인 중 (upstream fetch)" >&2
     out=$("${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --status \
         ${pull_args[@]+"${pull_args[@]}"} 2>/dev/null) || rc=$?
-    names=$(sed -En 's/^.*upstream 이 앞선 plugin [0-9]+개: (.+)$/\1/p' <<<"$out" | tail -n 1)
+    names=$(sed -En 's/^.*upstream 이 앞선 plugin ([0-9]+)개: (.+)$/\1 \2/p' <<<"$out" | tail -n 1)
     if [ -n "$names" ]; then
-        n=$(tr -cd , <<<"$names" | wc -c)
-        n=$((n))
-        if [ "$n" -gt 0 ]; then names="${names%%,*} 외 ${n}개"; fi
+        n=${names%% *} names=${names#* }
+        if [ "$n" -gt 1 ]; then names="${names%%,*} 외 $((n - 1))개"; fi
         ux_info "미러 지연: $names — skills-sync upstream sync 로 갱신"
     elif [ "$rc" != 0 ]; then
         ux_info "미러 지연 확인 불가 — skills-sync upstream 으로 확인"
