@@ -22,3 +22,12 @@ def test_shell_runner_skips_dotenv(shell_runner, tmp_path, shell) -> None:
 
     assert result.exit_code == 0, result.stderr
     assert "skip=[1] probe=[]" in result.stdout
+
+
+def test_shell_runner_drops_exported_keys(shell_runner, monkeypatch) -> None:
+    monkeypatch.setenv("EXA_API_KEY", "leaked")
+
+    result = shell_runner("bash", 'echo "key=[${EXA_API_KEY-}]"')
+
+    assert result.exit_code == 0, result.stderr
+    assert "key=[]" in result.stdout

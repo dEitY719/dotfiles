@@ -68,6 +68,16 @@ def run_command(
     """
     # Prepare environment
     run_env = os.environ.copy()
+    # Values the developer's shell already exported (.env, *.local.sh) survive
+    # DOTFILES_SKIP_LOCAL_ENV; drop the ones test_helper.bash also unsets (#2598).
+    for key in (
+        "EXA_API_KEY",
+        "TWITTER_AUTH_TOKEN",
+        "TWITTER_CT0",
+        "DOTFILES_GHES_HOST",
+        "CLAUDE_DEFAULT_ACCOUNT",
+    ):
+        run_env.pop(key, None)
     if env:
         run_env.update(env)
     # Inside a git hook git prepends its exec-path to PATH, so `git-help`
