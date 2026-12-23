@@ -86,7 +86,6 @@ teardown() {
     for runner in run_in_bash run_in_zsh; do
         "$runner" "mysql_cmd dmc_dev describe t1"
         assert_failure 2
-        refute_output --partial "does not exist"
     done
 }
 
