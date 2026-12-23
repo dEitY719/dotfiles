@@ -27,6 +27,7 @@
 - **what-skill 'better-*'** — Glob — Skills whose whole name matches the glob
 - **what-skill commit** — Substring — Skills whose name contains the text
 - **quoting** — zsh / bash — Quote globs. Unquoted, zsh stops with 'no matches found' (the interactive alias turns that off with noglob) and bash expands matching file names
+- **what-skill '*add*'** — Reserved — add and help are subcommands: search those words with a glob
 - **exit code** — 0 / 1 — 0 on a match; 1 plus the usage line when nothing matches
 
 ### add
@@ -38,9 +39,9 @@
 
 ### data
 
-- **what_skill.local.tsv** — Local — In XDG_DATA_HOME/dotfiles (default .local/share under home): untracked, wins over the tracked file; GHES issues are written here
-- **what_skill.tsv** — Tracked — shell-common/data: public data only; github.com issues are written here, then commit it
-- **SKILL.md** — Fallback — Installed skills without a row show the first sentence of their description
+- **what_skill.local.tsv** — Local — In XDG_DATA_HOME/dotfiles (default .local/share under home): untracked, wins over the tracked file; GHES and private-repo issues are written here
+- **what_skill.tsv** — Tracked — shell-common/data: public data only; issues of a public github.com repo are written here, then commit it on a branch
+- **SKILL.md** — Fallback — Skills cloned under WORKSPACE_ROOT (default: the skills workspace in para/project) without a row show the first sentence of their description; plugins without a clone are not listed
 
 ## 엣지케이스 / 의도된 동작
 
