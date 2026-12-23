@@ -122,8 +122,9 @@ MYSQL_DOC
 
 # -------------------------------
 # Service list (format: service db user pass)
+# Prefixed: postgresql.sh loads later and resets the plain name `services`.
 # -------------------------------
-services=(
+_mysql_services=(
     "dmc_dev dmc_playground_dev dmc_user change_me_strong_pw"
     "dmc_test dmc_playground_test dmc_user change_me_strong_pw"
 )
@@ -144,7 +145,7 @@ mysql_update_config() {
     # 서비스 배열 기반으로 .my.cnf 내용을 임시 파일에 생성
     # Subshell so `exit 1` on a failed write (disk full) stops only the loop.
     if ! (
-        for entry in "${services[@]}"; do
+        for entry in "${_mysql_services[@]}"; do
             service_name=$(echo "$entry" | awk '{print $1}')
             db_name=$(echo "$entry" | awk '{print $2}')
             db_user=$(echo "$entry" | awk '{print $3}')
@@ -203,16 +204,16 @@ mysql_list() {
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
     local service_only="$1"
 
-    if [[ "$service_only" == "true" ]]; then
+    if [ "$service_only" = "true" ]; then
         ux_table_header "Service Name" "Alias" ""
-        for entry in "${services[@]}"; do
+        for entry in "${_mysql_services[@]}"; do
             service_name=$(echo "$entry" | awk '{print $1}')
             alias_name="mysql_${service_name}"
             ux_table_row "$service_name" "$alias_name" ""
         done
     else
         ux_table_header "Service Name" "Alias" "Connection Info"
-        for entry in "${services[@]}"; do
+        for entry in "${_mysql_services[@]}"; do
             service_name=$(echo "$entry" | awk '{print $1}')
             db_name=$(echo "$entry" | awk '{print $2}')
             db_user=$(echo "$entry" | awk '{print $3}')
@@ -229,82 +230,96 @@ mysql_list() {
 # -------------------------------
 # 4) MySQL command helper
 # -------------------------------
+# Listing order for mysql_cmd; every key has a template in _mysql_cmd_template.
+_mysql_cmd_keys='databases tables version describe status uptime processlist engines variables'
+
+_mysql_cmd_template() {
+    case "$1" in
+        databases) printf '%s\n' "SHOW DATABASES;" ;;
+        tables) printf '%s\n' "SHOW TABLES;" ;;
+        version) printf '%s\n' "SELECT VERSION();" ;;
+        describe) printf '%s\n' "DESCRIBE {arg};" ;;
+        status) printf '%s\n' "SHOW GLOBAL STATUS LIKE 'Threads_connected';" ;;
+        uptime) printf '%s\n' "SHOW GLOBAL STATUS LIKE 'Uptime';" ;;
+        processlist) printf '%s\n' "SHOW FULL PROCESSLIST;" ;;
+        engines) printf '%s\n' "SHOW ENGINES;" ;;
+        variables) printf '%s\n' "SHOW VARIABLES LIKE '{arg}%';" ;;
+        *) return 1 ;;
+    esac
+}
+
 mysql_cmd() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
-    local service="$1"
-    shift
-    local user_input_cmd="$1"
-    shift || true
+    local service="${1:-}"
+    [ $# -gt 0 ] && shift
+    local user_input_cmd="${1:-}"
+    [ $# -gt 0 ] && shift
     local rest_args="$*"
+    local template
 
-    declare -A cmd_templates=(
-        ["databases"]="SHOW DATABASES;"
-        ["tables"]="SHOW TABLES;"
-        ["version"]="SELECT VERSION();"
-        ["describe"]="DESCRIBE {arg};"
-        ["status"]="SHOW GLOBAL STATUS LIKE 'Threads_connected';"
-        ["uptime"]="SHOW GLOBAL STATUS LIKE 'Uptime';"
-        ["processlist"]="SHOW FULL PROCESSLIST;"
-        ["engines"]="SHOW ENGINES;"
-        ["variables"]="SHOW VARIABLES LIKE '{arg}%';"
-    )
-
-    if [[ -z "$service" || -z "$user_input_cmd" ]]; then
+    if [ -z "$service" ] || [ -z "$user_input_cmd" ]; then
         ux_header "mysql_cmd"
         ux_usage "mysql_cmd" "<service> '<command>'" "Run MySQL command on service"
         echo ""
         ux_section "Available Commands"
-        for k in "${!cmd_templates[@]}"; do
-            if [[ "${cmd_templates[$k]}" == *"{arg}"* ]]; then
-                ux_bullet "$k: ${cmd_templates[$k]} (requires argument)"
-            else
-                ux_bullet "$k: ${cmd_templates[$k]}"
-            fi
+        local k
+        for k in $_mysql_cmd_keys; do
+            template=$(_mysql_cmd_template "$k")
+            case "$template" in
+                *"{arg}"*) ux_bullet "$k: $template (requires argument)" ;;
+                *) ux_bullet "$k: $template" ;;
+            esac
         done
         echo ""
         ux_section "Available Services"
         mysql_list true
+        # No arguments at all is a help request; a missing command is an error.
+        [ -z "$service" ] && return 0
         return 1
     fi
 
     local found=false
-    for entry in "${services[@]}"; do
+    for entry in "${_mysql_services[@]}"; do
         s=$(echo "$entry" | awk '{print $1}')
-        if [[ "$s" == "$service" ]]; then
+        if [ "$s" = "$service" ]; then
             found=true
             break
         fi
     done
-    if [[ "$found" == "false" ]]; then
+    if [ "$found" = "false" ]; then
         ux_error "Unknown service: $service"
         mysql_list true
         return 1
     fi
 
     local sql=""
-    if [[ -n "${cmd_templates[$user_input_cmd]+_}" ]]; then
-        local template="${cmd_templates[$user_input_cmd]}"
-        if [[ "$template" == *"{arg}"* ]]; then
-            if [[ -z "$rest_args" ]]; then
-                ux_error "'$user_input_cmd' requires an argument"
-                ux_usage "mysql_cmd" "$service $user_input_cmd <arg>" ""
-                return 1
-            fi
-            sql="${template//\{arg\}/$rest_args}"
-        else
-            sql="$template"
-        fi
+    if template=$(_mysql_cmd_template "$user_input_cmd"); then
+        case "$template" in
+            *"{arg}"*)
+                if [ -z "$rest_args" ]; then
+                    ux_error "'$user_input_cmd' requires an argument"
+                    ux_usage "mysql_cmd" "$service $user_input_cmd <arg>" ""
+                    return 1
+                fi
+                # Not ${//}: bash 5.2+ expands "&" in an unquoted replacement.
+                sql="${template%%"{arg}"*}${rest_args}${template#*"{arg}"}"
+                ;;
+            *) sql="$template" ;;
+        esac
     else
         sql="$user_input_cmd"
-        [[ -n "$rest_args" ]] && sql+=" $rest_args"
-        [[ "$sql" != *";" ]] && sql+=";"
+        [ -n "$rest_args" ] && sql="$sql $rest_args"
+        case "$sql" in
+            *";") ;;
+            *) sql="$sql;" ;;
+        esac
     fi
 
-    if [[ "$user_input_cmd" == "describe" ]]; then
+    if [ "$user_input_cmd" = "describe" ]; then
         local output
         output=$(mysql --defaults-group-suffix="_$service" -N -s -e "$sql")
-        if [[ -z "$output" ]]; then
+        if [ -z "$output" ]; then
             ux_warning "Table '$rest_args' does not exist or has no columns"
             return 1
         fi
@@ -317,35 +332,39 @@ mysql_cmd() {
 # --------------------------------------
 # MySQL server 관리 함수
 # --------------------------------------
+# Listing order for mysql_server; every action has a text in _mysql_server_desc.
+_mysql_server_actions='start stop restart status reload'
+
+_mysql_server_desc() {
+    case "$1" in
+        start) printf '%s\n' "start the MySQL service" ;;
+        stop) printf '%s\n' "stop the MySQL service" ;;
+        restart) printf '%s\n' "restart the MySQL service" ;;
+        status) printf '%s\n' "show MySQL service status" ;;
+        reload) printf '%s\n' "reload MySQL configuration" ;;
+        *) return 1 ;;
+    esac
+}
+
 mysql_server() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
-    declare -A cmd_list=(
-        ["start"]="start the MySQL service"
-        ["stop"]="stop the MySQL service"
-        ["restart"]="restart the MySQL service"
-        ["status"]="show MySQL service status"
-        ["reload"]="reload MySQL configuration"
-    )
-
     local usage_str
-    usage_str=$(
-        IFS='|'
-        echo "${!cmd_list[*]}"
-    )
+    usage_str=$(printf '%s' "$_mysql_server_actions" | tr ' ' '|')
 
-    local action="$1"
+    local action="${1:-}"
 
-    if [[ -z "$action" ]]; then
+    if [ -z "$action" ]; then
         ux_usage "mysql_server" "<${usage_str}>" "Manage MySQL service"
         ux_section "Commands"
-        for cmd in "${!cmd_list[@]}"; do
-            ux_bullet "$cmd - ${cmd_list[$cmd]}"
+        local cmd
+        for cmd in $_mysql_server_actions; do
+            ux_bullet "$cmd - $(_mysql_server_desc "$cmd")"
         done
-        return 1
+        return 0
     fi
 
-    if [[ -n "${cmd_list[$action]}" ]]; then
+    if _mysql_server_desc "$action" >/dev/null; then
         ux_info "Running: sudo service mysql $action"
         sudo service mysql "$action"
     else
