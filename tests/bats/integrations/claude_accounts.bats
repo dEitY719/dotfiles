@@ -336,6 +336,32 @@ LOCAL
         "$HOME/.claude-personal/settings.json")" = "true" ]
 }
 
+@test "bash: _claude_ensure_settings_copy keeps SSOT false for a plugin the local manifest does not list (#2594)" {
+    mkdir -p "$HOME/.claude-personal" "$HOME/ssot/plugin"
+    echo '{"enabledPlugins":{"codex@openai-codex":false,"other@mp":false,"on@mp":true}}' >"$HOME/ssot/settings.json"
+    echo '{"plugins":["codex@openai-codex","on@mp"]}' >"$HOME/ssot/plugin/plugins.local.json"
+    echo '{"enabledPlugins":{"codex@openai-codex":true,"other@mp":true,"on@mp":false}}' >"$HOME/.claude-personal/settings.json"
+
+    run_in_bash "_claude_ensure_settings_copy '$HOME/ssot/settings.json' '$HOME/.claude-personal/settings.json'"
+    assert_success
+
+    # Only the listed plugin's `true` survives; an SSOT `true` still wins over the account.
+    [ "$(jq -c '.enabledPlugins' "$HOME/.claude-personal/settings.json")" = \
+        '{"codex@openai-codex":true,"other@mp":false,"on@mp":true}' ]
+}
+
+@test "bash: _claude_ensure_settings_copy still preserves local-only plugins when the local manifest is malformed (#2594)" {
+    mkdir -p "$HOME/.claude-personal" "$HOME/ssot/plugin"
+    echo '{"enabledPlugins":{"a@mp":false}}' >"$HOME/ssot/settings.json"
+    echo '{broken' >"$HOME/ssot/plugin/plugins.local.json"
+    echo '{"enabledPlugins":{"a@mp":true,"mine@mp":true}}' >"$HOME/.claude-personal/settings.json"
+
+    run_in_bash "_claude_ensure_settings_copy '$HOME/ssot/settings.json' '$HOME/.claude-personal/settings.json'"
+    assert_success
+
+    [ "$(jq -c '.enabledPlugins' "$HOME/.claude-personal/settings.json")" = '{"a@mp":false,"mine@mp":true}' ]
+}
+
 @test "bash: _claude_ensure_settings_copy re-projects skills-map skillOverrides from state (#2488)" {
     mkdir -p "$HOME/.claude-personal"
     cp "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"

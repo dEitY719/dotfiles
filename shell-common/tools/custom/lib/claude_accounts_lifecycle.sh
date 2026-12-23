@@ -101,6 +101,10 @@ _claude_ensure_settings_copy() {
     _cesc_local="$(dirname "$_cesc_tgt")/settings.local.json"
     _cesc_srctmp=
     _cesc_merged=
+    # Resolved before the sanitize step below can swap _cesc_src for a temp file.
+    # Missing or malformed: /dev/null, so the #1070 merge still runs.
+    _cesc_manifest="$(dirname "$_cesc_src")/plugin/plugins.local.json"
+    jq -e '.plugins | type == "array"' "$_cesc_manifest" >/dev/null 2>&1 || _cesc_manifest=/dev/null
 
     # 방어: SSOT (claude/settings.json) 에 model 키가 새어들면 — 배포 지연 틈에
     # 남은 pre-#940 write-through symlink 로 /model 이 추적 파일을 오염시킨
@@ -180,23 +184,29 @@ _claude_ensure_settings_copy() {
     # 은 활성 계정 실파일의 enabledPlugins 에 직접 기록한다. SSOT 를 그대로
     # 복사하면 SSOT 에 커밋되지 않은 로컬 전용 항목이 매 setup 재실행마다
     # 조용히 disabled 로 리셋된다. 병합으로 해결: SSOT 값이 충돌 키에서 우선
-    # 하되(오른쪽 우선인 jq `+`), 로컬 전용 키는 보존한다. jq 없거나 로컬 전용
+    # 하되(오른쪽 우선인 jq `+`), 로컬 전용 키는 보존한다. jq 없거나 보존할
     # 항목이 없으면 무동작 — 흔한 경우의 완전 멱등성(아래 cmp 게이트)을 유지.
+    # 예외 (#2594): 이 PC 의 plugin/plugins.local.json 에 있는 플러그인은 계정의
+    # true 가 SSOT 의 false 를 이긴다 — 아니면 restore.sh 가 매번 다시 켠다.
     if command -v jq >/dev/null 2>&1 && [ -f "$_cesc_tgt" ]; then
-        _cesc_extra=$(jq -n \
+        _cesc_keep=$(jq -cn \
             --slurpfile ssot "$_cesc_src" \
             --slurpfile cur "$_cesc_tgt" \
-            '(($cur[0].enabledPlugins // {}) | keys) - (($ssot[0].enabledPlugins // {}) | keys) | length' \
+            --slurpfile manifest "$_cesc_manifest" \
+            '($ssot[0].enabledPlugins // {}) as $s | ($manifest[0].plugins // []) as $m
+             | ($cur[0].enabledPlugins // {}) | with_entries(select(.key as $k
+                 | ($s | has($k) | not) or (.value == true and $s[$k] == false and ($m | index($k)) != null)))' \
             2>/dev/null)
-        if [ -n "$_cesc_extra" ] && [ "$_cesc_extra" -gt 0 ] 2>/dev/null; then
+        if [ -n "$_cesc_keep" ] && [ "$_cesc_keep" != '{}' ]; then
             _cesc_merged=$(mktemp "${TMPDIR:-/tmp}/claude_ep_merge.XXXXXX" 2>/dev/null) || _cesc_merged=
             if [ -n "$_cesc_merged" ] && jq -n \
                 --slurpfile ssot "$_cesc_src" \
                 --slurpfile cur "$_cesc_tgt" \
-                '$ssot[0] | .enabledPlugins = (($cur[0].enabledPlugins // {}) + ($ssot[0].enabledPlugins // {}))' \
+                --argjson keep "$_cesc_keep" \
+                '$ssot[0] | .enabledPlugins = (($cur[0].enabledPlugins // {}) + ($ssot[0].enabledPlugins // {}) + $keep)' \
                 > "$_cesc_merged" 2>/dev/null; then
                 _cesc_src="$_cesc_merged"
-                ux_info "  preserved $_cesc_extra local-only enabledPlugins entry/entries (#1070)"
+                ux_info "  preserved $(printf '%s' "$_cesc_keep" | jq length) account enabledPlugins entry/entries (#1070, #2594)"
             else
                 [ -n "$_cesc_merged" ] && rm -f "$_cesc_merged"
                 _cesc_merged=

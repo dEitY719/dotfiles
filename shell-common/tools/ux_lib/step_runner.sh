@@ -140,7 +140,9 @@ step_run() {
     dt="$((d / 10)).$((d % 10))s"
 
     if [ "$rc" -eq 0 ]; then
-        warns=$(grep -E '⚠|❌|^WARN:|^ERR:' "$STEP_OUT" || true)
+        # Claude CLI prints a permission notice on every plugin enable/install: log only (#2594).
+        warns=$(grep -E '⚠|❌|^WARN:|^ERR:' "$STEP_OUT" |
+            grep -Ev '^[[:space:]]*⚠ Review what [^[:space:]]+ can do:$' || true)
         # The digest is the step's result summary, so a warning must not hide it (#2556).
         STEP_DIGEST=""
         STEP_DETAIL=""
