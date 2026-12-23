@@ -55,7 +55,7 @@ ENV_SETUP() {
         "
 }
 
-# both <script>: run it in bash, then zsh; each must pass the caller's check.
+# in_bash / in_zsh <script>: run it with the fixture environment.
 in_bash() { run_in_bash "$(ENV_SETUP)$1"; }
 in_zsh() { run_in_zsh "$(ENV_SETUP)$1"; }
 
@@ -122,6 +122,36 @@ _check_fallback() {
     _check_fallback
     in_zsh "what_skill zebra"
     _check_fallback
+}
+
+@test "bash/zsh: only a quoted description loses its quotes" {
+    local md="$HOME/ws/demo-skills/skills/zebra/SKILL.md"
+    for sh in in_bash in_zsh; do
+        printf -- '---\ndescription: Answer "why"\n---\n' >"$md"
+        $sh "what_skill zebra"
+        assert_output --partial 'zebra: Answer "why"'
+        printf -- '---\ndescription: "Say \\"hi\\""\n---\n' >"$md"
+        $sh "what_skill zebra"
+        assert_output --partial 'zebra: Say "hi"'
+    done
+}
+
+@test "add --help shows the add section without calling gh" {
+    in_bash "what_skill add --help"
+    assert_success
+    assert_output --partial "Usage: what-skill add"
+    assert_output --partial "Row format"
+    [ ! -e "$GH_LOG" ]
+}
+
+@test "add warns when the local overlay hides a tracked row" {
+    cp "$TEST_TEMP_HOME/table.md" "$ISSUE_BODY"
+    mkdir -p "${LOCAL%/*}"
+    printf 'demo-alpha\tLocal alpha\t\n' >"$LOCAL"
+    in_bash "what_skill add https://github.com/example/skills/issues/7"
+    assert_success
+    assert_output --partial "Search still shows"
+    assert_output --partial "demo-alpha"
 }
 
 @test "the local overlay is merged and wins over the tracked row" {
