@@ -65,7 +65,8 @@ _what_skill_search() (
     # sh rules: an unquoted $pattern in "case" is a glob in zsh as well.
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     _ws_pat="$1"
-    _ws_tab=$(printf '\t')
+    # Not a tab: "read" would merge an empty description with the url.
+    _ws_sep=$(printf '\037')
     _ws_found=1
     _ws_rows=$({
         for _ws_file in "$_ws_local" "$_ws_common"/data/what_skill.tsv; do
@@ -74,10 +75,9 @@ _what_skill_search() (
         _what_skill_installed
     } | awk -F '\t' '/^#/ || $1 == "" || seen[$1]++ { next } {
         for (i = 1; i <= 3; i++) gsub(/[[:cntrl:]]/, " ", $i)
-        print $1 "\t" $2 "\t" $3
+        print $1 "\037" $2 "\037" $3
     }')
-    while IFS= read -r _ws_row; do
-        _ws_name="${_ws_row%%"$_ws_tab"*}"
+    while IFS="$_ws_sep" read -r _ws_name _ws_desc _ws_url; do
         [ -n "$_ws_name" ] || continue
         # shellcheck disable=SC2254
         case "$_ws_name" in
@@ -85,9 +85,8 @@ _what_skill_search() (
         *) continue ;;
         esac
         _ws_found=0
-        _ws_row="${_ws_row#*"$_ws_tab"}"
-        ux_bullet "$_ws_name: ${_ws_row%%"$_ws_tab"*}"
-        [ -z "${_ws_row#*"$_ws_tab"}" ] || ux_bullet_sub "${_ws_row#*"$_ws_tab"}"
+        ux_bullet "$_ws_name: $_ws_desc"
+        [ -z "$_ws_url" ] || ux_bullet_sub "$_ws_url"
     done <<EOF
 $_ws_rows
 EOF
@@ -172,7 +171,7 @@ _what_skill_add() (
     */*) ;;
     *) ux_error "Not an <owner/repo>: $_ws_repo"; exit 1 ;;
     esac
-    command -v gh >/dev/null 2>&1 || { ux_error "gh is not installed"; exit 1; }
+    ux_require gh "gh is not installed" || exit 1
 
     _ws_body=$(GH_HOST="$_ws_host" gh issue view "$_ws_num" --repo "$_ws_repo" --json body --jq .body) ||
         { ux_error "Could not read issue #$_ws_num of $_ws_repo on $_ws_host"; exit 1; }
@@ -193,14 +192,13 @@ _what_skill_add() (
     _ws_new=$(printf '%s\n' "$_ws_rows" | WS_URL="$_ws_url" awk -F '\t' '
         FILENAME != "-" { have[$1] = 1; next }
         !($1 in have) { print $0 "\t" ENVIRON["WS_URL"] }' "$_ws_file" -)
-    _ws_total=$(printf '%s\n' "$_ws_rows" | wc -l)
-    _ws_added=0
+    _ws_added=$(printf '%s' "$_ws_new" | grep -c .)
+    _ws_skipped=$(($(printf '%s\n' "$_ws_rows" | wc -l) - _ws_added))
     if [ -n "$_ws_new" ]; then
-        _ws_added=$(printf '%s\n' "$_ws_new" | wc -l)
         # A hand-edited last line without a newline must not swallow a row.
         [ -z "$(tail -c 1 "$_ws_file")" ] || printf '\n' >>"$_ws_file" || exit 1
         printf '%s\n' "$_ws_new" >>"$_ws_file" || exit 1
-        ux_success "Added $((_ws_added)) skill(s) to $_ws_file"
+        ux_success "Added $_ws_added skill(s) to $_ws_file"
         # The overlay wins in search, so a tracked row can be hidden by it.
         if [ "$_ws_file" != "$_ws_local" ] && [ -r "$_ws_local" ]; then
             _ws_hidden=$(printf '%s\n' "$_ws_new" | awk -F '\t' '
@@ -209,8 +207,8 @@ _what_skill_add() (
             [ -z "$_ws_hidden" ] || ux_warning "Search still shows the row of $_ws_local for: $_ws_hidden"
         fi
     fi
-    [ "$((_ws_total - _ws_added))" -eq 0 ] ||
-        ux_info "$((_ws_total - _ws_added)) skill(s) already listed, left as they are (edit $_ws_file to change one)"
+    [ "$_ws_skipped" -eq 0 ] ||
+        ux_info "$_ws_skipped skill(s) already listed, left as they are (edit $_ws_file to change one)"
     [ "$_ws_added" -gt 0 ] || exit 0
     if [ "$_ws_file" = "$_ws_local" ]; then
         ux_info "Local overlay: no commit needed"
