@@ -203,6 +203,7 @@ mysql_list() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
     local service_only="$1"
+    local entry service_name db_name db_user db_pass alias_name
 
     if [ "$service_only" = "true" ]; then
         ux_table_header "Service Name" "Alias" ""
@@ -251,6 +252,7 @@ _mysql_cmd_template() {
 mysql_cmd() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
+    local argc=$#
     local service="${1:-}"
     [ $# -gt 0 ] && shift
     local user_input_cmd="${1:-}"
@@ -275,11 +277,11 @@ mysql_cmd() {
         ux_section "Available Services"
         mysql_list true
         # No arguments at all is a help request; a missing command is an error.
-        [ -z "$service" ] && return 0
-        return 1
+        [ "$argc" -eq 0 ]
+        return
     fi
 
-    local found=false
+    local found=false entry s
     for entry in "${_mysql_services[@]}"; do
         s=$(echo "$entry" | awk '{print $1}')
         if [ "$s" = "$service" ]; then
@@ -318,7 +320,8 @@ mysql_cmd() {
 
     if [ "$user_input_cmd" = "describe" ]; then
         local output
-        output=$(mysql --defaults-group-suffix="_$service" -N -s -e "$sql")
+        # A failed client already printed why; do not report a missing table.
+        output=$(mysql --defaults-group-suffix="_$service" -N -s -e "$sql") || return
         if [ -z "$output" ]; then
             ux_warning "Table '$rest_args' does not exist or has no columns"
             return 1
@@ -361,7 +364,9 @@ mysql_server() {
         for cmd in $_mysql_server_actions; do
             ux_bullet "$cmd - $(_mysql_server_desc "$cmd")"
         done
-        return 0
+        # Same rule as mysql_cmd: an explicit empty action is an error.
+        [ $# -eq 0 ]
+        return
     fi
 
     if _mysql_server_desc "$action" >/dev/null; then
