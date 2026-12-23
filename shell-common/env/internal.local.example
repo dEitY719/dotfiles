@@ -43,3 +43,8 @@ export DOTFILES_OPENCODE_REVIEW_MODEL="example-corp/example-model"
 # export DOTFILES_AI_ASK_PERSIST_REPO="your-org/your-repo"
 # 사내 PC 기본 lane 에 더할 gateway-wrapper CLI 이름 (쉼표 구분, claude 호환 -p).
 # export DOTFILES_AI_ASK_EXTRA_LANES=""
+
+# what-skill add <번호> 의 기본 대상 (shell-common/functions/what_skill.sh, #2599).
+# HOST 미설정이면 이 PC 모드의 GitHub 호스트를 쓴다.
+# export WHAT_SKILL_REPO="your-org/your-repo"
+# export WHAT_SKILL_HOST="ghes.example.invalid"

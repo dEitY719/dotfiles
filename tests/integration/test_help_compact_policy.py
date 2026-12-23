@@ -67,6 +67,7 @@ HELP_TOPICS = [
     "sys_help",
     "tmux_help",
     "uv_help",
+    "what_skill_help",
     "work_help",
     "work_log_help",
     "zsh_help",

@@ -99,6 +99,7 @@ bash shell-common/tools/custom/gen_command_docs.sh --force
 - [tmux](./tmux.md)
 - [uv](./uv.md)
 - [ux](./ux.md)
+- [what-skill](./what-skill.md)
 - [work](./work.md)
 - [work-log](./work-log.md)
 - [zsh](./zsh.md)
