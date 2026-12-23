@@ -41,8 +41,8 @@ if $_UX_IS_BASH; then
 elif $_UX_IS_ZSH; then
     UX_LIB_DIR="${0:h}"
 else
-    # POSIX sh compatible way (use -- to prevent "-bash" from being interpreted as option)
-    UX_LIB_DIR="$(cd "$(dirname -- "$0")" && pwd)"
+    # A sourced file cannot locate itself in POSIX sh ($0 is the caller).
+    UX_LIB_DIR="${SHELL_COMMON:-$HOME/dotfiles/shell-common}/tools/ux_lib"
 fi
 
 # Text styles + semantic colors (named by purpose, not appearance).
@@ -241,14 +241,18 @@ ux_with_spinner() {
     local cmd="$*"
 
     # Create temp file for output
-    local temp_log="/tmp/ux_spinner_$$.log"
+    local temp_log
+    temp_log=$(mktemp "${TMPDIR:-/tmp}/ux_spinner.XXXXXX") || {
+        ux_error "Cannot create a temp file for $message"
+        return 1
+    }
 
-    # Run command in background
-    eval "$cmd" >"$temp_log" 2>&1 &
+    # Run command in background (>| : mktemp already created it, noclobber-safe)
+    eval "$cmd" >|"$temp_log" 2>&1 &
     local pid=$!
 
-    # Show spinner
-    ux_spinner "$pid" "$message"
+    # Show spinner in a subshell so its traps do not replace the caller's
+    (ux_spinner "$pid" "$message")
 
     # Check result
     wait "$pid"
@@ -552,6 +556,11 @@ ux_handle_error() {
 # Enable error trapping for strict mode
 # Usage: ux_enable_error_trap (call at start of function)
 ux_enable_error_trap() {
+    # Plain sh has no `set -E` or ERR trap (dash exits on the unknown option).
+    if [ -z "${BASH_VERSION:-}${ZSH_VERSION:-}" ]; then
+        set -e
+        return 0
+    fi
     set -eE
     trap 'ux_handle_error ${LINENO} "${FUNCNAME[0]}"' ERR
 }
