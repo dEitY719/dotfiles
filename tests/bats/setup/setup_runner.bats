@@ -93,6 +93,26 @@ _runner() {
     assert_output --partial "ERR: soft error"
 }
 
+@test "runner: a plugin permission notice alone is a success and stays in the log (#2594)" {
+    printf '#!/bin/sh\necho "⚠ Review what codex@openai-codex can do:"\n' >"$STUBS/notice.sh"
+    chmod +x "$STUBS/notice.sh"
+    _runner "step_run n optional '$STUBS/notice.sh'; step_summary setup"
+    assert_success
+    assert_output --partial "setup 완료: 1개 스텝 모두 정상"
+    refute_output --partial "경고"
+    grep -q "Review what codex@openai-codex can do:" "$STUBS/log"
+}
+
+@test "runner: a real warning next to a plugin permission notice still warns (#2594)" {
+    printf '#!/bin/sh\necho "⚠ Review what codex@openai-codex can do:"\necho "⚠ Review what broke"\n' >"$STUBS/both.sh"
+    chmod +x "$STUBS/both.sh"
+    _runner "step_run b optional '$STUBS/both.sh'"
+    assert_success
+    assert_output --partial "경고 1줄"
+    assert_output --partial "Review what broke"
+    refute_output --partial "can do:"
+}
+
 @test "runner: optional failure leaves its exit code in STEP_LAST_RC" {
     _runner "step_run a optional '$STUBS/bad.sh'; rc=\$STEP_LAST_RC; step_run b optional '$STUBS/ok.sh'; echo \"rc=\$rc last=\$STEP_LAST_RC\""
     assert_success

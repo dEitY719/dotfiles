@@ -971,3 +971,39 @@ SH
     [ -L "$TEST_TEMP_HOME/.claude-personal/settings.local.json" ]
     jq -e '.enabledPlugins["understand-anything@understand-anything"] == true' "$TEST_TEMP_HOME/local-settings.json"
 }
+
+# setup.sh's settings copy, then restore.sh — the two skills-sync --restore steps
+# that used to undo each other. SSOT disables the plugin, the local manifest wants it.
+_setup_then_restore() {
+    run bash -c "
+        . '${SHELL_COMMON}/tools/ux_lib/ux_lib.sh'
+        . '${SHELL_COMMON}/tools/custom/lib/claude_accounts_lifecycle.sh'
+        _claude_ensure_settings_copy '$TEST_TEMP_HOME/claude/settings.json' '$TEST_TEMP_HOME/.claude-personal/settings.json' &&
+            '$PLUGDIR/restore.sh'"
+}
+
+@test "setup copy + restore twice: a local-manifest plugin the SSOT disables stays enabled (#2594)" {
+    _fake_claude
+    cat >"$FAKEBIN/claude" <<'SH'
+#!/bin/bash
+echo "$*" >>"$CLAUDE_CALLS"
+if [ "$1 $2" = "plugin enable" ]; then
+    f="$CLAUDE_CONFIG_DIR/settings.json"
+    jq --arg id "$3" '.enabledPlugins[$id] = true' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+fi
+SH
+    mkdir -p "$TEST_TEMP_HOME/claude"
+    ln -s "$PLUGDIR" "$TEST_TEMP_HOME/claude/plugin"
+    echo '{"enabledPlugins":{"codex@openai-codex":false,"understand-anything@understand-anything":true}}' >"$TEST_TEMP_HOME/claude/settings.json"
+    cp "$TEST_TEMP_HOME/claude/settings.json" "$TEST_TEMP_HOME/.claude-personal/settings.json"
+    echo '{"plugins":["codex@openai-codex"]}' >"$PLUGDIR/plugins.local.json"
+    _store understand-anything openai-codex -- understand-anything@understand-anything codex@openai-codex
+
+    _setup_then_restore
+    assert_success
+    assert_output --partial 'Enabled: 1'
+    _setup_then_restore
+    assert_success
+    assert_output --partial 'Enabled: 0'
+    [ "$(grep -c 'plugin enable' "$CLAUDE_CALLS")" -eq 1 ]
+}
