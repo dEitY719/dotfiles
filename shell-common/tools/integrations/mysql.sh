@@ -313,14 +313,8 @@ mysql_cmd() {
     fi
 
     if [ "$user_input_cmd" = "describe" ]; then
-        local output
-        # A failed client already printed why; do not report a missing table.
-        output=$(mysql --defaults-group-suffix="_$service" -N -s -e "$sql") || return
-        if [ -z "$output" ]; then
-            ux_warning "Table '$rest_args' does not exist or has no columns"
-            return 1
-        fi
-        echo "$output"
+        # A missing table fails in the client, which prints why (ERROR 1146).
+        mysql --defaults-group-suffix="_$service" -N -s -e "$sql"
     else
         mysql --defaults-group-suffix="_$service" -e "$sql"
     fi
