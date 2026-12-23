@@ -15,6 +15,8 @@ from pathlib import Path
 
 import pytest
 
+from .conftest import isolated_env
+
 REPO_ROOT = Path(__file__).parent.parent.parent
 
 MANIFEST = {
@@ -104,21 +106,10 @@ class TestMarketplaceSearchInteractive:
         )
 
         env = {
+            **isolated_env(home),
             "PATH": f"{bindir}:{os.environ['PATH']}",
             "FZF_STUB_CAPTURE": str(capture),
             "FZF_STUB_ARGS": str(argsfile),
-            "DOTFILES_FORCE_INIT": "1",
-            "DOTFILES_TEST_MODE": "1",
-            "DOTFILES_SKIP_LOCAL_ENV": "1",
-            "DOTFILES_ROOT": str(REPO_ROOT),
-            "SHELL_COMMON": str(REPO_ROOT / "shell-common"),
-            "DOTFILES_ROOT_NO_CANONICALIZE": "1",
-            "HOME": str(home),
-            "ZDOTDIR": str(home),
-            "XDG_CONFIG_HOME": str(home),
-            "XDG_CACHE_HOME": str(home),
-            "XDG_DATA_HOME": str(home),
-            "TERM": "dumb",
         }
         if shell == "zsh":
             entry, args = REPO_ROOT / "zsh/main.zsh", ["-f", "-lc"]

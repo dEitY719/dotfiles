@@ -36,6 +36,56 @@ def worker_id(request):
         return "master"
 
 
+# Credentials and machine-local values a developer's shell may already export
+# (.env, *.local.sh, `senv load`). They survive DOTFILES_SKIP_LOCAL_ENV, so
+# run_command drops them, like setup_isolated_home in test_helper.bash (#2598).
+MACHINE_LOCAL_VARS = (
+    "EXA_API_KEY",
+    "TWITTER_AUTH_TOKEN",
+    "TWITTER_CT0",
+    "HERMES_LLM_API_KEY",
+    "GH_TOKEN",
+    "GITHUB_TOKEN",
+    "NPM_TOKEN",
+    "BUN_AUTH_TOKEN",
+    "HTTP_PROXY",  # proxy URLs can carry a password
+    "HTTPS_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "DOTFILES_INTERNAL_DOMAIN",
+    "DOTFILES_GHES_HOST",
+    "GH_HOST",
+    "CLAUDE_DEFAULT_ACCOUNT",
+    "CLAUDE_ACCOUNTS_LOCAL_FILE",
+)
+
+
+def isolated_env(home) -> dict:
+    """Environment that keeps a dotfiles shell inside `home` and this checkout."""
+    return {
+        "DOTFILES_FORCE_INIT": "1",  # Bypass bash interactive check
+        "DOTFILES_TEST_MODE": "1",  # Signal test mode to tools
+        # Skip the checkout's .env and *.local.sh (#2601), like test_helper.bash
+        "DOTFILES_SKIP_LOCAL_ENV": "1",
+        "DOTFILES_ROOT": str(REPO_ROOT),
+        "SHELL_COMMON": str(SHELL_COMMON),
+        # Validate the checkout under test, not the canonicalized main
+        # worktree. main.bash's #589 DOTFILES_ROOT canonicalization walks
+        # a linked worktree back to the main worktree, so without this the
+        # suite would load shell-common from main and silently ignore a
+        # feature branch's changes. No-op in CI / main checkout (already
+        # canonical); required for TDD inside linked (AI) worktrees.
+        "DOTFILES_ROOT_NO_CANONICALIZE": "1",
+        "HOME": str(home),  # Temporary home
+        "ZDOTDIR": str(home),  # Prevent zsh user rc loading
+        "XDG_CONFIG_HOME": str(home),  # Further isolation
+        "XDG_CACHE_HOME": str(home),
+        "XDG_DATA_HOME": str(home),
+        # Clear interactive indicators
+        "TERM": "dumb",
+    }
+
+
 class ShellRunnerResult:
     """Result from executing shell command."""
 
@@ -68,15 +118,7 @@ def run_command(
     """
     # Prepare environment
     run_env = os.environ.copy()
-    # Values the developer's shell already exported (.env, *.local.sh) survive
-    # DOTFILES_SKIP_LOCAL_ENV; drop the ones test_helper.bash also unsets (#2598).
-    for key in (
-        "EXA_API_KEY",
-        "TWITTER_AUTH_TOKEN",
-        "TWITTER_CT0",
-        "DOTFILES_GHES_HOST",
-        "CLAUDE_DEFAULT_ACCOUNT",
-    ):
+    for key in MACHINE_LOCAL_VARS:
         run_env.pop(key, None)
     if env:
         run_env.update(env)
@@ -167,28 +209,7 @@ def shell_runner(temp_home):
             ShellRunnerResult with exit_code, stdout, stderr
         """
         # Base environment for tests
-        test_env = {
-            "DOTFILES_FORCE_INIT": "1",  # Bypass bash interactive check
-            "DOTFILES_TEST_MODE": "1",  # Signal test mode to tools
-            # Skip the checkout's .env and *.local.sh (#2601), like test_helper.bash
-            "DOTFILES_SKIP_LOCAL_ENV": "1",
-            "DOTFILES_ROOT": str(REPO_ROOT),
-            "SHELL_COMMON": str(SHELL_COMMON),
-            # Validate the checkout under test, not the canonicalized main
-            # worktree. main.bash's #589 DOTFILES_ROOT canonicalization walks
-            # a linked worktree back to the main worktree, so without this the
-            # suite would load shell-common from main and silently ignore a
-            # feature branch's changes. No-op in CI / main checkout (already
-            # canonical); required for TDD inside linked (AI) worktrees.
-            "DOTFILES_ROOT_NO_CANONICALIZE": "1",
-            "HOME": temp_home,  # Temporary home
-            "ZDOTDIR": temp_home,  # Prevent zsh user rc loading
-            "XDG_CONFIG_HOME": temp_home,  # Further isolation
-            "XDG_CACHE_HOME": temp_home,
-            "XDG_DATA_HOME": temp_home,
-            # Clear interactive indicators
-            "TERM": "dumb",
-        }
+        test_env = isolated_env(temp_home)
 
         # Apply overrides if provided
         if env_overrides:
