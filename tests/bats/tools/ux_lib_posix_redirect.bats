@@ -42,6 +42,17 @@ _assert_spinner() {
 @test "ux_with_spinner: keeps the exit code and logs output (bash)" { _assert_spinner bash; }
 @test "ux_with_spinner: keeps the exit code and logs output (zsh)" { _assert_spinner zsh; }
 
+_assert_caller_state() {
+    _run_ux "$1" 'set -C; trap "echo caller-trap" EXIT; ux_with_spinner "Task" true'
+    assert_success
+    assert_output --partial "Task completed"
+    assert_output --partial "caller-trap"
+}
+
+@test "ux_with_spinner: works under noclobber, keeps caller trap (dash)" { _assert_caller_state dash; }
+@test "ux_with_spinner: works under noclobber, keeps caller trap (bash)" { _assert_caller_state bash; }
+@test "ux_with_spinner: works under noclobber, keeps caller trap (zsh)" { _assert_caller_state zsh; }
+
 @test "ux_lib.sh has no bash-only &> redirection" {
     run grep -n '&>' "${_BATS_REAL_DOTFILES_ROOT}/shell-common/tools/ux_lib/ux_lib.sh"
     assert_failure 1

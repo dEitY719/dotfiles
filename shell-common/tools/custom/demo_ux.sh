@@ -140,7 +140,7 @@ demo_progress() {
 
     ux_section "Failed Operation Example"
     ux_info "Simulating a failed operation..."
-    ux_with_spinner "Processing invalid data" bash -c "exit 1" || true
+    ux_with_spinner "Processing invalid data" "exit 1" || true
     echo ""
 
     read -rp "Press Enter to continue..."
