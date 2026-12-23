@@ -875,6 +875,7 @@ printf 'GH_HOST=%s %s\n' "${GH_HOST:-}" "$*" >>"$GHD/gh.log"
 case "$*" in
 *"actions/runs?head_sha="*) cat "$GHD/runs.json" ;;
 */jobs) cat "$GHD/jobs.json" ;;
+*"api repos/o/skills") ;;
 */contents/*)
     r="$*"
     r="${r#*repos/}"
@@ -1073,6 +1074,44 @@ EOF
     assert_success
     assert_output --partial "병합 1 / push 0커밋 / skip 0"
     assert_equal "$(cat "$MONO/plugins/a-skills/mine.md")" "mine"
+}
+
+@test "#2604: --sync merges over the release job's version bump, never over a real edit" {
+    _sync_setup
+    local pj="$MONO/plugins/a-skills/.claude-plugin/plugin.json"
+    printf '{"name": "a", "version": "1.2.1"}\n' >"$pj"
+    git -C "$MONO" commit -q -am "chore(release): bump" && git -C "$MONO" push -q origin main
+    START=$(git -C "$MONO" rev-parse HEAD)
+    # Both sides moved the version line, so the plain merge conflicts: upstream is newer and wins.
+    _sync --on-conflict=abort
+    assert_success
+    assert_output --partial "release version bump replaced"
+    assert_output --partial "병합 1 / push 0커밋 / skip 0 / 실패 0"
+    assert_equal "$(jq -r .version "$pj")" 1.3.0
+    PATH="$TEST_TEMP_HOME/bin:$PATH" _run --status
+    assert_output --partial "push 대기 커밋"
+    # A monorepo version above upstream is never lowered.
+    git -C "$MONO" reset -q --hard "$START"
+    printf '{"name": "a", "version": "2.0.0"}\n' >"$pj"
+    git -C "$MONO" commit -q -am "chore(release): bump"
+    _sync
+    assert_failure 1
+    assert_equal "$(jq -r .version "$pj")" 2.0.0
+    # More than the version changed: held, even with an explicit abort policy.
+    printf '{"name": "a", "version": "1.2.1", "description": "mine"}\n' >"$pj"
+    git -C "$MONO" commit -q -am edit
+    _sync --on-conflict=abort
+    assert_success
+    assert_output --partial "skip 1 (로컬 전용 변경)"
+}
+
+@test "#2604: --sync --push stops before merging when gh cannot read the monorepo" {
+    _sync_setup
+    printf '#!/bin/sh\nexit 1\n' >"$TEST_TEMP_HOME/bin/gh"
+    _sync --push
+    assert_failure 1
+    assert_output --partial "gh auth status"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
 }
 
 @test "#2604: --push is refused by the internal-PC policy, by left-over drift, and without --sync" {

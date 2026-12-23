@@ -815,13 +815,17 @@ step_summary "skills-sync$sfx"
 _us_mirror_lag() {
     local out rc=0 names n
     [ ! -t 2 ] || ux_info "미러 지연 확인 중 (upstream fetch)" >&2
-    out=$("${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --status \
+    # A short cap: this line is a hint, not worth 60 s per plugin when github.com is down.
+    out=$(DOTFILES_SKILLS_FETCH_TIMEOUT="${DOTFILES_SKILLS_FETCH_TIMEOUT:-10}" \
+        "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --status \
         ${pull_args[@]+"${pull_args[@]}"} 2>/dev/null) || rc=$?
     names=$(sed -En 's/^.*upstream 이 앞선 plugin ([0-9]+)개: (.+)$/\1 \2/p' <<<"$out" | tail -n 1)
     if [ -n "$names" ]; then
         n=${names%% *} names=${names#* }
         if [ "$n" -gt 1 ]; then names="${names%%,*} 외 $((n - 1))개"; fi
         ux_info "미러 지연: $names — skills-sync upstream sync 로 갱신"
+    elif [[ "$out" == *"push 대기 커밋"* ]]; then
+        ux_info "미러 지연: 모노레포에 push 하지 않은 커밋 있음 — skills-sync upstream sync --push 로 갱신"
     elif [ "$rc" != 0 ]; then
         ux_info "미러 지연 확인 불가 — skills-sync upstream 으로 확인"
     fi

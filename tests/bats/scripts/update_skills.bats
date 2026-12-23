@@ -1146,6 +1146,9 @@ subtree-pull --sync --target /x --dry-run --on-conflict=upstream --plugin=a-skil
     run "$FAKE_ROOT/scripts/update-skills.sh" --restore
     assert_success
     assert_output --partial "미러 지연 확인 불가"
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'INFO: push 대기 커밋 2개: x\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" --restore
+    assert_output --partial "미러 지연: 모노레포에 push 하지 않은 커밋 있음"
     # Nothing behind, or no --restore: no line.
     _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: 모두 최신\n'
     run "$FAKE_ROOT/scripts/update-skills.sh" --restore
