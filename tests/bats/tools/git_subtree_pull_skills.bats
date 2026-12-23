@@ -1100,3 +1100,28 @@ EOF
     _sync
     assert_failure 1
 }
+
+@test "#2604: --sync --push rides out a failed CI query and reads a release bump made during it" {
+    _sync_setup
+    rm "$TEST_TEMP_HOME/origin.git/hooks/post-receive"
+    # First query: a network error. Second: the release job bumps, then the run reads as done.
+    mv "$TEST_TEMP_HOME/bin/gh" "$TEST_TEMP_HOME/bin/gh.real"
+    cat >"$TEST_TEMP_HOME/bin/gh" <<EOF
+#!/bin/bash
+if [[ "\$*" == *"actions/runs?head_sha="* ]]; then
+    [ -e "$GHD/failed" ] || { : >"$GHD/failed"; exit 1; }
+    git clone -q "$TEST_TEMP_HOME/origin.git" "$TEST_TEMP_HOME/rel"
+    printf '{"name": "a", "version": "1.3.1"}\n' >"$TEST_TEMP_HOME/rel/plugins/a-skills/.claude-plugin/plugin.json"
+    git -C "$TEST_TEMP_HOME/rel" commit -q -am bump
+    git -C "$TEST_TEMP_HOME/rel" push -q origin main
+    printf '{"version": "1.3.1"}' >"$GHD/mirror-a-skills.json"
+fi
+exec "$TEST_TEMP_HOME/bin/gh.real" "\$@"
+EOF
+    printf '#!/bin/sh\n' >"$TEST_TEMP_HOME/bin/sleep"
+    chmod +x "$TEST_TEMP_HOME/bin/gh" "$TEST_TEMP_HOME/bin/sleep"
+    SKILLS_SYNC_VERIFY_TIMEOUT=0900 _sync --push
+    assert_success
+    assert_output --partial "mirror a-skills: 1.3.1"
+    assert_output --partial "CI·미러 확인 통과"
+}
