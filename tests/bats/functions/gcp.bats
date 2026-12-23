@@ -214,8 +214,11 @@ teardown() {
             fi
             command git "$@"
         }
+        # gcp is a PATH executable (#2195): an unexported stub never reaches it.
+        export -f git
         gcp "$(command git rev-parse HEAD)"
     '
+    assert_output --partial "stubbed: git cherry-pick"
     assert_output --partial "Deprecated: bare 'gcp <commit>'"
     assert_output --partial "Use: gcp pick"
 }
