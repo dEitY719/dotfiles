@@ -19,6 +19,8 @@ scripts/update-skills.sh                          (skills-sync: 기본 6단계 +
  │    + 미등록 workspace marketplace 경고 ── skills-workspace-ignore.local.json (#2443)
  └─ scripts/setup-skills-ssot.sh ── lib/skill_sources.sh ── 워크스페이스 clone
 scripts/update-skills.sh --restore -> claude/plugin/restore.sh --skip-without-claude (명시적 누락 설치, update 전)
+                                   + git-subtree-pull-skills.sh --status (요약 끝 "미러 지연" 한 줄, 읽기 전용, #2604)
+scripts/update-skills.sh upstream sync [--push] -> claude/plugin/git-subtree-pull-skills.sh --sync [--push] (미러 갱신 루프, #2604)
 claude/plugin/restore.sh --sync / --all-accounts             (단독 실행: 양방향 sync, 계정별)
 claude/plugin/reconcile.sh ── lib/claude_plugin_manifest.sh, plugin_sync_title.sh   (독립: drift 점검)
 claude/hooks/plugin-sync-session.sh -> plugin-sync.sh ── claude_plugin_manifest.sh, plugin_sync_title.sh
@@ -27,6 +29,17 @@ claude/plugin/register.sh -> publish-sync.sh      (skills-register: company/ 등
 functions/marketplace.sh, claude_plugins_core.sh, claude_plugin_list.sh   (대화형 UI, plugin/*.sh 미참조)
 claude-accounts link/unlink ── tools/custom/lib/claude_accounts_skills.sh ── lib/skill_sources.sh
 ```
+
+## 소비자와 생산자: `--restore` 와 `upstream sync`
+
+| 명령 | 역할 | 바꾸는 것 |
+|------|------|-----------|
+| `skills-sync --restore` | 소비자 — 이 PC 의 설치를 marketplace 에서 채우고 갱신 | 플러그인 저장소. 미러는 바꾸지 않고, 밀렸으면 요약 끝에 한 줄로 알린다 |
+| `skills-sync upstream sync` | 생산자 — upstream 이 앞선 plugin 을 모노레포에 병합 (marketplace drift 해소 포함) | 모노레포 clone 의 로컬 커밋 |
+| `skills-sync upstream sync --push` | 위 + push, CI run 대기, 미러 버전 확인 | 모노레포 origin (미러 release 는 CI 가 한다) |
+
+로컬 전용 변경이 있는 plugin 은 `upstream sync` 가 건너뛰고 표시한다. 확인한 뒤
+`skills-sync upstream pull <repo> [--adopt]` 로 병합하고 sync 를 다시 실행한다.
 
 ## 역할표
 

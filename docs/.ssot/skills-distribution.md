@@ -58,6 +58,8 @@ GitHub repo ──claude plugin marketplace update + claude plugin update──>
 | 5/6 | `claude/plugin/restore.sh --check` | **읽기 전용 drift 점검** — 매니페스트에 있지만 설치되지 않은 marketplace/plugin, 등록·묘비 결정이 없는 workspace marketplace를 `WARN:`으로 보고한다. 설치·파일 변경·`claude` 호출은 하지 않으며 drift면 exit 1(요약에서는 경고)이다. |
 | 6/6 | `scripts/setup-skills-ssot.sh` | Codex / agy / OpenCode / Hermes 합성 + 작업 폴더 루트 라우터 링크 |
 
+`skills-sync upstream sync [--push] [--plugin <repo>[,..]]`(#2604)는 미러 생산자 루프다(위 6단계를 실행하지 않는다). upstream 이 앞선 plugin 전부를 `--sync-marketplace` 로 병합하고, 로컬 전용 변경이 있는 plugin 은 skip 한다(`--adopt`·`--keep-local`·`--force-adopt` 를 명시하면 기존 충돌 규칙대로 진행). `--push` 는 origin 이 앞서 있거나 정책(`_gh_push_github_com_forbidden`)이 막으면 병합 전에, 루트 marketplace drift 가 남으면 push 전에 중단한다. push 한 커밋의 CI run 을 최대 `SKILLS_SYNC_VERIFY_TIMEOUT`초(기본 900) 기다린 뒤 `upstream verify` 와 같은 검사를 한다. 끝에 plugin 별 `upstream 버전 → 미러 버전` 과 병합/push/skip/실패 수를 출력하고, fetch·병합·push·검사 실패가 있으면 exit 1 이다(로컬 전용 변경 skip 은 실패가 아니다).
+`--restore` 는 소비자(이 PC 설치) 경로라 미러를 바꾸지 않는다. 대신 전체 실행의 요약 끝에 `미러 지연: <repo> 외 N개 — skills-sync upstream sync 로 갱신` 한 줄을 출력한다(읽기 전용 `--status`, 종료 코드 불변).
 `--restore`를 지정하면 설치가 필요한 PC에서만 4a `claude/plugin/restore.sh --skip-without-claude`를 update 전에 실행한다. 기본 실행은 설치하지 않고 5/6의 점검만 한다.
 선택 설치·4/6·5/6 이 실패해도 이후 단계는 진행하고, 마지막에 그중 첫 비0 종료 코드로 끝난다.
 `--dry-run` 이면 1/6·2/6·4/6·5/6 을 미리보기/점검으로만 실행하고, `--restore`를 함께 준 경우에만 설치 예정 항목도 출력한다. 3/6·6/6 은 건너뛴다. 설치는 update와 같은 `flock` 파일로 직렬화된다.
