@@ -13,7 +13,7 @@
 # - Idempotent: an upstream tip already in HEAD's history makes no commit.
 # - A conflict aborts that repo's merge (tree restored) and is listed as
 #   "manual pull needed"; the other repos still run.
-# - Never pushes: merges stay local, the summary says how many await a push.
+# - Never pushes (except --sync --push): merges stay local, the summary says how many await a push.
 # - --plugin <repo>[,..] (#2561) limits the run to those folders and reaches a
 #   folder marketplaces.json does not name (upstream <monorepo-owner>/<repo>);
 #   without it such folders are listed as excluded, with the reason.
@@ -58,6 +58,15 @@
 # - --verify (#2582, skills-sync upstream verify): read-only check after a push —
 #   HEAD pushed to origin, the CI run for HEAD, and each mirror's plugin.json
 #   version (mirror <origin-owner>/<repo>). Exits 1 when any check is not green.
+# - --sync (#2604, skills-sync upstream sync): the mirror producer loop. Every plugin
+#   whose upstream is ahead (or --plugin) is merged with --sync-marketplace; one with
+#   local-only changes is skipped and listed unless an explicit --on-conflict /
+#   --force-adopt answers for it. Ends with an "upstream -> mirror" version list and
+#   exits 1 when a fetch, merge, push or verify failed (a local-only skip is not one).
+# - --push (only with --sync): the one place this script pushes. Refused before any
+#   merge when origin is ahead or the push policy forbids github.com, and after the
+#   merges when root marketplace drift is left; never forced. Then waits for the CI
+#   run of the pushed commit and runs the --verify checks on it.
 # Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
 set -uo pipefail
 
@@ -93,6 +102,9 @@ STATUS=false
 PLUGIN_TEST=false
 SYNC_MARKETPLACE=false
 VERIFY=false
+SYNC=false
+PUSH=false
+SKIP_RC=0 # exit code when nothing can run (no clone, dirty tree ..)
 ON_CONFLICT=abort
 YES=false
 FORCE_ADOPT=false
@@ -106,7 +118,7 @@ Usage: git-subtree-pull-skills.sh [options]
 
 Merge upstream changes of each monorepo plugins/<repo> registered in the
 tracked manifest (claude/plugin/marketplaces.json) via git subtree. Local
-merge commits only, never pushed. Conflicting repos are aborted and listed.
+merge commits only, pushed only by --sync --push. Conflicting repos are aborted and listed.
 
 Options:
   --dry-run             Report which plugins have upstream changes; merge nothing
@@ -127,6 +139,11 @@ Options:
                         each merged plugin and commit it (default: warn on drift only)
   --verify              Read-only: HEAD pushed, CI run for HEAD, mirror plugin.json
                         versions (exit 1 when one is not green)
+  --sync                Merge every plugin whose upstream is ahead, with
+                        --sync-marketplace; skip those with local-only changes
+                        unless --on-conflict / --force-adopt is given
+  --push                With --sync: then git push origin, wait for the CI run
+                        (\$SKILLS_SYNC_VERIFY_TIMEOUT seconds, default 900) and verify
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
   --all-branches        Accepted for git-pull-skills.sh compatibility (ignored)
   -h, --help, help      Show this help message
@@ -144,6 +161,8 @@ while [ $# -gt 0 ]; do
 	--plugin-test) PLUGIN_TEST=true ;;
 	--sync-marketplace) SYNC_MARKETPLACE=true ;;
 	--verify) VERIFY=true ;;
+	--sync) SYNC=true SYNC_MARKETPLACE=true SKIP_RC=1 ;;
+	--push) PUSH=true ;;
 	--plugin | --on-conflict)
 		if [ -z "${2:-}" ]; then
 			ux_error "$1 requires a value."
@@ -210,6 +229,16 @@ if $ALL_PLUGINS && [ "$SELECTED" != $'\n' ]; then
 	exit 2
 fi
 
+if $PUSH && ! $SYNC; then
+	ux_error "--push needs --sync"
+	exit 2
+fi
+if $SYNC && { $STATUS || $VERIFY; }; then
+	ux_error "--sync cannot go with --status or --verify"
+	exit 2
+fi
+if $SYNC && [ "$SELECTED" = $'\n' ]; then ALL_PLUGINS=true; fi
+
 if ! command -v _gh_ref_url >/dev/null 2>&1; then
 	ux_error "_gh_ref_url not found ($GH_HOST_LIB): cannot build upstream URLs."
 	exit 1
@@ -244,7 +273,7 @@ if ! MONO_LINE="$(_monorepo_config "$SCRIPT_DIR")"; then
 fi
 if [ -z "$MONO_LINE" ]; then
 	ux_info "No skills-monorepo config: nothing to subtree-pull (skipped)"
-	exit 0
+	exit "$SKIP_RC"
 fi
 PLUGINS="${MONO_LINE#*$'\t'}"
 TARGET_DIR="${TARGET_DIR%/}"
@@ -256,7 +285,7 @@ elif [ -e "$TARGET_DIR-monorepo/.git" ]; then
 fi
 if [ -z "$MONO_DIR" ] || [ ! -d "$MONO_DIR/$PLUGINS" ]; then
 	ux_info "No monorepo clone with $PLUGINS/ at $TARGET_DIR: nothing to subtree-pull (skipped)"
-	exit 0
+	exit "$SKIP_RC"
 fi
 
 # git-subtree is a #!/bin/sh script; under dash its recursion hits
@@ -298,17 +327,39 @@ elif command -v gtimeout >/dev/null 2>&1; then
 	TIMEOUT_CMD=(gtimeout "${DOTFILES_SKILLS_FETCH_TIMEOUT:-60}")
 fi
 
-# _verify — --verify (#2582): read-only report after a push. The monorepo and
-# its host come from the clone's own origin URL (the .local.json overlay may
-# point the clone at a GHES copy); mirrors are <origin-owner>/<folder>, the
-# release split rule. Only "git fetch origin" touches the clone.
-_verify() {
-	local url host repo branch sha ahead behind runs total id concl pending jobs rc=0 d p v_mono v_mirror
+# _origin_repo — ORIGIN_HOST / ORIGIN_REPO (<owner>/<repo>) from the clone's own origin URL.
+ORIGIN_HOST="" ORIGIN_REPO=""
+_origin_repo() {
+	local url
 	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
-	if ! host="$(_gh_host_from_url "$url" 2>/dev/null)" || ! repo="$(_gh_parse_owner_repo_url "$url" 2>/dev/null)"; then
+	if ! ORIGIN_HOST="$(_gh_host_from_url "$url" 2>/dev/null)" || ! ORIGIN_REPO="$(_gh_parse_owner_repo_url "$url" 2>/dev/null)"; then
 		ux_error "$MONO_DIR: origin '$url' is not a known GitHub remote (verify needs it)"
 		return 1
 	fi
+}
+
+# _mirror_version <repo> — plugin.json version of mirror <origin-owner>/<repo>; empty when unreadable.
+_mirror_version() {
+	GH_HOST="$ORIGIN_HOST" gh api -H 'Accept: application/vnd.github.raw+json' \
+		"repos/${ORIGIN_REPO%%/*}/$1/contents/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null
+}
+
+# _version_at <rev>:<dir> — plugin.json version in that tree; empty when it has none.
+_version_at() { git -C "$MONO_DIR" show "$1.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty' 2>/dev/null; }
+
+# _verify [<pushed-sha>] — --verify (#2582): read-only report after a push. The monorepo and
+# its host come from the clone's own origin URL (the .local.json overlay may
+# point the clone at a GHES copy); mirrors are <origin-owner>/<folder>, the
+# release split rule. Only "git fetch origin" touches the clone.
+# With <pushed-sha> (--sync --push) the CI run of that commit counts: the release job
+# may already have put its version-bump commit on origin, and that one has no run.
+# CI_PENDING tells the caller that waiting can still turn a failure green.
+CI_PENDING=false
+_verify() {
+	local host repo branch sha ahead behind runs total id concl pending jobs rc=0 d p v_mono v_mirror
+	CI_PENDING=false
+	_origin_repo || return 1
+	host="$ORIGIN_HOST" repo="$ORIGIN_REPO"
 	if ! command -v gh >/dev/null 2>&1; then
 		ux_error "gh is required for --verify but was not found in PATH."
 		return 1
@@ -320,14 +371,16 @@ _verify() {
 		ux_error "git fetch origin failed: cannot compare HEAD with origin/$branch"
 		return 1
 	fi
-	sha="$(git -C "$MONO_DIR" rev-parse HEAD)"
+	sha="${1:-$(git -C "$MONO_DIR" rev-parse HEAD)}"
 	if ! git -C "$MONO_DIR" rev-parse -q --verify "origin/$branch" >/dev/null; then
 		ahead="?"
 	else
 		ahead="$(git -C "$MONO_DIR" rev-list --count "origin/$branch..HEAD")"
 		behind="$(git -C "$MONO_DIR" rev-list --count "HEAD..origin/$branch")"
 	fi
-	if [ "$ahead" = 0 ] && [ "${behind:-0}" != 0 ]; then
+	if [ "$ahead" = 0 ] && [ "${behind:-0}" != 0 ] && [ -n "${1:-}" ]; then
+		ux_info "origin/$branch 에 이후 커밋 ${behind}개 (release version bump 등) — 로컬 반영: git -C $MONO_DIR pull --ff-only origin $branch"
+	elif [ "$ahead" = 0 ] && [ "${behind:-0}" != 0 ]; then
 		ux_warning "HEAD 가 origin/$branch 보다 ${behind}커밋 뒤처짐 — 최신 push 를 확인하려면 먼저 pull"
 		ux_bullet "pull:       git -C $MONO_DIR pull --ff-only origin $branch"
 		return 1
@@ -355,10 +408,10 @@ _verify() {
 		if [ "$total" -eq 0 ]; then
 			ux_warning "CI run 없음: push 이벤트 미전달 가능 — GHES 는 수 분 지연·중복이 관측됨. 몇 분 뒤 다시 실행"
 			ux_bullet "그래도 없으면: GH_HOST=$host gh workflow run validate --ref $branch -R $repo"
-			rc=1
+			CI_PENDING=true rc=1
 		elif [ -z "$id" ]; then
 			ux_warning "CI run ${pending}개 진행 중 (queued/in_progress) — 완료 후 다시 실행"
-			rc=1
+			CI_PENDING=true rc=1
 		elif [ "$concl" = success ]; then
 			ux_success "CI run $id: success"
 		else
@@ -371,17 +424,18 @@ _verify() {
 			rc=1
 		fi
 	fi
+	# The release job runs last: no mirror is worth asking about before it is done.
+	if $CI_PENDING && [ -n "${1:-}" ]; then return 1; fi
 	for d in "$MONO_DIR/$PLUGINS"/*/; do
 		p="${d%/}"
 		p="${p##*/}"
 		[ ! -e "$d.git" ] || continue
 		[ "$SELECTED" = $'\n' ] || [[ "$SELECTED" == *$'\n'"$p"$'\n'* ]] || continue
 		# No plugin.json = no version source (silbal-skills ..): skipped silently.
-		v_mono="$(jq -r '.version // empty' "$d.claude-plugin/plugin.json" 2>/dev/null)"
+		v_mono="$(_version_at "origin/$branch:$PLUGINS/$p/")"
 		[ -n "$v_mono" ] || continue
-		if ! v_mirror="$(GH_HOST="$host" gh api -H 'Accept: application/vnd.github.raw+json' \
-			"repos/${repo%%/*}/$p/contents/.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // empty')" ||
-			[ -z "$v_mirror" ]; then
+		v_mirror="$(_mirror_version "$p")"
+		if [ -z "$v_mirror" ]; then
 			ux_warning "mirror ${repo%%/*}/$p: plugin.json version 조회 실패"
 			rc=1
 		elif [ "$v_mirror" != "$v_mono" ]; then
@@ -398,6 +452,73 @@ if $VERIFY; then
 	_verify
 	exit $?
 fi
+
+# _push_preflight — --push checks that must hold before the first merge (#2604):
+# the push policy (every push URL, as written and as insteadOf rewrites it) and an
+# origin branch that is not ahead, so the merges end in a fast-forward push.
+_push_preflight() {
+	local url behind
+	while IFS= read -r url; do
+		[ -n "$url" ] || continue
+		if ! command -v _gh_push_github_com_forbidden >/dev/null 2>&1 || _gh_push_github_com_forbidden "$url"; then
+			ux_error "--push 거부: 이 PC 정책은 github.com push 를 금지합니다 (모노레포 origin 이 github.com)"
+			return 1
+		fi
+	done < <(
+		git -C "$MONO_DIR" config --get-all remote.origin.pushurl || git -C "$MONO_DIR" config --get-all remote.origin.url
+		git -C "$MONO_DIR" remote get-url --push --all origin 2>/dev/null
+	)
+	if ! GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q origin 2>/dev/null ||
+		! behind="$(git -C "$MONO_DIR" rev-list --count "HEAD..origin/$PUSH_BRANCH" 2>/dev/null)"; then
+		ux_error "--push 중단: origin/$PUSH_BRANCH 확인 실패 (병합 전)"
+		return 1
+	fi
+	if [ "$behind" != 0 ]; then
+		ux_error "--push 중단: origin/$PUSH_BRANCH 이 ${behind}커밋 앞섬 (병합 전) — 먼저: git -C $MONO_DIR pull --rebase=false origin $PUSH_BRANCH"
+		return 1
+	fi
+}
+
+# _sync_push — push the merges and wait for the pushed commit's CI run (#2604).
+# Sets PUSHED (first-parent commits pushed); returns 1 when push or verify failed.
+PUSHED=0
+_sync_push() {
+	local sha n limit="${SKILLS_SYNC_VERIFY_TIMEOUT:-900}" deadline out rc
+	[[ "$limit" =~ ^[0-9]+$ ]] || limit=900
+	sha="$(git -C "$MONO_DIR" rev-parse HEAD)"
+	n="$(git -C "$MONO_DIR" rev-list --count --first-parent "origin/$PUSH_BRANCH..HEAD")"
+	ux_section "Push"
+	if [ "$n" = 0 ]; then
+		ux_info "push 할 커밋 없음 — CI·미러 확인: skills-sync upstream verify"
+		return 0
+	fi
+	# Name every commit: earlier unpushed local commits go out with the merges.
+	ux_info "push 하는 커밋 ${n}개:"
+	git -C "$MONO_DIR" log --first-parent --format='%h %s' "origin/$PUSH_BRANCH..HEAD" |
+		while IFS= read -r out; do ux_bullet "$out"; done
+	if ! GIT_TERMINAL_PROMPT=0 git -C "$MONO_DIR" push -q origin "$PUSH_BRANCH"; then
+		ux_error "push 실패 — 병합 커밋은 로컬에 남아 있습니다: git -C $MONO_DIR push origin $PUSH_BRANCH"
+		return 1
+	fi
+	PUSHED="$n"
+	ux_success "push 완료: origin/$PUSH_BRANCH"
+	out="$(mktemp "${TMPDIR:-/tmp}/skills-sync-verify.XXXXXX")" || {
+		ux_warning "임시 파일 생성 실패 — CI·미러 확인: skills-sync upstream verify"
+		return 1
+	}
+	ux_info "CI run 대기 중 (최대 ${limit}초)"
+	deadline=$((SECONDS + limit))
+	while :; do
+		rc=0
+		_verify "$sha" >"$out" 2>&1 || rc=1
+		if ! $CI_PENDING || [ "$SECONDS" -ge "$deadline" ]; then break; fi
+		sleep 15
+	done
+	cat "$out"
+	rm -f "$out"
+	! $CI_PENDING || ux_warning "CI 대기 시간(${limit}초) 초과 — 나중에 확인: skills-sync upstream verify"
+	return "$rc"
+}
 
 # Upstream owner comes from the tracked manifest only (#2566): the overlay moves
 # the clone (e.g. to a GHES copy) but upstream URLs are always github.com.
@@ -453,19 +574,20 @@ case "$BRANCH" in
 main | master) ;;
 '')
 	ux_warning "$MONO_DIR: detached HEAD (subtree pull skipped)"
-	exit 0
+	exit "$SKIP_RC"
 	;;
 *)
 	# Upstream merges belong on the branch that gets pushed, not a work branch.
 	ux_warning "$MONO_DIR: on branch '$BRANCH', not main (subtree pull skipped)"
-	exit 0
+	exit "$SKIP_RC"
 	;;
 esac
 if ! $STATUS && { [ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no 2>/dev/null)" ] ||
 	git -C "$MONO_DIR" rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; }; then
 	ux_warning "$MONO_DIR: uncommitted changes or a merge in progress (subtree pull skipped)"
-	exit 0
+	exit "$SKIP_RC"
 fi
+if $PUSH && ! $DRY_RUN; then _push_preflight || exit 1; fi
 
 # Targets: manifest value "<owner>/<repo>" (or a git URL) whose <repo> is a
 # folder under plugins/ (case-insensitive, like GitHub slugs). Overlay-only
@@ -588,6 +710,11 @@ COMMITS=0     # upstream commits the merges brought in (#2582)
 DRIFT=0       # merged repos whose root marketplace entries drifted (#2582)
 DRIFT_REPOS=()
 SYNCED=0 # --sync-marketplace commits made
+HELD=()  # --sync: skipped for local-only changes (#2604)
+ROWS=()  # --sync: "<name>\t<upstream version>\t<result>" of every plugin not up to date
+
+# _row <name> <result> — remember a --sync report line; reads the loop's $tip (empty: fetch failed).
+_row() { ! $SYNC || ROWS+=("$1"$'\t'"${tip:+$(_version_at "$tip:")}"$'\t'"$2"); }
 
 # _restore <sha> — undo a failed merge; the tree was clean before it began.
 _restore() {
@@ -799,17 +926,19 @@ _marketplace_drift() {
 # _merged <name> <new-commits> — count a successful merge and run its post-merge checks.
 _merged() {
 	MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + $2))
+	_row "$1" 병합
 	_plugin_test "$1"
 	_marketplace_drift "$1"
 }
 
 for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
-	name="${t%%$'\t'*}" url="${t#*$'\t'}" split=""
+	name="${t%%$'\t'*}" url="${t#*$'\t'}" split="" tip=""
 	[[ "$AMBIGUOUS" != *$'\n'"$name"$'\n'* ]] || continue
 	prefix="$PLUGINS/$name"
 	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q -- "$url" HEAD 2>&1)"; then
 		ux_warning "$name: upstream fetch failed — 확인 불가 ($url): $(printf '%s\n' "$err" | tail -n 1)"
 		FAILED=$((FAILED + 1))
+		_row "$name" "fetch 실패"
 		continue
 	fi
 	tip="$(git -C "$MONO_DIR" rev-parse FETCH_HEAD)"
@@ -826,6 +955,17 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		! $SYNC_MARKETPLACE || $DRY_RUN || _marketplace_drift "$name"
 		continue
 	fi
+	# --sync never decides over monorepo-only edits: an explicit conflict policy does (#2604).
+	if $SYNC && ! $ON_CONFLICT_SET && ! $FORCE_ADOPT; then
+		lo="$(_local_only "$prefix" "$tip" "$split")"
+		if [ -n "$lo" ]; then
+			ux_warning "$name: 로컬 전용 변경 $(grep -c . <<<"$lo")개 — 병합하지 않음 (skipped)"
+			_bullet_files "$prefix" "$lo"
+			HELD+=("$name")
+			_row "$name" "skip: 로컬 전용 변경"
+			continue
+		fi
+	fi
 	if $DRY_RUN; then
 		ahead="$(git -C "$MONO_DIR" rev-list --count "$tip" --not HEAD ${split:+"$split"} 2>/dev/null || echo "?")"
 		lo="$(_local_only "$prefix" "$tip" "$split")"
@@ -838,6 +978,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		fi
 		AHEAD+=("$name")
 		MERGED=$((MERGED + 1))
+		_row "$name" "병합 예정"
 		continue
 	fi
 	start="$(git -C "$MONO_DIR" rev-parse HEAD)"
@@ -870,6 +1011,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			[ "$rc" -eq 2 ] || _restore "$start"
 			ux_warning "$name: merge conflict — upstream adoption not applied, manual pull needed"
 			MANUAL+=("$name")
+			_row "$name" "수동 pull 필요"
 			continue
 		fi
 		if $conflict; then
@@ -878,6 +1020,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 			ux_warning "$name: subtree merge failed — $(printf '%s\n' "$out" | tail -n 1)"
 		fi
 		MANUAL+=("$name")
+		_row "$name" "수동 pull 필요"
 	fi
 done
 
@@ -909,7 +1052,7 @@ if [ ${#MANUAL[@]} -gt 0 ]; then
 	ux_warning "수동 pull 필요: ${MANUAL[*]} — git subtree pull --prefix=$PLUGINS/<repo> <upstream-url> <default-branch>"
 fi
 PUSH_HINT="git -C $MONO_DIR push origin $PUSH_BRANCH      (push 하지 않으면 사내 mirror 가 갱신되지 않는다)"
-if ! $DRY_RUN && [ "$MERGED" -gt 0 ]; then
+if ! $DRY_RUN && ! $PUSH && [ "$MERGED" -gt 0 ]; then
 	ux_info "upstream 변경 ${MERGED}건 로컬 반영 — push 대기. push 후 확인: skills-sync upstream verify"
 fi
 if [ "$DRIFT" -gt 0 ]; then
@@ -920,7 +1063,7 @@ if [ "$DRIFT" -gt 0 ]; then
 		ux_bullet "sync:       skills-sync upstream pull ${DRIFT_REPOS[*]} --sync-marketplace${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
 	fi
 fi
-if ! $DRY_RUN && [ $((MERGED + SYNCED)) -gt 0 ]; then
+if ! $DRY_RUN && ! $PUSH && [ $((MERGED + SYNCED)) -gt 0 ]; then
 	ux_bullet "병합 후:    $PUSH_HINT"
 fi
 # --status ends with the command to run next (#2573).
@@ -938,6 +1081,45 @@ if $STATUS; then
 	elif [ "$FAILED" -eq 0 ] && [ "$AMBIGUOUS" = $'\n' ] && ! $SKIPPED; then
 		ux_success "모두 최신"
 	fi
+fi
+# --sync ends with push (opt-in), the version list and one result line (#2604).
+if $SYNC; then
+	rc=0
+	verified=""
+	[ $((FAILED + ${#MANUAL[@]})) -eq 0 ] || rc=1
+	if $PUSH && ! $DRY_RUN; then
+		if [ "$DRIFT" -gt 0 ]; then
+			ux_error "push 보류: 루트 marketplace 드리프트를 먼저 정리한 뒤 다시 실행하세요"
+			rc=1
+		elif _sync_push; then
+			[ "$PUSHED" = 0 ] || verified=" / CI·미러 확인 통과"
+		else
+			rc=1
+			[ "$PUSHED" = 0 ] || verified=" / CI·미러 확인 미통과"
+		fi
+	fi
+	if [ ${#ROWS[@]} -gt 0 ]; then
+		ux_section "upstream 버전 → 미러 버전"
+		_origin_repo >/dev/null 2>&1 || ORIGIN_REPO=""
+		for t in "${ROWS[@]}"; do
+			# Cut by hand: IFS=<tab> read would fold an empty version field.
+			name="${t%%$'\t'*}" t="${t#*$'\t'}" v=""
+			[ -z "$ORIGIN_REPO" ] || v="$(_mirror_version "$name")"
+			up="${t%%$'\t'*}"
+			ux_bullet "$name: ${up:-?} → ${v:-?} (${t#*$'\t'})"
+		done
+	fi
+	if [ ${#HELD[@]} -gt 0 ]; then
+		ux_warning "로컬 전용 변경으로 skip: ${HELD[*]} — 확인 후 skills-sync upstream pull ${HELD[*]} [--adopt]${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}, 그다음 sync 재실행"
+	fi
+	label=병합
+	! $DRY_RUN || label="병합 예정"
+	msg="upstream sync: $label $MERGED / push ${PUSHED}커밋 / skip ${#HELD[@]}$([ ${#HELD[@]} -eq 0 ] || printf ' (로컬 전용 변경)') / 실패 $((FAILED + ${#MANUAL[@]}))$verified"
+	if [ "$rc" -eq 0 ]; then ux_success "$msg"; else ux_warning "$msg"; fi
+	if ! $PUSH && ! $DRY_RUN && [ $((MERGED + SYNCED)) -gt 0 ]; then
+		ux_info "push 까지 한 번에: skills-sync upstream sync --push"
+	fi
+	exit "$rc"
 fi
 # --status is a report: a real fetch error is its failure. Merge runs keep
 # exit 0 (skills-sync treats per-repo problems as WARN, only a broken run fails).

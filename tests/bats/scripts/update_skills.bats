@@ -173,7 +173,8 @@ claude-setup
 restore --skip-without-claude
 update-plugins
 restore --check
-skills-ssot"
+skills-ssot
+subtree-pull --status"
 }
 
 @test "skills-sync alias points at update-skills.sh" {
@@ -1112,4 +1113,43 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     run "$FAKE_ROOT/scripts/update-skills.sh" upstream verify
     assert_failure 1
     assert_output --partial "CI run 없음"
+}
+
+# --- #2604: upstream sync, mirror-lag line ---
+
+@test "#2604: upstream sync maps onto the subtree --sync; --push only there" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream sync
+    assert_success
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream sync --push --adopt --plugin a-skills --target /x --dry-run
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --sync
+subtree-pull --sync --target /x --dry-run --on-conflict=upstream --plugin=a-skills --push"
+    : >"$CALL_LOG"
+    run "$FAKE_ROOT/scripts/update-skills.sh" --push
+    assert_failure 2
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream pull --push
+    assert_failure 2
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream sync --restore
+    assert_failure 2
+    [ ! -s "$CALL_LOG" ]
+}
+
+@test "#2604: --restore ends with one mirror-lag line and keeps its exit code" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 1 'INFO: upstream 이 앞선 plugin 3개: a-skills, b-skills, c-skills\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" --restore
+    assert_success
+    assert_line --index $((${#lines[@]} - 1)) --partial "미러 지연: a-skills 외 2개 — skills-sync upstream sync 로 갱신"
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 1
+    run "$FAKE_ROOT/scripts/update-skills.sh" --restore
+    assert_success
+    assert_output --partial "미러 지연 확인 불가"
+    # Nothing behind, or no --restore: no line.
+    _stub "$FAKE_ROOT/claude/plugin/git-subtree-pull-skills.sh" subtree-pull 0 'OK: 모두 최신\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" --restore
+    refute_output --partial "미러 지연"
+    run "$FAKE_ROOT/scripts/update-skills.sh"
+    refute_output --partial "미러 지연"
 }

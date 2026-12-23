@@ -968,3 +968,135 @@ _verify() {
     refute_output --partial "pushed: HEAD"
     [ ! -s "$GHD/gh.log" ]
 }
+
+# --- #2604: --sync / --push ---
+
+# _sync_setup — _verify_setup plus an upstream a-skills commit bumping plugin.json to
+# 1.3.0 (its first plugin.json reached the monorepo by subtree, so nothing is local-only).
+# origin.git's hook stands in for the release job: gh's mirror file follows a push.
+_sync_setup() {
+    local wt="$TEST_TEMP_HOME/upwt/a-skills" url
+    _verify_setup
+    url="file://$TEST_TEMP_HOME/up/a-skills.git"
+    mkdir -p "$wt/.claude-plugin"
+    printf '{"name": "a", "version": "1.2.0"}\n' >"$wt/.claude-plugin/plugin.json"
+    printf 'seed\n' >"$wt/seed.txt" # a tree unlike the monorepo's, so the merge below is real
+    git -C "$wt" add . && git -C "$wt" commit -q -m plugin && git -C "$wt" push -q origin HEAD:main
+    _run --plugin a-skills
+    git -C "$MONO" push -q origin main
+    printf '{"name": "a", "version": "1.3.0"}\n' >"$wt/.claude-plugin/plugin.json"
+    _upstream_commit a-skills v2
+    printf '#!/bin/sh\necho '"'"'{"version": "1.3.0"}'"'"' >"%s/mirror-a-skills.json"\n' "$GHD" >"$TEST_TEMP_HOME/origin.git/hooks/post-receive"
+    chmod +x "$TEST_TEMP_HOME/origin.git/hooks/post-receive"
+    printf '["b-skills"]\n' >"$PDIR/skills-ghes-only.json"
+    START=$(git -C "$MONO" rev-parse HEAD)
+}
+
+_sync() {
+    PATH="$TEST_TEMP_HOME/bin:$PATH" _run --sync "$@"
+}
+
+@test "#2604: --sync merges without pushing and lists upstream -> mirror versions" {
+    _sync_setup
+    _sync --dry-run --push
+    assert_success
+    assert_output --partial "병합 예정 1 / push 0커밋"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    _sync
+    assert_success
+    assert_output --partial "a-skills: 1.3.0 → 1.2.0 (병합)"
+    assert_output --partial "upstream sync: 병합 1 / push 0커밋 / skip 0 / 실패 0"
+    assert_output --partial "push origin main"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "v2"
+    assert_equal "$(git -C "$TEST_TEMP_HOME/origin.git" rev-parse main)" "$START"
+}
+
+@test "#2604: --sync --push pushes, waits for a pending CI run and reports the new mirror version" {
+    _sync_setup
+    cp "$GHD/runs.json" "$GHD/green.json"
+    printf '{"workflow_runs": []}\n' >"$GHD/runs.json"
+    # Waiting is what turns the run green; the release job also adds its bump commit.
+    cat >"$TEST_TEMP_HOME/bin/sleep" <<EOF
+#!/bin/bash
+echo slept >>"$GHD/sleep.log"
+cp "$GHD/green.json" "$GHD/runs.json"
+git clone -q "$TEST_TEMP_HOME/origin.git" "$TEST_TEMP_HOME/rel"
+git -C "$TEST_TEMP_HOME/rel" commit -q --allow-empty -m bump
+git -C "$TEST_TEMP_HOME/rel" push -q origin main
+EOF
+    chmod +x "$TEST_TEMP_HOME/bin/sleep"
+    _sync --push
+    assert_success
+    assert_equal "$(wc -l <"$GHD/sleep.log" | tr -d ' ')" 1
+    assert_output --partial "push 하는 커밋 1개"
+    assert_output --partial "CI run 7: success"
+    assert_output --partial "이후 커밋 1개"
+    assert_output --partial "a-skills: 1.3.0 → 1.3.0 (병합)"
+    assert_output --partial "병합 1 / push 1커밋 / skip 0 / 실패 0 / CI·미러 확인 통과"
+    assert_equal "$(git -C "$TEST_TEMP_HOME/origin.git" rev-parse main^)" "$(git -C "$MONO" rev-parse HEAD)"
+    # origin is ahead now: the next --push stops before merging anything.
+    _upstream_commit a-skills v3
+    START=$(git -C "$MONO" rev-parse HEAD)
+    _sync --push
+    assert_failure 1
+    assert_output --partial "1커밋 앞섬 (병합 전)"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+}
+
+@test "#2604: --sync --push exits 1 on a CI wait timeout and on a red run" {
+    _sync_setup
+    printf '{"workflow_runs": []}\n' >"$GHD/runs.json"
+    SKILLS_SYNC_VERIFY_TIMEOUT=0 _sync --push
+    assert_failure 1
+    assert_output --partial "CI 대기 시간(0초) 초과"
+    assert_output --partial "CI·미러 확인 미통과"
+    _upstream_commit a-skills v3
+    printf '{"workflow_runs": [{"id": 5, "status": "completed", "conclusion": "failure"}]}\n' >"$GHD/runs.json"
+    printf '{"jobs": [{"name": "lint", "conclusion": "failure"}]}\n' >"$GHD/jobs.json"
+    _sync --push
+    assert_failure 1
+    assert_output --partial "실패 job: lint"
+}
+
+@test "#2604: --sync skips local-only changes with the reason; an explicit policy proceeds" {
+    _sync_setup
+    printf 'mine\n' >"$MONO/plugins/a-skills/mine.md"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m local && git -C "$MONO" push -q origin main
+    START=$(git -C "$MONO" rev-parse HEAD)
+    _sync --push
+    assert_success
+    assert_output --partial "plugins/a-skills/mine.md"
+    assert_output --partial "로컬 전용 변경으로 skip: a-skills"
+    assert_output --partial "병합 0 / push 0커밋 / skip 1 (로컬 전용 변경)"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    _sync --on-conflict upstream
+    assert_success
+    assert_output --partial "병합 1 / push 0커밋 / skip 0"
+    assert_equal "$(cat "$MONO/plugins/a-skills/mine.md")" "mine"
+}
+
+@test "#2604: --push is refused by the internal-PC policy, by left-over drift, and without --sync" {
+    _sync_setup
+    DOTFILES_SETUP_MODE=internal _sync --push
+    assert_failure 1
+    assert_output --partial "--push 거부"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+    # A root-only marketplace entry needs a hand edit: merged, never pushed.
+    _pmp "$TEST_TEMP_HOME/upwt/a-skills" '[{"name": "a", "description": "d", "source": "./"}]'
+    git -C "$TEST_TEMP_HOME/upwt/a-skills" add . && _upstream_commit a-skills v3
+    mkdir -p "$MONO/.claude-plugin"
+    printf '{"owner": {"name": "o"}, "plugins": [{"name": "gone", "source": {"source": "github", "repo": "o/a-skills"}}]}\n' >"$MONO/.claude-plugin/marketplace.json"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m root && git -C "$MONO" push -q origin main
+    START=$(git -C "$MONO" rev-parse HEAD)
+    _sync --push
+    assert_failure 1
+    assert_output --partial "push 보류"
+    assert_output --partial "병합 1 / push 0커밋"
+    assert_equal "$(git -C "$TEST_TEMP_HOME/origin.git" rev-parse main)" "$START"
+    _run --push
+    assert_failure 2
+    # Nothing can run on a work branch: not a success for a one-shot command.
+    git -C "$MONO" checkout -q -b work
+    _sync
+    assert_failure 1
+}

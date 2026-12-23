@@ -50,6 +50,13 @@
 # 로컬 전용 변경까지 덮어쓴다 (--yes 로는 그 확인을 건너뛰지 않는다).
 # #2582: --sync-marketplace 는 2b 로 전달 (병합 repo 의 루트 marketplace entry 갱신 + 커밋),
 # upstream verify [--plugin <repo>[,..]] = 2b --verify (push · CI run · mirror 버전 읽기 전용 확인).
+#
+# 소비자 / 생산자 (#2604):
+#   skills-sync --restore       소비자 — 이 PC 의 설치를 marketplace 에서 채우고 갱신한다. 미러는 건드리지 않는다.
+#                               요약 맨 아래에 미러가 밀린 plugin 을 한 줄로 알린다 (읽기 전용).
+#   skills-sync upstream sync   생산자 — upstream 이 앞선 plugin 을 모노레포에 병합하고 marketplace drift 를
+#                               맞춘다 (= 2b --sync). 로컬 전용 변경이 있는 plugin 은 skip 하고 표시한다.
+#                               push 는 --push 를 줄 때만 하고, 그때 CI run 과 미러 버전까지 확인한다.
 # Alias: skills-sync (shell-common/aliases/skills_sync.sh)
 
 set -euo pipefail
@@ -72,8 +79,9 @@ _us_help() {
     ux_bullet "skills-sync upstream               모노레포 plugin 이 upstream 과 얼마나 다른지 확인"
     ux_bullet "skills-sync upstream pull          뒤처진 모든 plugin 병합 (push 는 직접)"
     ux_bullet "skills-sync upstream pull <repo>   그 plugin 만 병합"
+    ux_bullet "skills-sync upstream sync --push   미러 갱신 한 번에: 병합, push, CI·미러 버전 확인"
     ux_bullet "skills-sync upstream verify        push 후 CI run 과 사내 mirror 버전 확인 (읽기 전용)"
-    ux_usage "skills-sync" "[upstream [pull [<repo>..|--all]|verify]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
+    ux_usage "skills-sync" "[upstream [pull [<repo>..|--all]|sync [--push]|verify]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
         "clone -> pull -> claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh"
     ux_section "동기화"
     ux_bullet "-v, --verbose: stream full sub-script output (SKILLS_SYNC_VERBOSE=1 is the same)"
@@ -82,9 +90,10 @@ _us_help() {
     ux_bullet "--only <step>: run just that one step — ${US_STEPS// /, }"
     ux_bullet "--jobs <N>: repos / marketplaces synced in parallel by pull and update-plugins (default 4, DOTFILES_SKILLS_JOBS)"
     ux_bullet "git-pull-skills options (passed to pull): --all-branches, --target <dir> (see: claude/plugin/git-pull-skills.sh --help)"
-    ux_section "upstream (모노레포 plugins/<repo> <- 각 plugin 의 upstream repo, push 안 함)"
+    ux_section "upstream (모노레포 plugins/<repo> <- 각 plugin 의 upstream repo, push 는 sync --push 만)"
     ux_bullet "upstream: read-only table vs upstream + next command (exit 1 if a fetch failed; GHES-only repos are not failures)"
     ux_bullet "upstream pull [<repo>.. | --all]: merge those plugins (bare or --all: every plugin whose upstream is ahead); then git push yourself"
+    ux_bullet "upstream sync [--push] [--plugin <repo>[,..]]: merge every plugin whose upstream is ahead with --sync-marketplace, skip those with local-only changes (unless --adopt/--keep-local/--force-adopt); --push also pushes, waits for CI (SKILLS_SYNC_VERIFY_TIMEOUT, default 900s) and verifies the mirrors"
     ux_bullet "--adopt: on conflict adopt the upstream tree (lists files, asks unless --yes; default is abort)"
     ux_bullet "--force-adopt: --adopt --yes that also overwrites local-only changes (--yes alone never does)"
     ux_bullet "--plugin-test: after each merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
@@ -158,7 +167,8 @@ if [ "${1:-}" = upstream ]; then
         case "${1:-}" in
         '' | -*) set -- --upstream-status "$@" ;;
         verify) set -- --upstream-verify "${@:2}" ;;
-        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull [<repo>..|--all] | upstream verify)" ;;
+        sync) set -- --upstream-sync "${@:2}" ;;
+        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull [<repo>..|--all] | upstream sync [--push] | upstream verify)" ;;
         esac
     fi
 fi
@@ -173,6 +183,8 @@ pull_args=()
 subtree_args=()
 upstream_status=0
 upstream_verify=0
+upstream_sync=0
+upstream_push=0
 prev=""
 for arg in "$@"; do
     # A --target value is git-pull-skills' own, even when it reads "-v"/"help".
@@ -206,6 +218,8 @@ for arg in "$@"; do
     --keep-local) subtree_args+=(--on-conflict=ours) ;;
     --upstream-status) upstream_status=1 ;;
     --upstream-verify) upstream_verify=1 ;;
+    --upstream-sync) upstream_sync=1 ;;
+    --push) upstream_push=1 ;;
     --jobs=*) export DOTFILES_SKILLS_JOBS="${arg#*=}" ;;
     --only=*) only="${arg#*=}" ;;
     -h | --help | help)
@@ -246,6 +260,18 @@ if [[ $_us_joined == *" --all-plugins "* && $_us_joined == *" --plugin="* ]]; th
 fi
 if [ ${#subtree_args[@]} -gt 0 ] && [ -n "$only" ] && [ "$only" != subtree-pull ]; then
     _us_bad_arg "--plugin/--on-conflict/--adopt/--keep-local/--force-adopt/--yes/--plugin-test/--all-plugins/--sync-marketplace 는 subtree-pull 스텝 옵션입니다 (--only $only 와 함께 쓸 수 없음)"
+fi
+if [ "$upstream_push" = 1 ] && [ "$upstream_sync" != 1 ]; then
+    _us_bad_arg "--push 는 upstream sync 에서만 씁니다: skills-sync upstream sync --push"
+fi
+# Mirror producer loop (#2604): the subtree script's own report, no sync step runs.
+if [ "$upstream_sync" = 1 ]; then
+    if [ "$restore" = 1 ] || [ -n "$only" ] || [ "$upstream_status$upstream_verify" != 00 ]; then
+        _us_bad_arg "upstream sync 는 --restore, --only, --upstream-status, --upstream-verify 와 함께 쓸 수 없습니다"
+    fi
+    if [ "$upstream_push" = 1 ]; then subtree_args+=(--push); fi
+    exec "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --sync \
+        ${pull_args[@]+"${pull_args[@]}"} ${subtree_args[@]+"${subtree_args[@]}"}
 fi
 # Read-only verify after a push (#2582): only --target / --plugin apply.
 if [ "$upstream_verify" = 1 ]; then
@@ -783,5 +809,24 @@ if [ -n "$_us_fixes" ]; then
     while IFS= read -r _us_fix; do ux_bullet_sub "$_us_fix"; done <<<"$_us_fixes"
 fi
 step_summary "skills-sync$sfx"
+# _us_mirror_lag — --restore updates the install straight from the marketplaces, so
+# "완료" says nothing about the mirror: name the plugins whose upstream is ahead of
+# the monorepo (#2604). Read-only and never changes the exit code.
+_us_mirror_lag() {
+    local out rc=0 names n
+    [ ! -t 2 ] || ux_info "미러 지연 확인 중 (upstream fetch)" >&2
+    out=$("${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --status \
+        ${pull_args[@]+"${pull_args[@]}"} 2>/dev/null) || rc=$?
+    names=$(sed -En 's/^.*upstream 이 앞선 plugin [0-9]+개: (.+)$/\1/p' <<<"$out" | tail -n 1)
+    if [ -n "$names" ]; then
+        n=$(tr -cd , <<<"$names" | wc -c)
+        n=$((n))
+        if [ "$n" -gt 0 ]; then names="${names%%,*} 외 ${n}개"; fi
+        ux_info "미러 지연: $names — skills-sync upstream sync 로 갱신"
+    elif [ "$rc" != 0 ]; then
+        ux_info "미러 지연 확인 불가 — skills-sync upstream 으로 확인"
+    fi
+}
+if [ "$restore" = 1 ] && [ -z "$only" ]; then _us_mirror_lag; fi
 if [ "$final_rc" = 0 ]; then final_rc=$company_rc; fi
 exit "$final_rc"
