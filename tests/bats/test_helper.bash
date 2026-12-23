@@ -84,6 +84,9 @@ setup_isolated_home() {
     unset CLAUDE_DEFAULT_ACCOUNT CLAUDE_ACCOUNTS_LOCAL_FILE
     # Per-PC fetch tuning (#2512) would change retry counts and timeouts.
     unset GIT_PULL_SKILLS_FETCH_TIMEOUT GIT_PULL_SKILLS_FETCH_ATTEMPTS GIT_PULL_SKILLS_FETCH_BACKOFF
+    # Keys a developer's shell already exported (.env, `senv load`) survive the
+    # skip flag above and would be printed by secret-run assertions (#2598).
+    unset EXA_API_KEY TWITTER_AUTH_TOKEN TWITTER_CT0
     # The developer's real ~/.opencode/bin on PATH makes ai_cli_manage.sh see
     # a second opencode install once HOME is isolated (#2469).
     PATH=":$PATH:"
