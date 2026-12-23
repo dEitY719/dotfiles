@@ -11,8 +11,8 @@ if [ -z "${DOTFILES_ROOT}" ] && [ -n "${SHELL_COMMON}" ]; then
     DOTFILES_ROOT="$(cd "${SHELL_COMMON}/.." 2>/dev/null && pwd)"
 fi
 
-# Source .env file if it exists
-if [ -n "${DOTFILES_ROOT}" ] && [ -f "${DOTFILES_ROOT}/.env" ]; then
+# Source .env file if it exists, unless DOTFILES_SKIP_LOCAL_ENV is set (#2031)
+if [ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ] && [ -n "${DOTFILES_ROOT}" ] && [ -f "${DOTFILES_ROOT}/.env" ]; then
     env_file="${DOTFILES_ROOT}/.env"
 
     # shellcheck source=/dev/null
