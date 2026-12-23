@@ -203,7 +203,7 @@ mysql_list() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
     local service_only="$1"
-    local entry service_name db_name db_user db_pass alias_name
+    local entry service_name db_name db_user alias_name
 
     if [ "$service_only" = "true" ]; then
         ux_table_header "Service Name" "Alias" ""
@@ -218,7 +218,6 @@ mysql_list() {
             service_name=$(echo "$entry" | awk '{print $1}')
             db_name=$(echo "$entry" | awk '{print $2}')
             db_user=$(echo "$entry" | awk '{print $3}')
-            db_pass=$(echo "$entry" | awk '{print $4}')
             alias_name="mysql_${service_name}"
 
             # Hide password in display if needed, but showing connection string for now
@@ -252,12 +251,8 @@ _mysql_cmd_template() {
 mysql_cmd() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
-    local argc=$#
     local service="${1:-}"
-    [ $# -gt 0 ] && shift
-    local user_input_cmd="${1:-}"
-    [ $# -gt 0 ] && shift
-    local rest_args="$*"
+    local user_input_cmd="${2:-}"
     local template
 
     if [ -z "$service" ] || [ -z "$user_input_cmd" ]; then
@@ -277,9 +272,11 @@ mysql_cmd() {
         ux_section "Available Services"
         mysql_list true
         # No arguments at all is a help request; a missing command is an error.
-        [ "$argc" -eq 0 ]
+        [ $# -eq 0 ]
         return
     fi
+    shift 2
+    local rest_args="$*"
 
     local found=false entry s
     for entry in "${_mysql_services[@]}"; do
@@ -312,10 +309,7 @@ mysql_cmd() {
     else
         sql="$user_input_cmd"
         [ -n "$rest_args" ] && sql="$sql $rest_args"
-        case "$sql" in
-            *";") ;;
-            *) sql="$sql;" ;;
-        esac
+        sql="${sql%;};"
     fi
 
     if [ "$user_input_cmd" = "describe" ]; then
@@ -352,8 +346,7 @@ _mysql_server_desc() {
 mysql_server() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) mysql_help service; return 0 ;; esac
-    local usage_str
-    usage_str=$(printf '%s' "$_mysql_server_actions" | tr ' ' '|')
+    local usage_str="${_mysql_server_actions// /|}"
 
     local action="${1:-}"
 

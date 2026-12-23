@@ -5,8 +5,6 @@
 
 load '../test_helper'
 
-MYSQL_SH="${BATS_TEST_DIRNAME}/../../../shell-common/tools/integrations/mysql.sh"
-
 setup() {
     setup_isolated_home
     STUB_BIN="$HOME/stub-bin"
@@ -113,6 +111,6 @@ teardown() {
 }
 
 @test "mysql.sh keeps no bash-only associative array, indirect expansion or [[ ]]" {
-    run grep -nE 'declare -A|\$\{!|\[\[' "$MYSQL_SH"
+    run grep -nE 'declare -A|\$\{!|\[\[' "$SHELL_COMMON/tools/integrations/mysql.sh"
     assert_failure 1
 }
