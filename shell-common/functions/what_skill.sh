@@ -179,11 +179,13 @@ _what_skill_add() (
     _ws_rows=$(printf '%s\n' "$_ws_body" | _what_skill_parse_table)
     [ -n "$_ws_rows" ] || { ux_error "No skill rows (| **<skill>** | <description> |) in $_ws_url"; exit 1; }
 
-    # This repo is public: only a github.com issue whose rows do not name the
-    # GHES host may reach the tracked file.
+    # This repo is public: only an issue of a PUBLIC github.com repo whose rows
+    # do not name the GHES host may reach the tracked file. A failed visibility
+    # lookup counts as not public.
     _ws_file="$_ws_local"
     _ws_ghes=$(_gh_ghes_host)
     if _gh_host_is_github_com "$_ws_host" &&
+        [ "$(GH_HOST="$_ws_host" gh repo view "$_ws_repo" --json visibility --jq .visibility)" = PUBLIC ] &&
         { [ -z "$_ws_ghes" ] || ! printf '%s' "$_ws_rows" | grep -qiF -- "$_ws_ghes"; }; then
         _ws_file="$_ws_common"/data/what_skill.tsv
     fi
@@ -213,7 +215,7 @@ _what_skill_add() (
     if [ "$_ws_file" = "$_ws_local" ]; then
         ux_info "Local overlay: no commit needed"
     else
-        ux_info "Tracked public file, review it and commit: git -C '${_ws_common%/*}' commit shell-common/data/what_skill.tsv"
+        ux_info "Tracked public file, review it and commit it on a branch: git -C '${_ws_common%/*}' commit shell-common/data/what_skill.tsv"
     fi
 )
 

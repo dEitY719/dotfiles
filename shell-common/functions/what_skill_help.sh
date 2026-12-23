@@ -30,6 +30,7 @@ _what_skill_help_rows_search() {
     ux_table_row "what-skill 'better-*'" "Glob" "Skills whose whole name matches the glob"
     ux_table_row "what-skill commit" "Substring" "Skills whose name contains the text"
     ux_table_row "quoting" "zsh / bash" "Quote globs. Unquoted, zsh stops with 'no matches found' (the interactive alias turns that off with noglob) and bash expands matching file names"
+    ux_table_row "what-skill '*add*'" "Reserved" "add and help are subcommands: search those words with a glob"
     ux_table_row "exit code" "0 / 1" "0 on a match; 1 plus the usage line when nothing matches"
 }
 
@@ -41,9 +42,9 @@ _what_skill_help_rows_add() {
 }
 
 _what_skill_help_rows_data() {
-    ux_table_row "what_skill.local.tsv" "Local" "In XDG_DATA_HOME/dotfiles (default .local/share under home): untracked, wins over the tracked file; GHES issues are written here"
-    ux_table_row "what_skill.tsv" "Tracked" "shell-common/data: public data only; github.com issues are written here, then commit it"
-    ux_table_row "SKILL.md" "Fallback" "Installed skills without a row show the first sentence of their description"
+    ux_table_row "what_skill.local.tsv" "Local" "In XDG_DATA_HOME/dotfiles (default .local/share under home): untracked, wins over the tracked file; GHES and private-repo issues are written here"
+    ux_table_row "what_skill.tsv" "Tracked" "shell-common/data: public data only; issues of a public github.com repo are written here, then commit it on a branch"
+    ux_table_row "SKILL.md" "Fallback" "Skills cloned under WORKSPACE_ROOT (default: the skills workspace in para/project) without a row show the first sentence of their description; plugins without a clone are not listed"
 }
 
 _what_skill_help_full() {

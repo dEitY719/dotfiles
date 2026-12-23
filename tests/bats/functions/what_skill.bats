@@ -29,6 +29,7 @@ setup() {
     cat >"$MOCK/gh" <<EOF
 #!/bin/sh
 printf 'host=%s args=%s\n' "\$GH_HOST" "\$*" >>"$GH_LOG"
+[ "\$1" != repo ] || { [ -n "\${VISIBILITY-PUBLIC}" ] || exit 1; echo "\${VISIBILITY-PUBLIC}"; exit 0; }
 [ ! -e "$ISSUE_BODY" ] || { cat "$ISSUE_BODY"; exit 0; }
 echo "could not resolve issue" >&2
 exit 1
@@ -202,7 +203,8 @@ _check_added() {
     in_bash "what_skill add 'https://github.com/example/skills/issues/7?x=1#top'"
     _check_added "$TRACKED" https://github.com/example/skills/issues/7
     run cat "$GH_LOG"
-    assert_output "host=github.com args=issue view 7 --repo example/skills --json body --jq .body"
+    assert_line --index 0 "host=github.com args=issue view 7 --repo example/skills --json body --jq .body"
+    assert_line --index 1 "host=github.com args=repo view example/skills --json visibility --jq .visibility"
     cp "$TRACKED" "$TEST_TEMP_HOME/before"
     in_bash "what_skill add https://github.com/example/skills/issues/7"
     assert_success
@@ -257,14 +259,29 @@ _check_added() {
     assert_output 0
 }
 
+@test "a github.com repo that is not public goes to the overlay" {
+    cp "$TEST_TEMP_HOME/table.md" "$ISSUE_BODY"
+    cp "$TRACKED" "$TEST_TEMP_HOME/before"
+    # Empty: the visibility lookup itself fails.
+    for v in PRIVATE INTERNAL ""; do
+        command rm -f "$LOCAL"
+        in_bash "export VISIBILITY=$v
+            what_skill add https://github.com/example/skills/issues/7"
+        assert_success
+        assert_output --partial "no commit needed"
+        grep -q demo-alpha "$LOCAL"
+        cmp "$TRACKED" "$TEST_TEMP_HOME/before"
+    done
+}
+
 @test "add <number> takes repo and host from --repo / WHAT_SKILL_*" {
     cp "$TEST_TEMP_HOME/table.md" "$ISSUE_BODY"
     in_bash "what_skill add '#7' --repo example/skills
         WHAT_SKILL_REPO=o/r WHAT_SKILL_HOST=ghes.example.com what_skill add 8"
     assert_success
     run cat "$GH_LOG"
-    assert_line --index 0 "host=github.com args=issue view 7 --repo example/skills --json body --jq .body"
-    assert_line --index 1 "host=ghes.example.com args=issue view 8 --repo o/r --json body --jq .body"
+    assert_line "host=github.com args=issue view 7 --repo example/skills --json body --jq .body"
+    assert_line "host=ghes.example.com args=issue view 8 --repo o/r --json body --jq .body"
     grep -q https://ghes.example.com/o/r/issues/8 "$LOCAL"
 }
 
