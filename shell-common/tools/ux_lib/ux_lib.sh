@@ -254,9 +254,9 @@ ux_with_spinner() {
     # Show spinner in a subshell so its traps do not replace the caller's
     (ux_spinner "$pid" "$message")
 
-    # Check result
-    wait "$pid"
-    local exit_code=$?
+    # Check result (|| keeps a caller's set -e from skipping the log replay)
+    local exit_code=0
+    wait "$pid" || exit_code=$?
 
     if [ $exit_code -eq 0 ]; then
         ux_success "$message completed"
@@ -281,14 +281,14 @@ ux_with_progress() {
     local cmd="$*"
     local progress_script="${UX_LIB_DIR}/ux_progress.py"
 
-    # Check if Python + rich is available
-    if command -v python3 >/dev/null 2>&1 && python3 -c "import rich" >/dev/null 2>&1; then
+    # Check if the script and Python + rich are available
+    if [ -f "$progress_script" ] && command -v python3 >/dev/null 2>&1 && python3 -c "import rich" >/dev/null 2>&1; then
         # Use rich Python progress bar
         python3 "$progress_script" "$message" "$cmd"
         return $?
     else
         # Fallback to basic spinner
-        ux_warning "Python 'rich' not found. Falling back to basic spinner."
+        ux_warning "Rich progress bar unavailable. Falling back to basic spinner."
         ux_with_spinner "$message" "$cmd"
         return $?
     fi
@@ -376,8 +376,8 @@ ux_menu() {
     shift
     local menu_script="${UX_LIB_DIR}/ux_menu.py"
 
-    # Check if Python + rich is available
-    if command -v python3 >/dev/null 2>&1 && python3 -c "import rich" >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+    # Check if the script and Python + rich are available
+    if [ -f "$menu_script" ] && command -v python3 >/dev/null 2>&1 && python3 -c "import rich" >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
         # Use rich Python menu
         local config
         # "$@" (not a word-split string): plain zsh does not split unquoted vars (#1983)
