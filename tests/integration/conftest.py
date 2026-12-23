@@ -136,6 +136,7 @@ def shell_runner(temp_home):
     - Temporary HOME and ZDOTDIR (prevents user config interference)
     - DOTFILES_FORCE_INIT=1 (forces bash initialization in non-interactive mode)
     - DOTFILES_TEST_MODE=1 (signals test mode to custom tools)
+    - DOTFILES_SKIP_LOCAL_ENV=1 (ignores the checkout's .env and *.local.sh)
     - DOTFILES_ROOT and SHELL_COMMON paths
     - Disabled XDG directories (further isolation)
 
@@ -159,6 +160,8 @@ def shell_runner(temp_home):
         test_env = {
             "DOTFILES_FORCE_INIT": "1",  # Bypass bash interactive check
             "DOTFILES_TEST_MODE": "1",  # Signal test mode to tools
+            # Skip the checkout's .env and *.local.sh (#2601), like test_helper.bash
+            "DOTFILES_SKIP_LOCAL_ENV": "1",
             "DOTFILES_ROOT": str(REPO_ROOT),
             "SHELL_COMMON": str(SHELL_COMMON),
             # Validate the checkout under test, not the canonicalized main
