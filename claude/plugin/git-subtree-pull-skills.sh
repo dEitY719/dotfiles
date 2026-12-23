@@ -478,6 +478,12 @@ _push_preflight() {
 		git -C "$MONO_DIR" config --get-all remote.origin.pushurl || git -C "$MONO_DIR" config --get-all remote.origin.url
 		git -C "$MONO_DIR" remote get-url --push --all origin 2>/dev/null
 	)
+	# Asked before the first merge: a missing login would otherwise look like a slow CI run.
+	_origin_repo || return 1
+	if ! GH_HOST="$ORIGIN_HOST" gh api "repos/$ORIGIN_REPO" >/dev/null 2>&1; then
+		ux_error "--push 중단: gh 로 $ORIGIN_REPO 조회 실패 (병합 전) — gh 설치·로그인 확인: gh auth status --hostname $ORIGIN_HOST"
+		return 1
+	fi
 	if ! _fetch_origin ||
 		! behind="$(git -C "$MONO_DIR" rev-list --count "HEAD..origin/$PUSH_BRANCH" 2>/dev/null)"; then
 		ux_error "--push 중단: origin/$PUSH_BRANCH 확인 실패 (병합 전)"
@@ -817,6 +823,20 @@ _local_only() {
 	fi
 }
 
+# _release_only <prefix> <tip> <split> <files> — true when the only thing the monorepo
+# changed in <files> (from _local_only) is the version in plugin.json: the release job's
+# own bump, not an edit to protect (#2604). No common base = not provable = false.
+_release_only() {
+	local base f a b
+	base="$(git -C "$MONO_DIR" merge-base "$2" HEAD ${3:+"$3"} 2>/dev/null)" || return 1
+	while IFS= read -r f; do
+		case "/$f" in */.claude-plugin/plugin.json) ;; *) return 1 ;; esac
+		a="$(git -C "$MONO_DIR" show "$base:$f" 2>/dev/null | jq -Se 'del(.version)' 2>/dev/null)" || return 1
+		b="$(git -C "$MONO_DIR" show "HEAD:$1/$f" 2>/dev/null | jq -Se 'del(.version)' 2>/dev/null)" || return 1
+		[ "$a" = "$b" ] || return 1
+	done <<<"$4"
+}
+
 # _adopt <name> <prefix> <tip> <url> <start> — merge with upstream winning
 # conflicts, then make <prefix> exactly the upstream tree in the same merge
 # commit: -X theirs keeps monorepo-only lines/files, which the issue rules out.
@@ -966,10 +986,11 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		! $SYNC_MARKETPLACE || $DRY_RUN || _marketplace_drift "$name"
 		continue
 	fi
-	lo=""
+	lo="" released=false
 	if $SYNC || $DRY_RUN; then lo="$(_local_only "$prefix" "$tip" "$split")"; fi
-	# --sync never decides over monorepo-only edits: an explicit conflict policy does (#2604).
-	if [ -n "$lo" ] && $SYNC && ! $ON_CONFLICT_SET && ! $FORCE_ADOPT; then
+	if [ -n "$lo" ] && $SYNC && _release_only "$prefix" "$tip" "$split" "$lo"; then lo="" released=true; fi
+	# --sync never decides over monorepo-only edits: an adopting or keeping policy does (#2604).
+	if [ -n "$lo" ] && $SYNC && [ "$ON_CONFLICT" = abort ]; then
 		ux_warning "$name: 로컬 전용 변경 $(grep -c . <<<"$lo")개 — 병합하지 않음 (skipped)"
 		_bullet_files "$prefix" "$lo"
 		HELD+=("$name")
@@ -1007,6 +1028,14 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 				continue
 			fi
 			_restore "$start"
+		fi
+		# Only the release bump conflicts and upstream is newer: its tree loses nothing.
+		if $conflict && $released && [ "$ON_CONFLICT" = abort ] &&
+			[ "$(printf '%s\n' "$(_version_at "HEAD:$prefix/")" "$(_version_at "$tip:")" | sort -V | tail -n 1)" = "$(_version_at "$tip:")" ] &&
+			FORCE_ADOPT=true YES=true _adopt "$name" "$prefix" "$tip" "$url" "$start"; then
+			ux_success "$name: merged upstream ($url, release version bump replaced)"
+			_merged "$name" "$new"
+			continue
 		fi
 		# A clean merge never reaches here, so monorepo edits survive unless they conflict.
 		if $conflict && [ "$ON_CONFLICT" = upstream ]; then
@@ -1077,6 +1106,9 @@ if ! $DRY_RUN && ! $PUSH && [ $((MERGED + SYNCED)) -gt 0 ]; then
 fi
 # --status ends with the command to run next (#2573).
 if $STATUS; then
+	# Merged but not pushed: the mirrors are still behind (#2604).
+	n="$(git -C "$MONO_DIR" rev-list --count --first-parent "origin/$PUSH_BRANCH..HEAD" 2>/dev/null || echo 0)"
+	[ "$n" = 0 ] || ux_info "push 대기 커밋 ${n}개: $PUSH_HINT"
 	if [ ${#AHEAD[@]} -gt 0 ]; then
 		ux_info "upstream 이 앞선 plugin ${#AHEAD[@]}개: $(printf '%s, ' "${AHEAD[@]}" | sed 's/, $//')"
 		# Bare pull merges every plugin: a --plugin-filtered run keeps its names.
