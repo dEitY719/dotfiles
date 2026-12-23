@@ -109,6 +109,7 @@ class TestMarketplaceSearchInteractive:
             "FZF_STUB_ARGS": str(argsfile),
             "DOTFILES_FORCE_INIT": "1",
             "DOTFILES_TEST_MODE": "1",
+            "DOTFILES_SKIP_LOCAL_ENV": "1",
             "DOTFILES_ROOT": str(REPO_ROOT),
             "SHELL_COMMON": str(REPO_ROOT / "shell-common"),
             "DOTFILES_ROOT_NO_CANONICALIZE": "1",
