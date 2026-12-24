@@ -33,6 +33,7 @@ HELP_TOPICS = [
     "du_help",
     "fasd_help",
     "fd_help",
+    "freellmapi_help",
     "fzf_help",
     "gc_help",
     "git_help",
