@@ -57,8 +57,8 @@ alias cd-resource='cd ~/para/resource'
 alias cd-archive='cd ~/para/archive'
 
 # PROJECT directories
-alias cd-af='cd-at'
-alias cd-at='cd ~/para/project/agent-toolbox'
+alias cd-af='cd ~/para/project/agent-toolbox'
+alias cd-at='cd ~/para/project/af-toolbox'
 alias cd-en='cd ~/para/project/equinest'
 alias cd-jv='cd ~/para/project/jiravis'
 alias cd-kk='cd ~/para/project/karakeep'
