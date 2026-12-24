@@ -74,3 +74,20 @@ _line_len() {
 @test "ux_header box survives emulate -L sh identically" {
     _assert_same_everywhere 'ux_header "Hello"'
 }
+
+@test "ux_table_row, ux_numbered and ux_step print the same everywhere" {
+    _assert_same_everywhere 'ux_table_row a b c; ux_numbered 1 test; ux_step 2 text'
+}
+
+# zsh's own echo expands \n and \t; the guard makes it print them literally (#2335).
+@test "ux_usage and ux_filter_logs keep backslashes everywhere" {
+    _assert_same_everywhere 'ux_usage cmd "C:\new" "a\tb"'
+    [[ "$output" == *'C:\new'* ]]
+    _assert_same_everywhere 'printf "%s\n" "ERROR C:\new" "plain a\tb" | ux_filter_logs'
+    [[ "$output" == *'ERROR C:\new'* ]]
+}
+
+@test "ux_input returns backslashes everywhere" {
+    _assert_same_everywhere 'printf "%s\n" "C:\new" | ux_input "Path:" 2>/dev/null'
+    [ "$output" = 'C:\new' ]
+}
