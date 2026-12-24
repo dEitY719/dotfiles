@@ -156,7 +156,7 @@ _hermes_install_cli() {
 		fi
 		# ux_warning, not ux_info: only warnings survive step_run's summary mode.
 		ux_warning "Hermes initial setup is not done — run it yourself: hermes setup"
-		ux_bullet "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
+		ux_warning "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
 	else
 		ux_warning "Hermes CLI install failed (network or proxy is the usual cause)"
 		ux_bullet "Retry: ./hermes/setup.sh"

@@ -54,7 +54,7 @@ run_remote_installer_keep_rc() (
 )
 
 _restore_rc_files() {
-    local snapshot="$1" rc size
+    local snapshot="$1" rc size keep=""
     for rc in .bashrc .bash_profile .bash_login .profile .zshrc .zprofile; do
         [ -f "$snapshot/$rc" ] || continue
         cmp -s "$snapshot/$rc" "$HOME/$rc" && continue
@@ -64,13 +64,15 @@ _restore_rc_files() {
             if cat "$snapshot/$rc" >"$HOME/$rc"; then
                 ux_warning "reverted the installer's edit to ~/$rc (tracked file; PATH is managed by shell-common/env/path.sh)"
             else
-                ux_warning "could not revert the installer's edit to ~/$rc; review it"
+                # A partial write truncates the target: this is then the only copy.
+                keep=1
+                ux_warning "could not revert the installer's edit to ~/$rc; original saved in $snapshot/$rc"
             fi
         else
             ux_warning "rc file ~/$rc changed during the install and is not a plain append; left as is, review it"
         fi
     done
-    rm -rf -- "$snapshot"
+    [ -n "$keep" ] || rm -rf -- "$snapshot"
 }
 
 # verify_installed_binary <path> [args...]   (default args: --version)
