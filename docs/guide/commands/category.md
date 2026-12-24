@@ -24,7 +24,7 @@
 **Categories**
 
 - **Category** — Topics
-- **AI/LLM (14)** — agy, ai_ask, cc, claude, claude_plugins, +9 more
+- **AI/LLM (15)** — agy, ai_ask, cc, claude, claude_plugins, +10 more
 - **CLI Utilities (13)** — bat, del_file, fasd, fd, fzf, +8 more
 - **Configuration (6)** — apt, crt, ghostty, p10k, pip, +1 more
 - **Development (24)** — avatar_issue_watcher, avatar_tab_teardown, avatar_watched_repos, bun, cli, +19 more
