@@ -54,6 +54,7 @@ bash shell-common/tools/custom/gen_command_docs.sh --force
 - [du](./du.md)
 - [fasd](./fasd.md)
 - [fd](./fd.md)
+- [freellmapi](./freellmapi.md)
 - [fzf](./fzf.md)
 - [gbr](./gbr.md)
 - [gc](./gc.md)
