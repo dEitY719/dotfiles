@@ -39,15 +39,15 @@ LITELLM_DOC
 # 프로젝트 경로 자동 감지 (Makefile에서 export되지 않았을 경우)
 _init_litellm_env() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
-    if [[ "${_LITELLM_ENV_INITIALIZED:-}" == "1" ]]; then
+    if [ "${_LITELLM_ENV_INITIALIZED:-}" = "1" ]; then
         return 0
     fi
 
-    if [[ -z "${LITELLM_PROJECT_PATH:-}" ]]; then
+    if [ -z "${LITELLM_PROJECT_PATH:-}" ]; then
         # 현재 디렉토리부터 상위로 올라가면서 docker-compose.yml 검색
         local search_dir="."
-        while [[ "$search_dir" != "/" ]]; do
-            if [[ -f "$search_dir/docker-compose.yml" ]] && [[ -f "$search_dir/litellm_settings.yml" ]]; then
+        while [ "$search_dir" != "/" ]; do
+            if [ -f "$search_dir/docker-compose.yml" ] && [ -f "$search_dir/litellm_settings.yml" ]; then
                 LITELLM_PROJECT_PATH="$(cd "$search_dir" && pwd)"
                 break
             fi
@@ -55,7 +55,7 @@ _init_litellm_env() {
         done
 
         # 여전히 못 찾으면 기본값 사용
-        if [[ -z "${LITELLM_PROJECT_PATH:-}" ]]; then
+        if [ -z "${LITELLM_PROJECT_PATH:-}" ]; then
             LITELLM_PROJECT_PATH="$HOME/para/project/litellm"
         fi
     fi
@@ -77,7 +77,7 @@ _check_litellm_project() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     _init_litellm_env
     local project_path="${LITELLM_PROJECT_PATH:-}"
-    if [[ -z "$project_path" ]] || [[ ! -d "$project_path" ]]; then
+    if [ -z "$project_path" ] || [ ! -d "$project_path" ]; then
         ux_error "LiteLLM 프로젝트를 찾을 수 없습니다: ${project_path:-<unset>}"
         return 1
     fi
@@ -100,7 +100,7 @@ _get_configured_models() {
     _init_litellm_env
 
     local project_path="${LITELLM_PROJECT_PATH:-}"
-    if [[ -z "$project_path" ]] || [[ ! -f "$project_path/litellm_settings.yml" ]]; then
+    if [ -z "$project_path" ] || [ ! -f "$project_path/litellm_settings.yml" ]; then
         return 0
     fi
 
@@ -116,7 +116,7 @@ _get_loaded_models() {
 
     local url="${LITELLM_URL:-}"
     local api_key="${LITELLM_API_KEY:-}"
-    if [[ -z "$url" ]]; then
+    if [ -z "$url" ]; then
         return 0
     fi
 
@@ -138,14 +138,14 @@ _verify_models_loaded() {
 
     # POSIX 호환 방식으로 배열에 데이터 할당 (mapfile 대신 while read 사용)
     while IFS= read -r model; do
-        [[ -n "$model" ]] && configured_models+=("$model")
+        [ -n "$model" ] && configured_models+=("$model")
     done < <(_get_configured_models)
 
     while IFS= read -r model; do
-        [[ -n "$model" ]] && loaded_models+=("$model")
+        [ -n "$model" ] && loaded_models+=("$model")
     done < <(_get_loaded_models)
 
-    if [[ ${#loaded_models[@]} -eq 0 ]]; then
+    if [ "${#loaded_models[@]}" -eq 0 ]; then
         ux_error "로드된 모델이 없습니다"
         return 1
     fi
@@ -157,13 +157,13 @@ _verify_models_loaded() {
     for model in "${configured_models[@]}"; do
         local found=false
         for loaded in "${loaded_models[@]}"; do
-            if [[ "$loaded" == "$model" ]]; then
+            if [ "$loaded" = "$model" ]; then
                 found=true
                 break
             fi
         done
 
-        if [[ "$found" == "true" ]]; then
+        if [ "$found" = "true" ]; then
             ux_success "$model"
         else
             ux_error "$model (로드 실패)"
@@ -172,7 +172,7 @@ _verify_models_loaded() {
     done
 
     ux_info ""
-    if [[ "$all_loaded" == true ]]; then
+    if [ "$all_loaded" = true ]; then
         ux_success "모든 모델이 정상적으로 로드되었습니다!"
         return 0
     else
@@ -204,7 +204,7 @@ litellm_start() {
     local max_attempts=15
     local attempt=0
 
-    while [[ $attempt -lt $max_attempts ]]; do
+    while [ "$attempt" -lt "$max_attempts" ]; do
         sleep 2
         if _check_litellm_health; then
             ux_success "LiteLLM 응답 확인"
@@ -284,7 +284,7 @@ litellm_models() {
     models=$(curl -s "${LITELLM_URL}/models" \
         -H "Authorization: Bearer ${LITELLM_API_KEY}" 2>/dev/null)
 
-    if [[ -z "$models" ]]; then
+    if [ -z "$models" ]; then
         ux_error "모델 목록을 조회할 수 없습니다"
         return 1
     fi
@@ -303,7 +303,7 @@ litellm_test() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) litellm_help basic; return 0 ;; esac
     # 매개변수 검증
-    if [[ $# -eq 0 ]]; then
+    if [ $# -eq 0 ]; then
         ux_header "LiteLLM 모델 테스트"
         ux_section "사용법"
         ux_info ""
@@ -401,7 +401,7 @@ EOF
     local content
     content=$(echo "$response" | jq -r '.choices[0].message.content // empty' 2>/dev/null)
 
-    if [[ -z "$content" ]]; then
+    if [ -z "$content" ]; then
         ux_warning "응답을 수신했지만 내용이 비어있습니다"
         ux_info ""
         ux_section "원본 응답"
