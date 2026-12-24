@@ -314,6 +314,16 @@ my unstaged edit" ]
     _assert_tracked_rc_clean
 }
 
+@test "install: a revert that cannot be written keeps the snapshot and names it" {
+    [ "$(id -u)" -ne 0 ] || skip "root ignores file permission bits"
+    _part2_stubs 'chmod 444 "${HOME}/dots/main.bash"'
+    _tracked_rc_links
+    TMPDIR="${HOME}" run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "could not revert the installer's edit to ~/.bashrc"
+    [ "$(cat "${HOME}"/tmp.*/.bashrc)" = "bash main" ]
+}
+
 @test "install: an rc change that is not a plain append is left alone, with a warning" {
     # git pull in the main checkout mid-install, say: restoring would undo it.
     _part2_stubs 'printf "rewritten\n" > "${HOME}/dots/main.bash"'
