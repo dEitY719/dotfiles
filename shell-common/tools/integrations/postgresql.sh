@@ -117,13 +117,9 @@ _generate_pg_service_conf() {
     for entry in "${services[@]}"; do
         read -r svc db user pass <<<"$entry"
         # Sanitize service name to prevent config corruption
-        case "$svc" in
-        '' | *[!a-zA-Z0-9_-]*) ;;
-        *)
-            printf '[%s]\nhost=%s\nport=%s\ndbname=%s\nuser=%s\npassword=%s\n\n' \
-                "$svc" "$DEFAULT_HOST" "$DEFAULT_PORT" "$db" "$user" "$pass" >>"$PGSERVICE_CONF"
-            ;;
-        esac
+        case "$svc" in '' | *[!a-zA-Z0-9_-]*) continue ;; esac
+        printf '[%s]\nhost=%s\nport=%s\ndbname=%s\nuser=%s\npassword=%s\n\n' \
+            "$svc" "$DEFAULT_HOST" "$DEFAULT_PORT" "$db" "$user" "$pass" >>"$PGSERVICE_CONF"
     done
 }
 
