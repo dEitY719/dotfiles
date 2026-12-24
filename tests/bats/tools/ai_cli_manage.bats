@@ -294,6 +294,7 @@ CURL
 #!/bin/sh
 while [ "$1" != -o ]; do shift; done
 cat > "$2" <<'INSTALLER'
+printf '%s\n' "$*" > "$HOME/installer-args"
 printf '\nexport PATH=hermes\n' >> "$HOME/.bashrc"
 printf '#!/bin/sh\necho Hermes-test\n' > "$HOME/.local/bin/hermes"
 chmod +x "$HOME/.local/bin/hermes"
@@ -303,6 +304,8 @@ CURL
     run bash "$SCRIPT" hermes install -y
     assert_success
     assert_output --partial "reverted the installer's edit to ~/.bashrc"
+    assert_output --partial "export PATH=hermes"
+    [ "$(cat "$HOME/installer-args")" = "--non-interactive" ]
     [ "$(cat "$HOME/main.bash")" = tracked ]
     [ -L "$HOME/.bashrc" ]
 }
