@@ -346,8 +346,12 @@ psql_del() {
 
     # Remove from file (using temp file for safety)
     # Compare the name as a string: as a regex, "a.b" would also delete "axb".
-    name="$svc_name" awk '($1 "") != ENVIRON["name"]' "$PG_SERVICES_FILE" >"${PG_SERVICES_FILE}.tmp" &&
-        cat "${PG_SERVICES_FILE}.tmp" >"$PG_SERVICES_FILE"
+    # umask: the copy holds passwords.
+    if ! (umask 077 && name="$svc_name" awk '($1 "") != ENVIRON["name"]' "$PG_SERVICES_FILE" >"${PG_SERVICES_FILE}.tmp") ||
+        ! cat "${PG_SERVICES_FILE}.tmp" >"$PG_SERVICES_FILE"; then
+        ux_error "Could not update $PG_SERVICES_FILE"
+        return 1
+    fi
     rm "${PG_SERVICES_FILE}.tmp"
     chmod 0600 "$PG_SERVICES_FILE"
 
@@ -705,6 +709,13 @@ psql_sync() {
         if [ "$already_tracked" = "true" ]; then
             continue
         fi
+
+        # Such a name gets no psql_ alias and no pg_service.conf entry.
+        case "$db" in *[!a-zA-Z0-9_-]*)
+            ux_warning "Skipped '$db': only letters, digits, _ and - work as a service name."
+            continue
+            ;;
+        esac
 
         found_new=true
         ux_section "Found untracked database: ${UX_BOLD}$db${UX_RESET}"

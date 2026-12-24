@@ -118,7 +118,7 @@ _step_print_detail() {
 
 # step_run <label> <critical|optional> <cmd...>
 step_run() {
-    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    # No zsh compat guard: sh emulation would leak into the step command and hooks.
     local label="$1" level="$2" rc=0 t0 dt d miss="" warns suffix="" is_path=0
     shift 2
     if [ "${1#*/}" != "$1" ]; then is_path=1; fi
