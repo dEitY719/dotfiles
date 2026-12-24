@@ -1,7 +1,7 @@
 #!/bin/bash
 # shell-common/tools/custom/install_sops_age.sh
-# Install sops + age globally (issue #1833). Explicit call only: never wired
-# into install.sh/setup.sh, since placing the private key is manual anyway.
+# Install sops + age globally (issue #1833). Root setup.sh runs it on public PCs
+# when either tool is missing (#2343); placing the private key stays manual.
 #
 # Order: already installed -> print versions, exit 0 (no changes)
 #        mise present       -> mise use -g sops@<pin> age@<pin>

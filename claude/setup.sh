@@ -753,7 +753,8 @@ _phase_verify() {
     if command -v jq >/dev/null 2>&1 &&
         ! jq -e '.plugins | has("skills-map@claudecode-mods") and has("cache-watch@claudecode-mods")' \
             "$HOME/.claude-shared/plugins/installed_plugins.json" >/dev/null 2>&1; then
-        log_warning "claudecode-mods 플러그인 미설치 — claude/plugin/restore.sh 실행 (skills-map·cache-watch, #2502)"
+        # 루트 setup.sh 는 뒤의 plugins 스텝에서 복원하고 남은 누락을 알린다 (#2343 F-8).
+        log_info "claudecode-mods 플러그인 미설치 — claude/plugin/restore.sh 실행 (skills-map·cache-watch, #2502)"
     fi
 
     # OpenCode / Codex / Gemini / agy / Hermes entry-level 합성은
