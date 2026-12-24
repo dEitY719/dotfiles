@@ -240,7 +240,7 @@ ux_spinner() {
 # Run a command with spinner
 # Usage: ux_with_spinner "Message" command args...
 ux_with_spinner() {
-    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    # No zsh compat guard: sh emulation would leak into the caller's command.
     local message="$1"
     shift
     local cmd="$*"
@@ -281,7 +281,7 @@ ux_with_spinner() {
 # Run a command with a Python-based Rich progress bar or a basic spinner fallback
 # Usage: ux_with_progress "Message" command args...
 ux_with_progress() {
-    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    # No zsh compat guard: see ux_with_spinner.
     local message="$1"
     shift
     local cmd="$*"
@@ -327,6 +327,7 @@ ux_confirm() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local prompt="$1"
     local default="${2:-n}"
+    local response
 
     if [ "$default" = "y" ]; then
         printf "%s❓%s %s [Y/n]: " "${UX_WARNING}" "${UX_RESET}" "$prompt" >&2
@@ -629,6 +630,7 @@ ux_filter_logs() {
     local color_warn="${UX_WARNING}"
     local color_info="${UX_INFO}"
     local reset="${UX_RESET}"
+    local line
 
     while IFS= read -r line; do
         if echo "$line" | grep -q "ERROR"; then
