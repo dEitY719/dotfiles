@@ -202,15 +202,20 @@ case "$action" in
             esac
         fi
         confirm "Run the official $label installer?" || exit 1
+        # The option loop above consumed "$@"; reuse it for the installer's flags.
         run=run_remote_installer
-        [ "$tool" != hermes ] || run=run_remote_installer_keep_rc
-        if [ "$tool" = opencode ]; then
-            PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" run_remote_installer "$url" --no-modify-path || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
-        elif [ "$tool" = hermes ] && [ "$yes" = 1 ]; then
-            PATH="$HOME/.local/bin:$PATH" "$run" "$url" --non-interactive || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
-        else
-            PATH="$HOME/.local/bin:$PATH" "$run" "$url" || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
-        fi
+        install_path="$HOME/.local/bin:$PATH"
+        case "$tool" in
+            opencode)
+                install_path="$HOME/.opencode/bin:$install_path"
+                set -- --no-modify-path
+                ;;
+            hermes)
+                run=run_remote_installer_keep_rc
+                [ "$yes" = 0 ] || set -- --non-interactive
+                ;;
+        esac
+        PATH="$install_path" "$run" "$url" "$@" || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
         version=$(verify_installed_binary "$bin" 2>&1) || { ux_error "Installed executable is not runnable: $bin"; exit 1; }
         if [ -n "$npm_package" ]; then
             npm uninstall -g "$npm_package" || { ux_error "Standalone installed but npm cleanup failed."; exit 1; }
