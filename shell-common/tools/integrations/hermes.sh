@@ -30,6 +30,7 @@ alias hermes-skill-install='hermes_skill_install'
 # The SSRF bypass covers the whole call, redirects included — only feed it
 # URLs from the GHES you trust.
 hermes_skill_install() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local _hsi_arg _hsi_host="" _hsi_bundle _hsi_ghes
     for _hsi_arg in "$@"; do
         case "$_hsi_arg" in

@@ -114,6 +114,7 @@ _agent_prompt_suffix() {
 # yolo command (see _gwt_yolo_command).
 # ============================================================================
 _agent_launch_cmd() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local cmd
     cmd=$(_gwt_yolo_command "$1" "${2-}") || return 1
     printf '%s%s\n' "$cmd" "$(_agent_prompt_suffix "$1" "${3-0}" "${4-}")"
