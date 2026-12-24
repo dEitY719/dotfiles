@@ -33,6 +33,7 @@ fi
 # HELP_CATEGORY_MEMBERS[category] once and fills the HELP_COMMAND_TO_CATEGORY
 # reverse map; category pages sort members, so load order does not matter.
 _register_help() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local func_name="$1"
     local description="$2"
     local category="${3-}"
