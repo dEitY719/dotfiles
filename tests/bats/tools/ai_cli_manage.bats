@@ -287,6 +287,26 @@ CURL
     cmp "$DOTFILES_ROOT/hermes/sitecustomize.py" "$HOME/.hermes/tools/python-test/lib/python3.13/sitecustomize.py"
 }
 
+@test "Hermes install reverts lines the installer appends through a symlinked rc file" {
+    printf 'tracked\n' > "$HOME/main.bash"
+    ln -s "$HOME/main.bash" "$HOME/.bashrc"
+    cat > "$HOME/bin/curl" <<'CURL'
+#!/bin/sh
+while [ "$1" != -o ]; do shift; done
+cat > "$2" <<'INSTALLER'
+printf '\nexport PATH=hermes\n' >> "$HOME/.bashrc"
+printf '#!/bin/sh\necho Hermes-test\n' > "$HOME/.local/bin/hermes"
+chmod +x "$HOME/.local/bin/hermes"
+INSTALLER
+CURL
+    chmod +x "$HOME/bin/curl"
+    run bash "$SCRIPT" hermes install -y
+    assert_success
+    assert_output --partial "reverted the installer's edit to ~/.bashrc"
+    [ "$(cat "$HOME/main.bash")" = tracked ]
+    [ -L "$HOME/.bashrc" ]
+}
+
 @test "Claude uninstall removes managed versions and preserves user data" {
     mkdir -p "$HOME/.local/share/claude/versions" "$HOME/.claude/projects"
     printf '#!/bin/sh\necho 1.0\n' > "$HOME/.local/share/claude/versions/1.0"

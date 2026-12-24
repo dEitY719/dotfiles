@@ -202,12 +202,14 @@ case "$action" in
             esac
         fi
         confirm "Run the official $label installer?" || exit 1
+        run=run_remote_installer
+        [ "$tool" != hermes ] || run=run_remote_installer_keep_rc
         if [ "$tool" = opencode ]; then
             PATH="$HOME/.opencode/bin:$HOME/.local/bin:$PATH" run_remote_installer "$url" --no-modify-path || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
         elif [ "$tool" = hermes ] && [ "$yes" = 1 ]; then
-            PATH="$HOME/.local/bin:$PATH" run_remote_installer "$url" --non-interactive || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
+            PATH="$HOME/.local/bin:$PATH" "$run" "$url" --non-interactive || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
         else
-            PATH="$HOME/.local/bin:$PATH" run_remote_installer "$url" || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
+            PATH="$HOME/.local/bin:$PATH" "$run" "$url" || { ux_error "Installer failed; check the network, proxy or approved mirror."; exit 1; }
         fi
         version=$(verify_installed_binary "$bin" 2>&1) || { ux_error "Installed executable is not runnable: $bin"; exit 1; }
         if [ -n "$npm_package" ]; then

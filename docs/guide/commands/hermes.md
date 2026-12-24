@@ -35,14 +35,15 @@
 
 - hermes-status / hermes-install / hermes-update / hermes-uninstall
 - 관리 명령은 --help, --dry-run, -y 지원; 삭제 시 사용자 데이터 보존
-- 공식 설치: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
+- 공식 설치: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash (추적 rc 파일을 수정하므로 비권장)
 - dotfiles 경유(권장): ./setup.sh 또는 ./hermes/setup.sh — 멱등, 이미 설치돼 있으면 스킵
+- 설치 후 초기 설정은 직접: hermes setup (dotfiles 경유 설치는 --non-interactive)
 - 확인: hermes --version · hermes doctor (alias hermes-doctor)
 **./hermes/setup.sh 가 하는 일 (6단계)**
 
 - **Part** — 동작 — 실패 정책
 - **1** — hermes/config.yaml → ~/.hermes/config.yaml 1회 복사 — hard-fail
-- **2** — 공식 install.sh 실행 (설치돼 있으면 스킵) — soft-fail
+- **2** — 공식 install.sh --non-interactive 실행 (설치돼 있으면 스킵), rc 심링크 수정은 되돌림 — soft-fail
 - **3** — llm_endpoint.local.sh 읽어 base_url/api_key 주입 — soft-fail, 옵션
 - **4** — agent-browser npm 의존성 설치 — soft-fail, 옵션
 - **5** — root CA 를 Chromium NSS 저장소에 임포트 — soft-fail, 옵션

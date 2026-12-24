@@ -143,7 +143,10 @@ _hermes_install_cli() {
 	# file with bash -- see lib/install_helpers.sh for why both matter (#1801).
 	# This is also the one step that reaches the public internet, so a
 	# proxied/offline machine fails here too — say what to retry and move on.
-	if run_remote_installer "${HERMES_INSTALL_URL}"; then
+	# --non-interactive: the installer otherwise ends in `hermes setup </dev/tty`,
+	# an unseen question under step_run that waits forever (#2340). It appends to
+	# the rc files whatever its flags, hence the _keep_rc variant.
+	if run_remote_installer_keep_rc "${HERMES_INSTALL_URL}" --non-interactive; then
 		if command -v hermes >/dev/null 2>&1; then
 			ux_success "installed: $(hermes --version 2>&1 | head -1)"
 		else
@@ -151,9 +154,12 @@ _hermes_install_cli() {
 			# picked up before the install ran; a new shell resolves it.
 			ux_success "installer finished — open a new shell so PATH picks up hermes"
 		fi
+		# ux_warning, not ux_info: only warnings survive step_run's summary mode.
+		ux_warning "Hermes initial setup is not done — run it yourself: hermes setup"
+		ux_bullet "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
 	else
 		ux_warning "Hermes CLI install failed (network or proxy is the usual cause)"
-		ux_bullet "Retry: curl -fsSL ${HERMES_INSTALL_URL} | bash"
+		ux_bullet "Retry: ./hermes/setup.sh"
 		ux_bullet "Details: hermes-help install"
 	fi
 
