@@ -102,9 +102,10 @@ echo ""
 
 # 대상 디렉토리 확인
 if [[ ! -d "$(dirname "$VSCODE_SETTINGS_PATH")" ]]; then
-    log_error "VS Code 설정 디렉토리를 찾을 수 없습니다"
-    log_info "VS Code를 한 번 실행한 후 다시 시도하세요"
-    exit 1
+    # 쓰지 않는 PC 는 실패가 아니다 (#2343 F-9). 이 문구는 루트 setup.sh 의 _step_digest 가 읽는다.
+    log_info "VS Code 설정 디렉토리가 없어 건너뜁니다"
+    log_info "VS Code 를 설치했다면 한 번 실행한 후 다시 시도하세요"
+    exit 0
 fi
 
 # VS Code 설정 파일들의 경로 결정

@@ -247,8 +247,8 @@ _assert_tracked_rc_clean() {
     run bash "${HERMES_SETUP}"
     assert_success
     assert_output --partial "run it yourself: hermes setup"
-    # A warning line, because step_run hides everything else in summary mode.
-    assert_output --partial "⚠"
+    # Optional, so info (#2343 F-9); root setup.sh's _step_digest keeps it visible.
+    refute_output --partial "⚠"
 }
 
 @test "install: an already-installed hermes gets no hermes setup prompt" {
