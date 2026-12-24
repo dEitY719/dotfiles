@@ -35,6 +35,7 @@ run_remote_installer() (
 # other change is somebody's real edit (a pull during a long install): warn only.
 # Content rather than git state (cf. install_agy.sh): a target with uncommitted
 # edits still gets reverted, without running git in the main checkout.
+# The rc list covers every POSIX rc file the Hermes installer writes.
 run_remote_installer_keep_rc() (
     local snapshot rc
     snapshot=$(mktemp -d) || {
@@ -54,15 +55,18 @@ run_remote_installer_keep_rc() (
 )
 
 _restore_rc_files() {
-    local snapshot="$1" rc size keep=""
+    local snapshot="$1" rc size added keep=""
     for rc in .bashrc .bash_profile .bash_login .profile .zshrc .zprofile; do
         [ -f "$snapshot/$rc" ] || continue
         cmp -s "$snapshot/$rc" "$HOME/$rc" && continue
         size=$(wc -c <"$snapshot/$rc")
         if head -c "$((size))" "$HOME/$rc" | cmp -s - "$snapshot/$rc"; then
+            # Print what goes: another writer's append looks the same as the installer's.
+            added=$(tail -c "+$((size + 1))" "$HOME/$rc")
             # `>` writes through the symlink; cp/mv could replace it.
             if cat "$snapshot/$rc" >"$HOME/$rc"; then
-                ux_warning "reverted the installer's edit to ~/$rc (tracked file; PATH is managed by shell-common/env/path.sh)"
+                ux_warning "reverted the installer's edit to ~/$rc (symlinked rc file; PATH is managed by shell-common/env/path.sh)"
+                ux_info "removed from ~/$rc: $added"
             else
                 # A partial write truncates the target: this is then the only copy.
                 keep=1
