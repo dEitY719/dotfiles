@@ -71,6 +71,7 @@ STEP_FAILED=()
 
 # Deciseconds since epoch into _STEP_NOW_DS (bash 5 EPOCHREALTIME; whole seconds otherwise).
 _step_now_ds() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local t="${EPOCHREALTIME:-$SECONDS.0}" f
     t="${t/,/.}"
     f="${t#*.}"
@@ -78,6 +79,7 @@ _step_now_ds() {
 }
 
 step_init() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local prefix="$1"
     STEP_VERBOSE="${2:-0}"
     STEP_LOG=/dev/null
@@ -99,6 +101,7 @@ step_init() {
 # _step_print_detail — STEP_DETAIL as ux_detail lines, at most STEP_DETAIL_MAX;
 # an overflow replaces the last slot with "... 외 N개" (N = items not shown).
 _step_print_detail() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local max="$STEP_DETAIL_MAX" items=() line i shown
     case "$max" in '' | *[!0-9]*) max=10 ;; esac
     # 10#: "08" is not an octal error; "00" is 0 and falls back like "0".
@@ -115,6 +118,7 @@ _step_print_detail() {
 
 # step_run <label> <critical|optional> <cmd...>
 step_run() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local label="$1" level="$2" rc=0 t0 dt d miss="" warns suffix="" is_path=0
     shift 2
     if [ "${1#*/}" != "$1" ]; then is_path=1; fi
@@ -189,6 +193,7 @@ step_run() {
 
 # step_summary <name>
 step_summary() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local name="$1" ok=$((STEP_TOTAL - ${#STEP_WARNED[@]} - ${#STEP_FAILED[@]}))
     if [ "$STEP_OUT" != /dev/null ]; then rm -f "$STEP_OUT"; fi
     ux_info ""
