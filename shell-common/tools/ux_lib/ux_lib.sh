@@ -111,6 +111,7 @@ unset -f _ux_tput_cap
 # Display a prominent header with box drawing
 # Usage: ux_header "My Title"
 ux_header() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local text="$1"
     local width=60
 
@@ -147,6 +148,7 @@ ux_header() {
 # Display a section header with underline
 # Usage: ux_section "Section Name"
 ux_section() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local title="$1"
     echo ""
     printf "%s%s%s%s\n" "${UX_BOLD}" "${UX_PRIMARY}" "$title" "${UX_RESET}"
@@ -189,6 +191,7 @@ ux_info() {
 # Display a step indicator
 # Usage: ux_step 1 "First step"
 ux_step() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local step_num="$1"
     local step_text="$2"
     printf "%s%s[%s]%s %s\n" "${UX_BOLD}" "${UX_PRIMARY}" "$step_num" "${UX_RESET}" "$step_text"
@@ -201,6 +204,7 @@ ux_step() {
 # Show a spinner while a background process runs
 # Usage: ux_spinner <pid> "Loading message"
 ux_spinner() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local pid=$1
     local message="${2:-Processing}"
     local delay=0.1
@@ -236,6 +240,7 @@ ux_spinner() {
 # Run a command with spinner
 # Usage: ux_with_spinner "Message" command args...
 ux_with_spinner() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local message="$1"
     shift
     local cmd="$*"
@@ -276,6 +281,7 @@ ux_with_spinner() {
 # Run a command with a Python-based Rich progress bar or a basic spinner fallback
 # Usage: ux_with_progress "Message" command args...
 ux_with_progress() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local message="$1"
     shift
     local cmd="$*"
@@ -297,6 +303,7 @@ ux_with_progress() {
 # Simple progress dots (for lighter feedback)
 # Usage: ux_progress_dots <pid>
 ux_progress_dots() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local pid=$1
     while kill -0 "$pid" 2>/dev/null; do
         printf "."
@@ -317,6 +324,7 @@ ux_progress_dots() {
 # captures stdout (e.g., inside $(...)). Return value is conveyed via
 # exit code, so no stdout pollution either way.
 ux_confirm() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local prompt="$1"
     local default="${2:-n}"
 
@@ -343,6 +351,7 @@ ux_confirm() {
 # to stdout — that is the function's return value. Matches bash's own
 # `read -p` convention, which also routes the prompt to stderr.
 ux_input() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local prompt="$1"
     local pattern="${2:-.*}"
     local response
@@ -372,6 +381,7 @@ ux_input() {
 # Usage: result=$(ux_menu "Select option:" "Option 1" "Option 2" "Option 3")
 # Returns 0-based index or empty string if cancelled/failed
 ux_menu() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local title="$1"
     shift
     local menu_script="${UX_LIB_DIR}/ux_menu.py"
@@ -435,6 +445,7 @@ ux_menu() {
 # (Korean descriptions) cannot misalign anything.
 # Usage: ux_table_row "Column 1" "Column 2" "Column 3" ["Column 4"]
 ux_table_row() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local col1="$1"
     local col2="$2"
     local col3="${3:-}"
@@ -466,6 +477,7 @@ ux_table_row() {
 # Display table header
 # Usage: ux_table_header "Column 1" "Column 2" "Column 3" ["Column 4"]
 ux_table_header() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local col1="$1"
     local col2="$2"
     local col3="${3:-}"
@@ -513,6 +525,7 @@ ux_detail() {
 # Display a numbered item
 # Usage: ux_numbered 1 "First item"
 ux_numbered() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local num="$1"
     local text="$2"
     printf "  ${UX_PRIMARY}%2d.${UX_RESET} %s\n" "$num" "$text"
@@ -525,6 +538,7 @@ ux_numbered() {
 # Print a horizontal divider
 # Usage: ux_divider
 ux_divider() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local width="${1:-60}"
 
     printf "${UX_MUTED}%s${UX_RESET}\n" "$(printf '─%.0s' $(seq 1 "$width"))"
@@ -533,6 +547,7 @@ ux_divider() {
 # Print a thick divider
 # Usage: ux_divider_thick
 ux_divider_thick() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local width="${1:-60}"
 
     printf "${UX_MUTED}%s${UX_RESET}\n" "$(printf '═%.0s' $(seq 1 "$width"))"
@@ -572,6 +587,7 @@ ux_enable_error_trap() {
 # Check if command exists and show appropriate message
 # Usage: if ux_require "docker"; then ... fi
 ux_require() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local tool_name="$1"
     local msg="${2:-$tool_name is required but not installed}"
 
@@ -585,6 +601,7 @@ ux_require() {
 # Show usage help template
 # Usage: ux_usage "command_name" "arg1 arg2" "Description of command"
 ux_usage() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local cmd_name="$1"
     local args="$2"
     local description="${3:-}"
@@ -606,6 +623,7 @@ ux_usage() {
 # Filter logs and colorize based on keywords (ERROR, WARN, INFO)
 # Usage: some_command_producing_logs | ux_filter_logs "custom_pattern"
 ux_filter_logs() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local pattern="${1:-ERROR|WARN}" # Default pattern to highlight
     local color_error="${UX_ERROR}"
     local color_warn="${UX_WARNING}"
