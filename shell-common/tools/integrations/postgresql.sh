@@ -12,10 +12,10 @@ PG_SERVICES_FILE="$HOME/.config/pg_services.list"
 PGSERVICE_CONF="$HOME/.pg_service.conf"
 
 # Ensure config directory exists
-[[ -d "$(dirname "$PG_SERVICES_FILE")" ]] || mkdir -p "$(dirname "$PG_SERVICES_FILE")"
+[ -d "$(dirname "$PG_SERVICES_FILE")" ] || mkdir -p "$(dirname "$PG_SERVICES_FILE")"
 
 # Check if config file exists
-if [[ ! -f "$PG_SERVICES_FILE" ]]; then
+if [ ! -f "$PG_SERVICES_FILE" ]; then
     touch "$PG_SERVICES_FILE"
     chmod 0600 "$PG_SERVICES_FILE"
 fi
@@ -29,13 +29,13 @@ _pg_service_lines() {
 _load_services() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     services=()
-    if [[ -f "$PG_SERVICES_FILE" ]]; then
+    if [ -f "$PG_SERVICES_FILE" ]; then
         # bash/zsh 호환 방식으로 배열에 데이터 할당 (mapfile 대신 while read 사용).
-        # `|| [[ -n "$_line" ]]` 은 파일이 trailing newline 없이 끝나도 마지막
+        # `|| [ -n "$_line" ]` 은 파일이 trailing newline 없이 끝나도 마지막
         # 줄을 잃지 않게 한다 (마지막 read 는 실패를 리턴하지만 변수는 채운다).
         local _line
-        while IFS= read -r _line || [[ -n "$_line" ]]; do
-            [[ -n "$_line" ]] && services+=("$_line")
+        while IFS= read -r _line || [ -n "$_line" ]; do
+            [ -n "$_line" ] && services+=("$_line")
         done < <(_pg_service_lines)
     fi
 }
@@ -76,11 +76,13 @@ _validate_identifier() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local input="$1"
     local type="$2"
-    if ! [[ "$input" =~ ^[a-zA-Z0-9_]+$ ]]; then
+    case "$input" in
+    '' | *[!a-zA-Z0-9_]*)
         ux_error "Invalid $type: Use alphanumeric and underscore only."
         return 1
-    fi
-    if [[ ${#input} -gt 63 ]]; then
+        ;;
+    esac
+    if [ "${#input}" -gt 63 ]; then
         ux_error "$type exceeds 63 characters (PostgreSQL limit)."
         return 1
     fi
@@ -96,7 +98,7 @@ _sql_literal() {
 _check_password_strength() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local pwd="$1"
-    if [[ ${#pwd} -lt 8 ]]; then
+    if [ "${#pwd}" -lt 8 ]; then
         ux_warning "Password is less than 8 characters. Recommended: 12+ characters."
     fi
 }
@@ -115,10 +117,13 @@ _generate_pg_service_conf() {
     for entry in "${services[@]}"; do
         read -r svc db user pass <<<"$entry"
         # Sanitize service name to prevent config corruption
-        if [[ "$svc" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+        case "$svc" in
+        '' | *[!a-zA-Z0-9_-]*) ;;
+        *)
             printf '[%s]\nhost=%s\nport=%s\ndbname=%s\nuser=%s\npassword=%s\n\n' \
                 "$svc" "$DEFAULT_HOST" "$DEFAULT_PORT" "$db" "$user" "$pass" >>"$PGSERVICE_CONF"
-        fi
+            ;;
+        esac
     done
 }
 
@@ -126,7 +131,7 @@ _register_aliases() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     # Clean old aliases (Exclude core commands)
     local old_aliases
-    if [[ -n "$BASH_VERSION" ]]; then
+    if [ -n "$BASH_VERSION" ]; then
         # Nuclear option: Chain simple greps to avoid any regex/parenthesis parsing issues in $(...)
         old_aliases=$(declare -F | awk '{print $3}' | grep '^psql_' |
             grep -v 'psql_add' |
@@ -155,7 +160,7 @@ _register_aliases() {
 # Initial Load
 # (The file-level guard at the top already restricts loading to
 #  interactive shells or DOTFILES_FORCE_INIT=1 contexts.)
-if [[ -f "$PG_SERVICES_FILE" ]]; then
+if [ -f "$PG_SERVICES_FILE" ]; then
     _generate_pg_service_conf
     _register_aliases
 fi
@@ -183,7 +188,7 @@ psql_add() {
         printf "%s❯%s Alias name: " "${UX_PRIMARY}" "${UX_RESET}"
         read -r svc_name
 
-        if [[ -z "$svc_name" ]]; then
+        if [ -z "$svc_name" ]; then
             ux_error "Alias is required."
             continue
         fi
@@ -219,7 +224,7 @@ psql_add() {
         printf "%s❯%s Enter Password: " "${UX_PRIMARY}" "${UX_RESET}"
         read -r -s db_pass
         ux_info ""
-        if [[ -z "$db_pass" ]]; then
+        if [ -z "$db_pass" ]; then
             ux_error "Password is required."
             continue
         fi
@@ -244,7 +249,7 @@ psql_add() {
 # List all configured services
 psql_list() {
     ux_header "Configured PostgreSQL Services"
-    if [[ ${#services[@]} -eq 0 ]]; then
+    if [ "${#services[@]}" -eq 0 ]; then
         ux_info "No services configured."
         return 0
     fi
@@ -267,17 +272,17 @@ psql_del() {
     local selection
     local dry_run=false
 
-    if [[ "${1:-}" == "--dry-run" ]]; then
+    if [ "${1:-}" = "--dry-run" ]; then
         dry_run=true
     fi
 
-    if [[ ! -f "$PG_SERVICES_FILE" ]]; then
+    if [ ! -f "$PG_SERVICES_FILE" ]; then
         ux_error "Config file not found: $PG_SERVICES_FILE"
         return 1
     fi
 
     ux_header "Delete PostgreSQL Service"
-    if [[ ${#services[@]} -eq 0 ]]; then
+    if [ "${#services[@]}" -eq 0 ]; then
         ux_warning "No services configured."
         return 0
     fi
@@ -294,8 +299,10 @@ psql_del() {
     printf "%s❯%s Select number to delete (or 'q' to quit): " "${UX_WARNING}" "${UX_RESET}"
     read -r selection
 
-    if [[ "$selection" == "q" ]]; then return 0; fi
-    if ! [[ "$selection" =~ ^[0-9]+$ ]] || [[ "$selection" -ge "${#services[@]}" ]]; then
+    if [ "$selection" = "q" ]; then return 0; fi
+    # 5+ digits is out of range too, and may overflow the shell's integer compare.
+    case "$selection" in *[!0-9]* | ?????*) selection="" ;; esac
+    if [ -z "$selection" ] || [ "$selection" -ge "${#services[@]}" ]; then
         ux_error "Invalid selection."
         return 1
     fi
@@ -307,7 +314,7 @@ psql_del() {
     ux_info "Selected: ${UX_BOLD}$svc_name${UX_RESET}"
 
     if ux_confirm "Also DROP DATABASE '$db_name' and USER '$db_user' from PostgreSQL?" "n"; then
-        if [[ "$dry_run" == "true" ]]; then
+        if [ "$dry_run" = "true" ]; then
             ux_info "[DRY RUN] Would terminate connections to '$db_name'"
             ux_info "[DRY RUN] Would DROP DATABASE '$db_name'"
             ux_info "[DRY RUN] Would DROP ROLE '$db_user'"
@@ -331,7 +338,7 @@ psql_del() {
         fi
     fi
 
-    if [[ "$dry_run" == "true" ]]; then
+    if [ "$dry_run" = "true" ]; then
         ux_info "[DRY RUN] Would remove '$svc_name' from $PG_SERVICES_FILE"
         return 0
     fi
@@ -368,7 +375,7 @@ _psql_user_help() {
 psql_user() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) _psql_user_help; return 0 ;; esac
-    if [[ $# -eq 0 ]]; then
+    if [ $# -eq 0 ]; then
         _psql_user_help
         return 0
     fi
@@ -384,11 +391,11 @@ psql_user() {
     create)
         local arg1="${1:-}"
         local arg2="${2:-}"
-        if [[ -z "$arg1" ]]; then
+        if [ -z "$arg1" ]; then
             printf "%s❯%s Enter new username: " "${UX_INFO}" "${UX_RESET}"
             read -r arg1
         fi
-        if [[ -z "$arg1" ]]; then return 1; fi
+        if [ -z "$arg1" ]; then return 1; fi
         _validate_identifier "$arg1" "Username" || return 1
 
         printf "%s❯%s Enter password for '%s': " "${UX_INFO}" "${UX_RESET}" "$arg1"
@@ -400,11 +407,11 @@ psql_user() {
         ;;
     delete)
         local arg1="${1:-}"
-        if [[ -z "$arg1" ]]; then
+        if [ -z "$arg1" ]; then
             printf "%s❯%s Enter username to DELETE: " "${UX_WARNING}" "${UX_RESET}"
             read -r arg1
         fi
-        if [[ -z "$arg1" ]]; then return 1; fi
+        if [ -z "$arg1" ]; then return 1; fi
         _validate_identifier "$arg1" "Username" || return 1
 
         if ux_confirm "Delete user '$arg1'?" "n"; then
@@ -414,7 +421,7 @@ psql_user() {
     rename)
         local arg1="${1:-}"
         local arg2="${2:-}"
-        if [[ -z "$arg1" || -z "$arg2" ]]; then
+        if [ -z "$arg1" ] || [ -z "$arg2" ]; then
             ux_info "Usage: psql_user rename <old_name> <new_name>"
             return 1
         fi
@@ -425,7 +432,7 @@ psql_user() {
     passwd)
         local arg1="${1:-}"
         local arg2="${2:-}"
-        if [[ -z "$arg1" ]]; then
+        if [ -z "$arg1" ]; then
             printf "%s❯%s Enter username: " "${UX_INFO}" "${UX_RESET}"
             read -r arg1
         fi
@@ -439,11 +446,11 @@ psql_user() {
         ;;
     attr)
         local arg1="${1:-}"
-        if [[ -z "$arg1" ]]; then
+        if [ -z "$arg1" ]; then
             printf "%s❯%s Enter username: " "${UX_INFO}" "${UX_RESET}"
             read -r arg1
         fi
-        if [[ -z "$arg1" ]]; then return 1; fi
+        if [ -z "$arg1" ]; then return 1; fi
         _validate_identifier "$arg1" "Username" || return 1
 
         ux_header "Modifying Attributes for '$arg1'"
@@ -487,7 +494,7 @@ _psql_db_help() {
 psql_db() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) _psql_db_help; return 0 ;; esac
-    if [[ $# -eq 0 ]]; then
+    if [ $# -eq 0 ]; then
         _psql_db_help
         return 0
     fi
@@ -503,18 +510,18 @@ psql_db() {
     create)
         local db_name="${1:-}"
         local owner_name="${2:-}"
-        if [[ -z "$db_name" ]]; then
+        if [ -z "$db_name" ]; then
             printf "%s❯%s Enter new DB name: " "${UX_INFO}" "${UX_RESET}"
             read -r db_name
         fi
-        if [[ -z "$db_name" ]]; then return 1; fi
+        if [ -z "$db_name" ]; then return 1; fi
         _validate_identifier "$db_name" "Database Name" || return 1
-        if [[ -n "$owner_name" ]]; then
+        if [ -n "$owner_name" ]; then
             _validate_identifier "$owner_name" "Owner" || return 1
         fi
 
         ux_info "Creating database '$db_name'..."
-        if [[ -n "$owner_name" ]]; then
+        if [ -n "$owner_name" ]; then
             _admin_sql "postgres" "CREATE DATABASE \"$db_name\" OWNER \"$owner_name\";" && ux_success "Success."
         else
             _admin_sql "postgres" "CREATE DATABASE \"$db_name\";" && ux_success "Success."
@@ -522,11 +529,11 @@ psql_db() {
         ;;
     delete)
         local db_name="${1:-}"
-        if [[ -z "$db_name" ]]; then
+        if [ -z "$db_name" ]; then
             printf "%s❯%s Enter DB name to DELETE: " "${UX_WARNING}" "${UX_RESET}"
             read -r db_name
         fi
-        if [[ -z "$db_name" ]]; then return 1; fi
+        if [ -z "$db_name" ]; then return 1; fi
         _validate_identifier "$db_name" "Database Name" || return 1
 
         if ux_confirm "Drop database '$db_name'?" "n"; then
@@ -538,7 +545,7 @@ psql_db() {
     grant)
         local db_name="${1:-}"
         local user_name="${2:-}"
-        if [[ -z "$db_name" || -z "$user_name" ]]; then
+        if [ -z "$db_name" ] || [ -z "$user_name" ]; then
             ux_info "Usage: psql_db grant <db_name> <user_name>"
             return 1
         fi
@@ -574,7 +581,7 @@ psql_bootstrap() {
     local password="${3:-}"
     local alias_name="${4:-$db_name}" # Default alias to db_name
 
-    if [[ -z "$db_name" || -z "$user_name" || -z "$password" ]]; then
+    if [ -z "$db_name" ] || [ -z "$user_name" ] || [ -z "$password" ]; then
         ux_usage "psql_bootstrap" "<db_name> <user_name> <password> [alias]" "Bootstrap new DB project"
         return 1
     fi
@@ -595,7 +602,7 @@ psql_bootstrap() {
     # Safe to interpolate $user_name because it is validated alphanumeric+underscore
     user_exists=$(_admin_sql "postgres" "SELECT 1 FROM pg_roles WHERE rolname='$user_name'" -tA)
 
-    if [[ "$user_exists" != "1" ]]; then
+    if [ "$user_exists" != "1" ]; then
         # _sql_literal escapes quotes; dollar-quoting broke on a password containing $$
         if _admin_sql "postgres" "CREATE USER \"$user_name\" WITH PASSWORD $(_sql_literal "$password");"; then
             user_created=true
@@ -617,13 +624,13 @@ psql_bootstrap() {
     local db_exists
     db_exists=$(_admin_sql "postgres" "SELECT 1 FROM pg_database WHERE datname='$db_name'" -tA)
 
-    if [[ "$db_exists" != "1" ]]; then
+    if [ "$db_exists" != "1" ]; then
         if _admin_sql "postgres" "CREATE DATABASE \"$db_name\" OWNER \"$user_name\";"; then
             :
         else
             ux_error "Failed to create database."
             # Rollback user if we just created it
-            if [[ "$user_created" == "true" ]]; then
+            if [ "$user_created" = "true" ]; then
                 ux_warning "Rolling back user '$user_name'..."
                 _admin_sql "postgres" "DROP ROLE \"$user_name\";"
             fi
@@ -675,10 +682,10 @@ psql_sync() {
     local all_dbs=()
     local _db_line
     # bash/zsh 호환 방식으로 배열에 데이터 할당 (mapfile 대신 while read 사용).
-    # `|| [[ -n "$_db_line" ]]` 은 trailing newline 없는 출력에서도 마지막
+    # `|| [ -n "$_db_line" ]` 은 trailing newline 없는 출력에서도 마지막
     # 행을 잃지 않게 한다.
-    while IFS= read -r _db_line || [[ -n "$_db_line" ]]; do
-        [[ -n "$_db_line" ]] && all_dbs+=("$_db_line")
+    while IFS= read -r _db_line || [ -n "$_db_line" ]; do
+        [ -n "$_db_line" ] && all_dbs+=("$_db_line")
     done < <(_admin_sql "postgres" "SELECT datname FROM pg_database WHERE datistemplate = false AND datname != 'postgres';" -tA)
 
     local found_new=false
@@ -693,7 +700,7 @@ psql_sync() {
             already_tracked=true
         fi
 
-        if [[ "$already_tracked" == "true" ]]; then
+        if [ "$already_tracked" = "true" ]; then
             continue
         fi
 
@@ -710,7 +717,7 @@ psql_sync() {
             read -r -s db_pass
             ux_info ""
 
-            if [[ -n "$db_pass" ]]; then
+            if [ -n "$db_pass" ]; then
                 printf "%s  %s  %s  %s\n" "$db" "$db" "$owner" "$db_pass" >>"$PG_SERVICES_FILE"
                 chmod 0600 "$PG_SERVICES_FILE"
                 ux_success "Added '$db' to config."
@@ -725,7 +732,7 @@ psql_sync() {
         ux_info ""
     done
 
-    if [[ "$found_new" == "false" ]]; then
+    if [ "$found_new" = "false" ]; then
         ux_success "All databases are already tracked in your config!"
     else
         # Final Reload
