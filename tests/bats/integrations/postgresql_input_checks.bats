@@ -80,3 +80,15 @@ b"
 no-bad
 pass=" ]
 }
+
+@test "psql_del reports a failed write and keeps the services file" {
+    _run_both 'mkdir -p "$PG_SERVICES_FILE.tmp"; printf "%s\n" 0 n | psql_del >/dev/null 2>&1; echo "rc=$?"; grep -c "^one " "$PG_SERVICES_FILE"'
+    [ "$output" = "rc=1
+1" ]
+}
+
+@test "psql_sync skips a database name that cannot be a service name" {
+    _run_both '_admin_sql() { echo my.db; }; psql_sync </dev/null'
+    assert_output --partial "Skipped 'my.db'"
+    refute_output --partial 'Found untracked'
+}
