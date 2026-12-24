@@ -145,6 +145,7 @@ alias git-lfs-install='git_lfs_install'
 # gsw stays bash-only: oh-my-zsh's git plugin (zsh/zshrc plugins=(git)) owns
 # gsw='git switch' in zsh, and this remote-tracking variant would replace it.
 gsw() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in -h | --help) git_help sync; return 0 ;; esac
     local remote_branch="$1"
     local local_branch="${remote_branch#*/}"

@@ -11,6 +11,7 @@ case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac
 
 # Strip trailing slashes: the comparison key that makes `.omo` == `.omo/`.
 _gitignore_pr_key() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local k="$1"
     while [ "${k%/}" != "$k" ]; do k="${k%/}"; done
     printf '%s\n' "$k"
@@ -25,6 +26,7 @@ _gitignore_pr_slug() {
 
 # F-5: origin/HEAD, then origin/main, then origin/master. Empty on failure.
 _gitignore_pr_default_branch() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local ref b
     ref="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null)"
     if [ -n "$ref" ]; then
@@ -51,6 +53,7 @@ _gitignore_pr_push_forbidden() {
 # Work done on the chore branch. The caller owns returning to the original
 # branch. Args: <root> <default> <branch> <repo> <added-newline-list> <title>
 _gitignore_pr_commit_push_pr() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local root="$1" def="$2" branch="$3" repo="$4" added="$5" title="$6"
     local gi="$root/.gitignore" out body
 
@@ -95,6 +98,7 @@ $(printf '%s\n' "$added" | sed 's/.*/- `&`/')"
 }
 
 gitignore_pr() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     case "${1:-}" in
         -h | --help | help)
             gitignore_pr_help
