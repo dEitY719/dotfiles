@@ -87,6 +87,15 @@ _line_len() {
     [[ "$output" == *'ERROR C:\new'* ]]
 }
 
+@test "ux_with_spinner and ux_with_progress run zsh functions with native arrays" {
+    local w
+    for w in ux_with_spinner ux_with_progress; do
+        # The python3 stub forces the spinner fallback: ux_progress.py uses /bin/sh.
+        run _run_ux zsh "python3() { return 1; }; f() { local -a a; a=(x y); [ \"\${a[1]}\" = x ]; }; $w Task f"
+        assert_success
+    done
+}
+
 @test "ux_input returns backslashes everywhere" {
     _assert_same_everywhere 'printf "%s\n" "C:\new" | ux_input "Path:" 2>/dev/null'
     [ "$output" = 'C:\new' ]

@@ -53,9 +53,30 @@ b"
 }
 
 @test "psql_del takes the last index and quits on q" {
-    _run_both "printf '%s\n' 1 n | psql_del --dry-run"
-    assert_output --partial "Would remove 'two-x'"
+    _run_both "printf '%s\n' 2 n | psql_del --dry-run"
+    assert_output --partial "Would remove 'bad.x'"
     _run_both "printf 'q\n' | psql_del --dry-run"
     refute_output --partial 'Selected:'
     refute_output --partial 'Invalid'
+}
+
+@test "psql_del reads a leading-zero selection as decimal" {
+    printf 's%s db u p\n' 0 1 2 3 4 5 6 7 8 9 10 >"$HOME/.config/pg_services.list"
+    _run_both "printf '%s\n' 010 n | psql_del --dry-run"
+    assert_output --partial "Would remove 's10'"
+    _run_both "printf '%s\n' 09 n | psql_del --dry-run"
+    assert_output --partial "Would remove 's9'"
+}
+
+@test "psql_del removes only the exact name, not regex matches" {
+    printf '%s\n' 'a.b db u p' 'axb db u p' >"$HOME/.config/pg_services.list"
+    _run_both "printf '%s\n' 0 n | psql_del >/dev/null 2>&1; cat \"\$PG_SERVICES_FILE\"; printf '%s\n' 'a.b db u p' 'axb db u p' >\"\$PG_SERVICES_FILE\""
+    [ "$output" = "axb db u p" ]
+}
+
+@test "loading defines no alias for unsafe names and leaks no password" {
+    _run_both 'command -v psql_one >/dev/null && echo one; command -v psql_bad.x >/dev/null || echo no-bad; echo "pass=${pass-}"'
+    [ "$output" = "one
+no-bad
+pass=" ]
 }
