@@ -4,7 +4,8 @@
 # install*.sh (issues #1801, #2145). Sourced by ../install*.sh after init.sh.
 #
 # run_remote_installer / verify_installed_binary print nothing, so they stay
-# usable without ux_lib. pkg_install reports through ux_info / ux_error, which
+# usable without ux_lib. run_remote_installer_keep_rc needs ux_warning (ux_lib).
+# pkg_install reports through ux_info / ux_error, which
 # init.sh always provides (ux_lib, or its own fallback) -- even under
 # DOTFILES_TEST_MODE=1 since #2144.
 
@@ -25,6 +26,52 @@ run_remote_installer() (
     bash "$installer" "$@" || rc=$?
     return "$rc"
 )
+
+# run_remote_installer_keep_rc <url> [installer-args...]
+# For an installer that appends to shell rc files with no opt-out (#2340). Ours
+# are symlinks into this repo, so the append lands on tracked files, and nothing
+# needs it: shell-common/env/path.sh owns PATH. Snapshot the symlinked rc files,
+# then take a pure append back off, also after a failure or an interrupt. Any
+# other change is somebody's real edit (a pull during a long install): warn only.
+# Content rather than git state (cf. install_agy.sh): a target with uncommitted
+# edits still gets reverted, without running git in the main checkout.
+run_remote_installer_keep_rc() (
+    local snapshot rc
+    snapshot=$(mktemp -d) || {
+        ux_warning "cannot snapshot rc files; installer not run"
+        return 1
+    }
+    trap '_restore_rc_files "$snapshot"' EXIT
+    trap 'exit 130' INT TERM
+    for rc in .bashrc .bash_profile .bash_login .profile .zshrc .zprofile; do
+        if [ -L "$HOME/$rc" ] && [ -f "$HOME/$rc" ] && ! cp "$HOME/$rc" "$snapshot/$rc"; then
+            rm -f -- "$snapshot/$rc" # a partial copy must never be restored
+            ux_warning "cannot snapshot ~/$rc; installer not run"
+            return 1
+        fi
+    done
+    run_remote_installer "$@"
+)
+
+_restore_rc_files() {
+    local snapshot="$1" rc size
+    for rc in .bashrc .bash_profile .bash_login .profile .zshrc .zprofile; do
+        [ -f "$snapshot/$rc" ] || continue
+        cmp -s "$snapshot/$rc" "$HOME/$rc" && continue
+        size=$(wc -c <"$snapshot/$rc")
+        if head -c "$((size))" "$HOME/$rc" | cmp -s - "$snapshot/$rc"; then
+            # `>` writes through the symlink; cp/mv could replace it.
+            if cat "$snapshot/$rc" >"$HOME/$rc"; then
+                ux_warning "reverted the installer's edit to ~/$rc (tracked file; PATH is managed by shell-common/env/path.sh)"
+            else
+                ux_warning "could not revert the installer's edit to ~/$rc; review it"
+            fi
+        else
+            ux_warning "rc file ~/$rc changed during the install and is not a plain append; left as is, review it"
+        fi
+    done
+    rm -rf -- "$snapshot"
+}
 
 # verify_installed_binary <path> [args...]   (default args: --version)
 # Succeeds (printing the output) only if the binary actually runs. Takes the
