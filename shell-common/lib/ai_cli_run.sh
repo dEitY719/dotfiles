@@ -543,9 +543,9 @@ _ai_cli_run() {
         # `@<file>` attaches the prompt, so no argv ceiling (#2575).
         # The prompt carries the whole diff, so no tool is needed.
         if ! _ai_cli_omp_no_tools_ok; then
-            echo "[WARN] --ai omp skipped: omp 19.2 or newer is required, older or unreadable version (older --no-tools keeps MCP and extension tools)" >"$_stderr_file"
+            echo "[WARN] --ai omp skipped: omp 19.2 or newer is required, installed version is older or unreadable" >"$_stderr_file"
             _rc=1
-        elif [ "$(wc -c <"$prompt_file")" -gt 5242880 ]; then
+        elif ! [ "$(wc -c <"$prompt_file")" -le 5242880 ]; then
             # omp swaps an @file over 5 MiB for a path-only stub and still exits 0.
             echo "[WARN] --ai omp skipped: prompt is over omp's 5 MiB @file limit" >"$_stderr_file"
             _rc=1
