@@ -160,11 +160,22 @@ _claude_account_auth_kind() {
 # an account name vetted by _claude_resolve_account, so injection is not
 # a concern.
 _claude_expected_email() {
-    _ceeem_acct="$1"
-    # '-' is not legal in a variable name: ${VAR_work-eng:-} would print
-    # work's email, or "eng:-".
-    case "$_ceeem_acct" in '' | *-*) return 0 ;; esac
-    eval "echo \"\${CLAUDE_ACCOUNT_EMAIL_${_ceeem_acct}:-}\""
+    _ceeem_var=$(_claude_expected_email_var "$1")
+    [ -n "$_ceeem_var" ] || return 0
+    eval "echo \"\${${_ceeem_var}:-}\""
+}
+
+# _claude_expected_email_var <account-name> — the variable holding that email.
+# Nothing for a name with '-', which is not legal in a variable name:
+# ${VAR_work-eng:-} would print work's email, or "eng:-".
+_claude_expected_email_var() {
+    case "$1" in '' | *-*) return 0 ;; esac
+    printf 'CLAUDE_ACCOUNT_EMAIL_%s\n' "$1"
+}
+
+# _claude_actual_email <config-dir> — signed-in oauth email, empty when unknown.
+_claude_actual_email() {
+    jq -r '.oauthAccount?.emailAddress? // empty' "$1/.claude.json" 2>/dev/null
 }
 
 # _claude_validate_login — expected ↔ actual oauth email check (issue #300-B).
@@ -191,7 +202,7 @@ _claude_validate_login() {
     [ -f "$_cvl_json" ] || return 0
     command -v jq >/dev/null 2>&1 || return 0
 
-    _cvl_actual=$(jq -r '.oauthAccount?.emailAddress? // empty' "$_cvl_json" 2>/dev/null)
+    _cvl_actual=$(_claude_actual_email "$_cvl_dir")
     [ -n "$_cvl_actual" ] || return 0
     [ "$_cvl_expected" = "$_cvl_actual" ] && return 0
 
