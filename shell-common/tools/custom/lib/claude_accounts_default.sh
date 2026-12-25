@@ -135,13 +135,11 @@ claude_accounts_login() {
         return 1
     fi
     _cal_store="${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON}/env/claude.local.sh}"
-    _cal_var="CLAUDE_ACCOUNT_EMAIL_$1"
-    # '-' is legal in an account name but not in a variable name.
-    case "$1" in *-*) _cal_var="" ;; esac
+    _cal_var=$(_claude_expected_email_var "$1")
     _cal_email="${2:-}"
     if [ -z "$_cal_email" ] && [ -n "$_cal_var" ]; then
         # the store first: this shell's exported value goes stale after a login
-        _cal_email=$(sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}${_cal_var}=[\"']\{0,1\}\([^\"'#[:space:]]*\).*/\2/p" "$_cal_store" 2>/dev/null | tail -n 1)
+        _cal_email=$(_claude_local_export_read "$_cal_var" "$_cal_store")
         # "$VAR" is not evaluated by sed: take the shell's expanded value
         case "$_cal_email" in '' | *'$'* | *'`'*) _cal_email=$(_claude_expected_email "$1") ;; esac
     fi
@@ -168,7 +166,7 @@ claude_accounts_login() {
         ux_error "Login failed; expected email not changed"
         return 1
     fi
-    _cal_actual=$(jq -r '.oauthAccount?.emailAddress? // empty' "$_cal_dir/.claude.json" 2>/dev/null)
+    _cal_actual=$(_claude_actual_email "$_cal_dir")
     if [ "$(printf '%s' "$_cal_actual" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$_cal_email" | tr '[:upper:]' '[:lower:]')" ]; then
         ux_warning "'$1' is now signed in as '${_cal_actual:-unknown}', not $_cal_email; expected email not changed"
         ux_info "Sign out of that Google account in the browser, then run this again."
@@ -176,8 +174,7 @@ claude_accounts_login() {
     fi
     for _cal_other in $(_claude_resolve_account --list); do
         [ "$_cal_other" != "$1" ] || continue
-        _cal_json="$(_claude_resolve_account "$_cal_other")/.claude.json"
-        if [ "$(jq -r '.oauthAccount?.emailAddress? // empty' "$_cal_json" 2>/dev/null)" = "$_cal_actual" ]; then
+        if [ "$(_claude_actual_email "$(_claude_resolve_account "$_cal_other")")" = "$_cal_actual" ]; then
             ux_warning "'$_cal_other' uses $_cal_actual too: both share one subscription limit"
         fi
     done

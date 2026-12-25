@@ -358,13 +358,14 @@ claude_accounts_list() {
     if [ -n "${ZSH_VERSION:-}" ]; then
         emulate -L sh
     fi
+    _cal_mode=$(_dotfiles_setup_mode_accounts)
     for _cal_acct in $(_claude_resolve_account --list); do
-        if [ "$(_dotfiles_setup_mode_accounts)" = "single" ]; then
+        if [ "$_cal_mode" = "single" ]; then
             _cal_dir="$HOME/.claude"
         else
             _cal_dir=$(_claude_resolve_account "$_cal_acct")
         fi
-        _cal_email=$(jq -r '.oauthAccount?.emailAddress? // empty' "$_cal_dir/.claude.json" 2>/dev/null)
+        _cal_email=$(_claude_actual_email "$_cal_dir")
         ux_table_row "$_cal_acct" "${_cal_email:--}"
     done
 }

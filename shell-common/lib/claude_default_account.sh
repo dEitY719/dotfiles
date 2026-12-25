@@ -54,11 +54,17 @@ _claude_default_account_write() {
     _claude_local_export_write CLAUDE_DEFAULT_ACCOUNT "$1" "${2:-}"
 }
 
+# Raw value of the last active assignment: $1 = name, $2 = store file.
+# Parsed, not evaluated: "$VAR" comes back literally.
+_claude_local_export_read() {
+    sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}${1}=[\"']\{0,1\}\([^\"'#[:space:]]*\).*/\2/p" "$2" 2>/dev/null | tail -n 1
+}
+
 # Same store, any variable: $1 = name, $2 = value, $3 = store file (optional).
 # Writes the value unquoted, so the caller must have validated both.
 _claude_local_export_write() {
     _cdaw_var="$1"
-    _cdaw_name="$2"
+    _cdaw_val="$2"
     _cdaw_f="${3:-${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}/env/claude.local.sh}}"
     # shortcut: readlink -f is not POSIX (GNU, BSD/macOS 12.3+); without it a
     # symlinked store is replaced by a regular file. Upgrade if older hosts matter.
@@ -74,7 +80,7 @@ _claude_local_export_write() {
         [ "$?" -le 1 ] || _cdaw_rc=1
     fi
     if [ "${_cdaw_rc}" -eq 0 ] &&
-        printf 'export %s=%s\n' "${_cdaw_var}" "${_cdaw_name}" >>"${_cdaw_tmp}" &&
+        printf 'export %s=%s\n' "${_cdaw_var}" "${_cdaw_val}" >>"${_cdaw_tmp}" &&
         # dropping the only line of an if/case block would break a sourced file
         { ! bash -n "${_cdaw_f}" 2>/dev/null || bash -n "${_cdaw_tmp}"; } &&
         mv -f "${_cdaw_tmp}" "${_cdaw_f}"; then
@@ -84,7 +90,7 @@ _claude_local_export_write() {
         rm -f "${_cdaw_tmp}"
     fi
     set -- "${_cdaw_rc}"
-    unset _cdaw_var _cdaw_name _cdaw_f _cdaw_real _cdaw_tmp _cdaw_rc
+    unset _cdaw_var _cdaw_val _cdaw_f _cdaw_real _cdaw_tmp _cdaw_rc
     return "$1"
 }
 
