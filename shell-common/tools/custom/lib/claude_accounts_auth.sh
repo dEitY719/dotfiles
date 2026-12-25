@@ -161,7 +161,9 @@ _claude_account_auth_kind() {
 # a concern.
 _claude_expected_email() {
     _ceeem_acct="$1"
-    [ -n "$_ceeem_acct" ] || return 0
+    # '-' is not legal in a variable name: ${VAR_work-eng:-} would print
+    # work's email, or "eng:-".
+    case "$_ceeem_acct" in '' | *-*) return 0 ;; esac
     eval "echo \"\${CLAUDE_ACCOUNT_EMAIL_${_ceeem_acct}:-}\""
 }
 

@@ -151,6 +151,30 @@ _login() {
 export CLAUDE_ACCOUNT_EMAIL_work1=new@x.com'
 }
 
+@test "login: stores the signed-in casing, not the typed one" {
+    _login_fixture
+    STUB_EMAIL=New@x.com _login work1 new@x.com
+    assert_success
+    grep -qx 'export CLAUDE_ACCOUNT_EMAIL_work1=New@x.com' "$STORE"
+}
+
+@test "login: a write that would break the store is refused" {
+    _login_fixture
+    printf 'if true; then\n    export CLAUDE_ACCOUNT_EMAIL_work1=old@x.com\nfi\n' >"$STORE"
+    local before
+    before=$(cat "$STORE")
+    _login work1 new@x.com
+    assert_failure
+    assert_equal "$(cat "$STORE")" "$before"
+}
+
+@test "expected email: hyphenated account does not borrow another account's" {
+    run bash -c ". '$DOTFILES_ROOT/shell-common/tools/custom/lib/claude_accounts_auth.sh'
+        CLAUDE_ACCOUNT_EMAIL_work=a@b.co _claude_expected_email work-eng"
+    assert_success
+    assert_output ""
+}
+
 @test "login: no email argument reuses the stored expected email" {
     _login_fixture
     _login work1
