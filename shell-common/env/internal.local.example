@@ -37,6 +37,8 @@ export DOTFILES_OPENCODE_BASE_URL="http://llm-gateway.example.invalid/v1"
 # opencode 리뷰 모델 id (gh_pr_review.sh 의 --ai opencode lane, #2007).
 # 미설정이면 opencode lane 은 경고 후 건너뛴다.
 export DOTFILES_OPENCODE_REVIEW_MODEL="example-corp/example-model"
+# omp 리뷰 모델 id (--ai omp lane, 선택). 미설정이면 omp 기본 모델.
+# export DOTFILES_OMP_REVIEW_MODEL="example-corp/example-model"
 
 # ai-ask (shell-common/functions/ai_ask.sh, #2587).
 # --persist 가 이슈를 올릴 사내 GHES repo (owner/repo). 미설정이면 --repo 필수.
