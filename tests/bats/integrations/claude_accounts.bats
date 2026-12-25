@@ -810,9 +810,11 @@ JSON
 # tests/integration/test_help_compact_policy.py.
 
 @test "bash: claude-accounts list shows enabled accounts" {
-    run_in_bash 'shopt -s expand_aliases; eval "claude-accounts list" | tr "\n" " "'
+    run_in_bash 'shopt -s expand_aliases; eval "claude-accounts list"'
     assert_success
-    assert_output "personal work work1 "
+    assert_line --regexp 'personal '
+    assert_line --regexp 'work '
+    assert_line --regexp 'work1 '
 }
 
 @test "bash: claude-accounts (no arg) defaults to status" {

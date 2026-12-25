@@ -1,6 +1,6 @@
 #!/bin/bash
 # shell-common/tools/custom/claude_accounts.sh
-# Claude Code multi-account management (claude-accounts): status, setup, migrate, rollback, repair, link, unlink, sync, unsync, default.
+# Claude Code multi-account management (claude-accounts): status, setup, migrate, rollback, repair, link, unlink, sync, unsync, default, login.
 #
 # The `claude_accounts` function in tools/integrations/claude.sh delegates
 # here (#2146): the subcommands never change the parent shell's state
@@ -9,7 +9,7 @@
 # lib/claude_accounts_{auth,lifecycle,skills,sync}.sh, which claude/setup.sh also
 # sources directly.
 #
-# Usage: claude_accounts.sh [status|list|setup|migrate|rollback|repair|link|unlink|sync|unsync|default|-h|--help]
+# Usage: claude_accounts.sh [status|list|setup|migrate|rollback|repair|link|unlink|sync|unsync|default|login|-h|--help]
 
 # Keep the caller's DOTFILES_ROOT: an interactive shell has already
 # canonicalized it to the main worktree (#589), and the setup/repair links are
@@ -41,7 +41,7 @@ unset _ca_lib
 main() {
     case "${1:-status}" in
         status)         claude_accounts_status ;;
-        list)           _claude_resolve_account --list ;;
+        list)           claude_accounts_list ;;
         setup)          claude_accounts_init ;;
         migrate)        claude_accounts_migrate ;;
         rollback)       shift; claude_accounts_rollback "$@" ;;
@@ -51,6 +51,7 @@ main() {
         sync)           shift; claude_accounts_sync "$@" ;;
         unsync)         shift; claude_accounts_unsync "$@" ;;
         default)        shift; claude_accounts_default "$@" ;;
+        login)          shift; claude_accounts_login "$@" ;;
         -h|--help|help) _claude_accounts_help ;;
         *)              ux_error "Unknown subcommand: $1"; _claude_accounts_help; return 1 ;;
     esac

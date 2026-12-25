@@ -107,3 +107,79 @@ _claude_accounts_default_run() {
         ;;
     esac
 }
+
+# claude-accounts login <account> [<email>] (#2615): sign that account in again
+# and, only when the resulting login is that email, store it as the expected
+# CLAUDE_ACCOUNT_EMAIL_<account>.
+claude_accounts_login() {
+    case "${1:-}" in
+    -h | --help | help)
+        _claude_accounts_help
+        return 0
+        ;;
+    esac
+    if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+        ux_error "Usage: claude-accounts login <account> [<email>]"
+        return 1
+    fi
+    if [ "$(_dotfiles_setup_mode_accounts)" = single ]; then
+        ux_error "Single-account PC: claude-accounts login is not used (run: claude auth login)"
+        return 1
+    fi
+    if ! _cal_dir=$(_claude_resolve_account "$1"); then
+        ux_error "Not an enabled account: $1 (enabled: $(_claude_resolve_account --list | tr '\n' ' '))"
+        return 1
+    fi
+    if [ ! -d "$_cal_dir" ]; then
+        ux_error "Config dir missing: $_cal_dir (run: claude-accounts setup)"
+        return 1
+    fi
+    _cal_store="${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON}/env/claude.local.sh}"
+    _cal_var="CLAUDE_ACCOUNT_EMAIL_$1"
+    # '-' is legal in an account name but not in a variable name.
+    case "$1" in *-*) _cal_var="" ;; esac
+    _cal_email="${2:-}"
+    if [ -z "$_cal_email" ] && [ -n "$_cal_var" ]; then
+        # the store first: this shell's exported value goes stale after a login
+        _cal_email=$(sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}${_cal_var}=[\"']\{0,1\}\([^\"'#[:space:]]*\).*/\2/p" "$_cal_store" 2>/dev/null | tail -n 1)
+        [ -n "$_cal_email" ] || _cal_email=$(_claude_expected_email "$1")
+    fi
+    # the email lands in a sourced shell file: allow-list, never quote-escape
+    case "$_cal_email" in
+    '' | -* | *[!A-Za-z0-9._+@-]* | *@*@*) _cal_ok=0 ;;
+    ?*@?*.?*) _cal_ok=1 ;;
+    *) _cal_ok=0 ;;
+    esac
+    if [ "$_cal_ok" != 1 ]; then
+        ux_error "Invalid or missing email: '${_cal_email}'"
+        ux_info "Usage: claude-accounts login <account> <email>"
+        return 1
+    fi
+
+    ux_info "Signing in '$1' as $_cal_email ($_cal_dir)"
+    ux_info "If the browser still holds another Google session, use a private window."
+    if ! CLAUDE_CONFIG_DIR="$_cal_dir" claude auth login --email "$_cal_email"; then
+        ux_error "Login failed; expected email not changed"
+        return 1
+    fi
+    _cal_actual=$(jq -r '.oauthAccount?.emailAddress? // empty' "$_cal_dir/.claude.json" 2>/dev/null)
+    if [ "$(printf '%s' "$_cal_actual" | tr '[:upper:]' '[:lower:]')" != "$(printf '%s' "$_cal_email" | tr '[:upper:]' '[:lower:]')" ]; then
+        ux_warning "'$1' is now signed in as '${_cal_actual:-unknown}', not $_cal_email; expected email not changed"
+        ux_info "Sign out of that Google account in the browser, then run this again."
+        return 1
+    fi
+    for _cal_other in $(_claude_resolve_account --list); do
+        [ "$_cal_other" != "$1" ] || continue
+        _cal_json="$(_claude_resolve_account "$_cal_other")/.claude.json"
+        if [ "$(jq -r '.oauthAccount?.emailAddress? // empty' "$_cal_json" 2>/dev/null)" = "$_cal_actual" ]; then
+            ux_warning "'$_cal_other' uses $_cal_actual too: both share one subscription limit"
+        fi
+    done
+    if [ -z "$_cal_var" ]; then
+        ux_warning "'$1' contains '-', so no expected email is stored"
+    else
+        _claude_local_export_write "$_cal_var" "$_cal_email" "$_cal_store" ||
+            { ux_error "Could not write $_cal_store"; return 1; }
+    fi
+    ux_success "'$1' signed in as $_cal_actual (apply to this shell: exec \$SHELL)"
+}

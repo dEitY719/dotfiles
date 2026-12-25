@@ -69,11 +69,13 @@ unsync --only hooks"
     assert_output --partial "Unknown subcommand: bogus"
 }
 
-@test "claude_accounts.sh list prints the enabled accounts" {
+@test "claude_accounts.sh list prints enabled accounts with login email" {
+    mkdir -p "$HOME/.claude-personal"
+    echo '{"oauthAccount":{"emailAddress":"a@b.c"}}' >"$HOME/.claude-personal/.claude.json"
     run env CLAUDE_ENABLED_ACCOUNTS="personal work" "$SCRIPT" list
     assert_success
-    assert_output "personal
-work"
+    assert_line --regexp 'personal.*a@b\.c'
+    assert_line --regexp 'work[^@]*-'
 }
 
 @test "integrations/claude.sh: dispatcher delegates and moved names stay defined" {
@@ -89,8 +91,8 @@ work"
         CLAUDE_ENABLED_ACCOUNTS='a b' claude_accounts list
     "
     assert_success
-    assert_output "a
-b"
+    assert_line --regexp '^ *a '
+    assert_line --regexp '^ *b '
 }
 
 @test "integrations/claude.sh: lazy loader re-dispatches to the real body (bash, zsh)" {
@@ -117,4 +119,79 @@ b"
     run wc -l <"${DOTFILES_ROOT}/shell-common/tools/integrations/claude.sh"
     assert_success
     [ "$output" -le 500 ]
+}
+
+# ---- login (issue #2615) ----
+
+# stub claude: records its call and "logs in" as $STUB_EMAIL (default: --email)
+_login_fixture() {
+    mkdir -p "$HOME/bin" "$HOME/.claude-work1"
+    cat >"$HOME/bin/claude" <<'EOF'
+#!/bin/sh
+echo "$CLAUDE_CONFIG_DIR $*" >"$HOME/claude.args"
+[ -z "${STUB_FAIL:-}" ] || exit 1
+printf '{"oauthAccount":{"emailAddress":"%s"}}' "${STUB_EMAIL:-$4}" >"$CLAUDE_CONFIG_DIR/.claude.json"
+EOF
+    chmod +x "$HOME/bin/claude"
+    STORE="$HOME/claude.local.sh"
+    printf '# keep\nexport CLAUDE_ACCOUNT_EMAIL_work1="old@x.com"\n' >"$STORE"
+}
+
+_login() {
+    run env PATH="$HOME/bin:$PATH" CLAUDE_ENABLED_ACCOUNTS="personal work1" \
+        CLAUDE_ACCOUNTS_LOCAL_FILE="$STORE" "$SCRIPT" login "$@"
+}
+
+@test "login: matching email updates the expected email" {
+    _login_fixture
+    _login work1 new@x.com
+    assert_success
+    assert_equal "$(cat "$HOME/claude.args")" "$HOME/.claude-work1 auth login --email new@x.com"
+    assert_equal "$(cat "$STORE")" '# keep
+export CLAUDE_ACCOUNT_EMAIL_work1=new@x.com'
+}
+
+@test "login: no email argument reuses the stored expected email" {
+    _login_fixture
+    _login work1
+    assert_success
+    grep -q -- '--email old@x.com' "$HOME/claude.args"
+}
+
+@test "login: failed or mismatched login leaves the store unchanged" {
+    _login_fixture
+    local before
+    before=$(cat "$STORE")
+    STUB_FAIL=1 _login work1 new@x.com
+    assert_failure
+    STUB_EMAIL=other@x.com _login work1 new@x.com
+    assert_failure
+    assert_output --partial "other@x.com"
+    assert_equal "$(cat "$STORE")" "$before"
+}
+
+@test "login: bad input never reaches claude" {
+    _login_fixture
+    local bad
+    for bad in 'a@b.c;id' 'a$(id)@b.co' 'noat' '-x@b.co' 'a@b@c.co'; do
+        _login work1 "$bad"
+        assert_failure
+    done
+    _login nobody a@b.co
+    assert_failure
+    [ ! -e "$HOME/claude.args" ]
+}
+
+@test "login: warns when another account already uses the email" {
+    _login_fixture
+    mkdir -p "$HOME/.claude-personal"
+    echo '{"oauthAccount":{"emailAddress":"new@x.com"}}' >"$HOME/.claude-personal/.claude.json"
+    _login work1 new@x.com
+    assert_success
+    assert_output --partial "personal"
+}
+
+@test "login: --help shows the login example" {
+    run "$SCRIPT" --help
+    assert_output --partial "claude-accounts login work1 deity719@gmail.com"
 }
