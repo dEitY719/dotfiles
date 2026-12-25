@@ -120,10 +120,11 @@ Behavior:
   - With --workdir, codex runs under `--sandbox read-only`, claude /
     claude-onprem with Bash/Edit/Write/web tools disallowed, agy with
     `--mode plan`. The issue text is untrusted input.
-  - hermes gets `-t todo` (no file tools), so it cannot check claims against
-    code: its comment says no-workdir even with --workdir.
-  - opencode gets `--agent plan` (no edits, shell still allowed);
-    opencode-onprem and omp get no flag, only the prompt's "read only" line.
+  - hermes gets `-t todo` and omp `--no-tools` (no file tools), so they cannot
+    check claims against code: their comment says no-workdir even with
+    --workdir.
+  - opencode / opencode-onprem get `--agent plan` (no edits, shell still
+    allowed).
 
 Exit: 0 posted or skipped | 1 runtime / output gate / CLI failure (CLI rc
       passes through, 124 = timeout) | 2 argument error | 3 leak-guard

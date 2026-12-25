@@ -150,7 +150,9 @@ Claude:
   --ai claude                  runs DOTFILES_CLAUDE_CLI, else claude-aws
                                if on PATH, else claude (#2575)
   --ai claude-onprem           claude-onprem -p, prompt on stdin
-  --ai omp                     omp -p --no-session @<prompt-file>
+  --ai omp                     omp -p --no-session --no-tools @<prompt-file>
+                               (omp 19.2+, older is skipped); optional
+                               model from DOTFILES_OMP_REVIEW_MODEL
 
 Hermes:
   --ai hermes                  internal AI coding CLI;

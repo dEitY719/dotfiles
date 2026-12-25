@@ -20,7 +20,7 @@ setup() {
     WD="$TEST_TEMP_HOME/wd"
     mkdir -p "$WD"
     WD_REAL=$(cd -P "$WD" && pwd)
-    unset DOTFILES_CLAUDE_CLI DOTFILES_OPENCODE_REVIEW_MODEL DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL
+    unset DOTFILES_CLAUDE_CLI DOTFILES_OPENCODE_REVIEW_MODEL DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL DOTFILES_OMP_REVIEW_MODEL
 }
 
 teardown() {
@@ -33,6 +33,7 @@ _stub() {
     cat >"$STUB/$1" <<'EOF'
 #!/bin/sh
 n=${0##*/}
+[ "$n $*" = "omp --version" ] && { echo "${STUB_OMP_VERSION-omp/19.8.14}"; exit 0; }
 : >"$REC/$n.args"
 for a in "$@"; do printf '%s\n' "$a" >>"$REC/$n.args"; done
 pwd -P >"$REC/$n.cwd"
@@ -219,19 +220,33 @@ EOF
 
 # ── omp ───────────────────────────────────────────────────────────────
 
-@test "omp: -p --no-session @<prompt-file>, cwd is the workdir" {
+@test "omp: --no-tools with and without a workdir, cwd is the workdir" {
     _stub omp
     run _ai_cli_run omp "$PROMPT" "" "" "$WD"
     assert_success
     assert_output --partial "판정: LGTM"
-    assert_equal "$(cat "$REC/omp.args")" "$(printf '%s\n' -p --no-session "@$PROMPT")"
+    assert_equal "$(cat "$REC/omp.args")" "$(printf '%s\n' -p --no-session --no-tools "@$PROMPT")"
     assert_equal "$(cat "$REC/omp.cwd")" "$WD_REAL"
+    DOTFILES_OMP_REVIEW_MODEL=corp/m3 run _ai_cli_run omp "$PROMPT"
+    assert_success
+    assert_equal "$(cat "$REC/omp.args")" "$(printf '%s\n' -p --no-session --no-tools --model corp/m3 "@$PROMPT")"
+}
+
+@test "omp: a version below 19.2 or an unreadable one skips without running" {
+    _stub omp
+    for v in omp/19.1.1 omp/18.9.0 garbage ""; do
+        STUB_OMP_VERSION="$v" run _ai_cli_run omp "$PROMPT"
+        assert_failure 1
+        assert_output --partial "omp 19.2 or newer is required"
+        [ ! -e "$REC/omp.args" ]
+    done
+    for v in omp/19.2.0 19.10.3 "omp v20.0.0"; do
+        STUB_OMP_VERSION="$v" run _ai_cli_run omp "$PROMPT"
+        assert_success
+    done
 }
 
 # ── read-only stance with a workdir (#2591) ──────────────────────────
-# Only flags verified against the real CLI's --help get passed; the rest of
-# the lanes (opencode-onprem, omp) keep their argv unchanged — an unknown flag
-# would make the lane fail on every run.
 
 @test "agy: --mode plan only with a workdir" {
     command -v jq >/dev/null 2>&1 || skip "jq not installed"
@@ -267,25 +282,22 @@ EOF
     assert_equal "$(cat "$REC/hermes.args")" "$(printf '%s\n' -z 'review this diff')"
 }
 
-@test "opencode: --agent plan only with a workdir; opencode-onprem argv unchanged" {
+@test "opencode / opencode-onprem: --agent plan only with a workdir" {
     export DOTFILES_OPENCODE_REVIEW_MODEL=corp/m1 DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL=corp/m2
-    _stub opencode
-    _stub opencode-onprem
-    run _ai_cli_run opencode "$PROMPT" "" "" "$WD"
-    assert_success
-    grep -qxF -- "--agent" "$REC/opencode.args"
-    assert_equal "$(grep -xF -A1 -- --agent "$REC/opencode.args" | sed -n 2p)" "plan"
-    run _ai_cli_run opencode "$PROMPT"
-    assert_success
-    ! grep -qxF -- "--agent" "$REC/opencode.args" || false
-    run _ai_cli_run opencode-onprem "$PROMPT" "" "" "$WD"
-    assert_success
-    ! grep -qxF -- "--agent" "$REC/opencode-onprem.args" || false
+    for n in opencode opencode-onprem; do
+        _stub "$n"
+        run _ai_cli_run "$n" "$PROMPT" "" "" "$WD"
+        assert_success
+        assert_equal "$(grep -xF -A1 -- --agent "$REC/$n.args" | sed -n 2p)" "plan"
+        run _ai_cli_run "$n" "$PROMPT"
+        assert_success
+        ! grep -qxF -- "--agent" "$REC/$n.args" || false
+    done
 }
 
-@test "_ai_cli_reads_workdir: only hermes (-t todo) has no file tools" {
+@test "_ai_cli_reads_workdir: hermes (-t todo) and omp (--no-tools) have no file tools" {
     for n in $(_ai_cli_names); do
-        if [ "$n" = hermes ]; then
+        if [ "$n" = hermes ] || [ "$n" = omp ]; then
             ! _ai_cli_reads_workdir "$n" || false
         else
             _ai_cli_reads_workdir "$n"
@@ -293,17 +305,12 @@ EOF
     done
 }
 
-@test "unenforced lanes are named in the _ai_cli_run comments and ai-ask help" {
-    grep -q 'opencode-onprem and omp' "$_BATS_REAL_SHELL_COMMON/lib/ai_cli_run.sh"
-    grep -q 'opencode-onprem/omp' "$_BATS_REAL_SHELL_COMMON/functions/ai_ask_help.sh"
-}
-
 # ── timeout wrapping ─────────────────────────────────────────────────
 
 @test "new lanes are bounded by the slow-CLI timeout (rc 124)" {
     export DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL=corp/m2
     for n in claude-onprem opencode-onprem omp; do
-        printf '#!/bin/sh\nsleep 5\n' >"$STUB/$n"
+        printf '#!/bin/sh\n[ "$1" = --version ] && { echo omp/19.8.14; exit; }\nsleep 5\n' >"$STUB/$n"
         chmod +x "$STUB/$n"
         GH_PR_REVIEW_SLOW_CLI_TIMEOUT_SEC=1 run _ai_cli_run "$n" "$PROMPT"
         assert_failure 124
