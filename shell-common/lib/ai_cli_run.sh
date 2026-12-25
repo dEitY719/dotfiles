@@ -542,15 +542,20 @@ _ai_cli_run() {
     omp)
         # `@<file>` attaches the prompt, so no argv ceiling (#2575).
         # The prompt carries the whole diff, so no tool is needed.
-        if _ai_cli_omp_no_tools_ok; then
+        if ! _ai_cli_omp_no_tools_ok; then
+            echo "[WARN] --ai omp skipped: omp 19.2 or newer is required, older or unreadable version (older --no-tools keeps MCP and extension tools)" >"$_stderr_file"
+            _rc=1
+        elif [ "$(wc -c <"$prompt_file")" -gt 5242880 ]; then
+            # omp swaps an @file over 5 MiB for a path-only stub and still exits 0.
+            echo "[WARN] --ai omp skipped: prompt is over omp's 5 MiB @file limit" >"$_stderr_file"
+            _rc=1
+        else
             local _omp_model
             _omp_model=$(_ai_cli_opencode_model DOTFILES_OMP_REVIEW_MODEL)
             [ -n "$_omp_model" ] && set -- --model "$_omp_model"
+            # </dev/null: omp reads a non-TTY stdin to EOF as extra prompt text.
             _ai_cli_timeout "$_slow_cli_timeout_sec" \
-                omp -p --no-session --no-tools "$@" "@$prompt_file" 2>"$_stderr_file" || _rc=$?
-        else
-            echo "[WARN] --ai omp skipped: omp 19.2 or newer is required (older --no-tools keeps MCP and extension tools)" >"$_stderr_file"
-            _rc=1
+                omp -p --no-session --no-tools "$@" "@$prompt_file" </dev/null 2>"$_stderr_file" || _rc=$?
         fi
         ;;
     hermes)

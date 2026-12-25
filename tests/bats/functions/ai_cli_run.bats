@@ -126,7 +126,7 @@ EOF
     assert_output "claude"
 }
 
-@test "_ai_cli_opencode_model refuses a name other than the two known settings" {
+@test "_ai_cli_opencode_model refuses a name other than the known settings" {
     run _ai_cli_opencode_model PATH
     assert_failure 1
     assert_output ""
@@ -244,6 +244,15 @@ EOF
         STUB_OMP_VERSION="$v" run _ai_cli_run omp "$PROMPT"
         assert_success
     done
+}
+
+@test "omp: a prompt over the 5 MiB @file limit skips without running" {
+    _stub omp
+    head -c 5242881 /dev/zero >"$PROMPT"
+    run _ai_cli_run omp "$PROMPT"
+    assert_failure 1
+    assert_output --partial "5 MiB @file limit"
+    [ ! -e "$REC/omp.args" ]
 }
 
 # ── read-only stance with a workdir (#2591) ──────────────────────────
