@@ -41,6 +41,16 @@ if [ "$(_dotfiles_setup_mode)" = "internal" ]; then
 	exit 0
 fi
 
+# `graphify install` also registers itself in ~/.claude/CLAUDE.md. Accounts set
+# CLAUDE_CONFIG_DIR, so Claude Code never loads that file and warns at startup.
+# Remove it only when it holds nothing but that block (the skill description
+# already triggers /graphify).
+md="${HOME}/.claude/CLAUDE.md"
+if [ -f "$md" ] && [ ! -L "$md" ] && grep -q '^# graphify$' "$md" &&
+	! grep -qvE '^(# graphify|- \*\*graphify\*\* .*|When the user types `/graphify`.*)?$' "$md"; then
+	rm -f "$md" && ux_success "Removed graphify-only ${md} (not loaded by any account)"
+fi
+
 for acct in $(_claude_resolve_account --list); do
 	cdir=$(_claude_resolve_account "$acct") || continue
 	if [ ! -d "$cdir" ]; then

@@ -64,6 +64,21 @@ teardown() {
     [ ! -e "$HOME/.claude-work/skills/graphify" ]
 }
 
+@test "setup: removes the graphify-only ~/.claude/CLAUDE.md, keeps one with user text" {
+    md="$HOME/.claude/CLAUDE.md"
+    block='# graphify
+- **graphify** (`~/.claude/skills/graphify/SKILL.md`) - any input to knowledge graph. Trigger: `/graphify`
+When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.'
+    printf '%s\nmy own rule\n' "$block" > "$md"
+    run bash "$GRAPHIFY_SETUP"
+    assert_success
+    [ -f "$md" ]
+    printf '%s\n\n' "$block" > "$md"
+    run bash "$GRAPHIFY_SETUP"
+    assert_success
+    [ ! -e "$md" ]
+}
+
 @test "uninstall: removes only links to the source, keeps real dirs" {
     mkdir -p "$HOME/.claude-work/skills/graphify" "$HOME/.claude-work1/skills"
     ln -s "$SRC" "$HOME/.claude-work1/skills/graphify"
