@@ -351,6 +351,24 @@ _claude_account_setup_one() {
     _claude_link_apply multi "$_caso_cdir"
 }
 
+# claude_accounts_list — enabled accounts with the login email ("-" when the
+# account has no OAuth email on disk).
+claude_accounts_list() {
+    # zsh word-splitting parity
+    if [ -n "${ZSH_VERSION:-}" ]; then
+        emulate -L sh
+    fi
+    for _cal_acct in $(_claude_resolve_account --list); do
+        if [ "$(_dotfiles_setup_mode_accounts)" = "single" ]; then
+            _cal_dir="$HOME/.claude"
+        else
+            _cal_dir=$(_claude_resolve_account "$_cal_acct")
+        fi
+        _cal_email=$(jq -r '.oauthAccount?.emailAddress? // empty' "$_cal_dir/.claude.json" 2>/dev/null)
+        ux_table_row "$_cal_acct" "${_cal_email:--}"
+    done
+}
+
 # _claude_status_show_oauth — append OAuth binding (email/org) to the
 # Credentials line in claude_accounts_status (issue #300, item C).
 #
@@ -947,7 +965,7 @@ _claude_accounts_help() {
     ux_info ""
     ux_info "Subcommands:"
     ux_info "  status        (default) Show all accounts: path/credentials/symlinks"
-    ux_info "  list          List enabled accounts"
+    ux_info "  list          List enabled accounts with login email"
     ux_info "  setup         Idempotent setup (creates dirs + symlinks)"
     ux_info "  migrate       One-time migration: ~/.claude → ~/.claude-personal (Home-PC)"
     ux_info "  rollback [<acct>]  Reverse of migrate: ~/.claude-<acct> → ~/.claude (issue #571)"
@@ -962,6 +980,8 @@ _claude_accounts_help() {
     ux_info "  unsync [--only ...] [--match <glob>]  Remove only what sync recorded (its symlinks and hooks)"
     ux_info "  default [<acct>]  Show the default account; with <acct>, store it in claude.local.sh"
     ux_info "                (cron jobs and new shells follow it; <acct> must be enabled) (issue #2576)"
+    ux_info "  login <acct> [<email>]  Sign <acct> in again and store the expected email"
+    ux_info "                (<email> defaults to the stored one) (issue #2615)"
     ux_info "  -h|--help     This help"
     ux_info ""
     ux_info "Env vars:"
@@ -977,4 +997,5 @@ _claude_accounts_help() {
     ux_info "  claude-accounts default            # show current default + enabled accounts"
     ux_info "  claude-accounts default work1      # monthly switch: claude-yolo and cron now use work1"
     ux_info "  claude-accounts default --help"
+    ux_info "  claude-accounts login work1 deity719@gmail.com"
 }

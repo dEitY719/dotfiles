@@ -48,11 +48,18 @@ _claude_accounts_default_file_value() {
 # its target from a temp file in the same directory: atomic for concurrent
 # readers (aicron, new shells), and the symlink and file mode survive (#2579).
 _claude_default_account_write() {
-    _cdaw_name="${1:-}"
-    case "${_cdaw_name}" in
+    case "${1:-}" in
     '' | *[!A-Za-z0-9._-]*) return 2 ;;
     esac
-    _cdaw_f="${2:-${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}/env/claude.local.sh}}"
+    _claude_local_export_write CLAUDE_DEFAULT_ACCOUNT "$1" "${2:-}"
+}
+
+# Same store, any variable: $1 = name, $2 = value, $3 = store file (optional).
+# Writes the value unquoted, so the caller must have validated both.
+_claude_local_export_write() {
+    _cdaw_var="$1"
+    _cdaw_name="$2"
+    _cdaw_f="${3:-${CLAUDE_ACCOUNTS_LOCAL_FILE:-${SHELL_COMMON:-${DOTFILES_ROOT:-${HOME:-}/dotfiles}/shell-common}/env/claude.local.sh}}"
     # shortcut: readlink -f is not POSIX (GNU, BSD/macOS 12.3+); without it a
     # symlinked store is replaced by a regular file. Upgrade if older hosts matter.
     _cdaw_real=$(readlink -f -- "${_cdaw_f}" 2>/dev/null) && [ -n "${_cdaw_real}" ] &&
@@ -63,11 +70,11 @@ _claude_default_account_write() {
         # cp -p hands the temp file the store's mode; `>` below keeps it.
         cp -p "${_cdaw_f}" "${_cdaw_tmp}" || _cdaw_rc=1
         # grep -v exits 1 when every line was dropped; 2 is a real read error.
-        grep -vE "^[[:space:]]*(export[[:space:]]+)?CLAUDE_DEFAULT_ACCOUNT=" "${_cdaw_f}" >"${_cdaw_tmp}"
+        grep -vE "^[[:space:]]*(export[[:space:]]+)?${_cdaw_var}=" "${_cdaw_f}" >"${_cdaw_tmp}"
         [ "$?" -le 1 ] || _cdaw_rc=1
     fi
     if [ "${_cdaw_rc}" -eq 0 ] &&
-        printf 'export CLAUDE_DEFAULT_ACCOUNT=%s\n' "${_cdaw_name}" >>"${_cdaw_tmp}" &&
+        printf 'export %s=%s\n' "${_cdaw_var}" "${_cdaw_name}" >>"${_cdaw_tmp}" &&
         mv -f "${_cdaw_tmp}" "${_cdaw_f}"; then
         :
     else
@@ -75,7 +82,7 @@ _claude_default_account_write() {
         rm -f "${_cdaw_tmp}"
     fi
     set -- "${_cdaw_rc}"
-    unset _cdaw_name _cdaw_f _cdaw_real _cdaw_tmp _cdaw_rc
+    unset _cdaw_var _cdaw_name _cdaw_f _cdaw_real _cdaw_tmp _cdaw_rc
     return "$1"
 }
 
