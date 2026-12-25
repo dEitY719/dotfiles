@@ -81,6 +81,7 @@
 - **claude-accounts unlink <name>** — Remove that skill symlink from every account (never real dirs)
 - **claude-accounts sync [--apply]** — Propagate ~/.claude skills, agents, rules and hooks into every account (dry-run unless --apply; plugin-provided names skipped unless --include-plugin-dupes; --apply prunes entries gone from ~/.claude; --only, --match, --list)
 - **claude-accounts default [acct]** — Show the default + enabled accounts, or store <acct> in claude.local.sh (cron follows; --help for examples)
+- **claude-accounts login <acct> [email]** — Sign that account in again and store the expected email in claude.local.sh
 - **claude-accounts unsync** — Remove only the symlinks and hooks sync recorded (--only, --match)
 - **skills-register <git-url>** — Register a non-github.com marketplace (all its plugins) in company/ manifest + PR; re-run updates the URL only; install via skills-sync --restore (--remove, --dry-run)
 - Skills location: ~/.claude/skills/
