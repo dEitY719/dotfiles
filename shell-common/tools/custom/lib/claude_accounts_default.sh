@@ -142,7 +142,8 @@ claude_accounts_login() {
     if [ -z "$_cal_email" ] && [ -n "$_cal_var" ]; then
         # the store first: this shell's exported value goes stale after a login
         _cal_email=$(sed -n "s/^[[:space:]]*\(export[[:space:]]*\)\{0,1\}${_cal_var}=[\"']\{0,1\}\([^\"'#[:space:]]*\).*/\2/p" "$_cal_store" 2>/dev/null | tail -n 1)
-        [ -n "$_cal_email" ] || _cal_email=$(_claude_expected_email "$1")
+        # "$VAR" is not evaluated by sed: take the shell's expanded value
+        case "$_cal_email" in '' | *'$'* | *'`'*) _cal_email=$(_claude_expected_email "$1") ;; esac
     fi
     # the email lands in a sourced shell file: allow-list, never quote-escape
     case "$_cal_email" in
@@ -153,6 +154,11 @@ claude_accounts_login() {
     if [ "$_cal_ok" != 1 ]; then
         ux_error "Invalid or missing email: '${_cal_email}'"
         ux_info "Usage: claude-accounts login <account> <email>"
+        return 1
+    fi
+
+    if ! command -v jq >/dev/null 2>&1; then
+        ux_error "jq is required to verify the signed-in email"
         return 1
     fi
 
@@ -178,7 +184,8 @@ claude_accounts_login() {
     if [ -z "$_cal_var" ]; then
         ux_warning "'$1' contains '-', so no expected email is stored"
     else
-        _claude_local_export_write "$_cal_var" "$_cal_email" "$_cal_store" ||
+        # the server's casing: status and claude-yolo compare exactly
+        _claude_local_export_write "$_cal_var" "$_cal_actual" "$_cal_store" ||
             { ux_error "Could not write $_cal_store"; return 1; }
     fi
     ux_success "'$1' signed in as $_cal_actual (apply to this shell: exec \$SHELL)"

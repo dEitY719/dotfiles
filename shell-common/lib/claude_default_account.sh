@@ -75,6 +75,8 @@ _claude_local_export_write() {
     fi
     if [ "${_cdaw_rc}" -eq 0 ] &&
         printf 'export %s=%s\n' "${_cdaw_var}" "${_cdaw_name}" >>"${_cdaw_tmp}" &&
+        # dropping the only line of an if/case block would break a sourced file
+        { ! bash -n "${_cdaw_f}" 2>/dev/null || bash -n "${_cdaw_tmp}"; } &&
         mv -f "${_cdaw_tmp}" "${_cdaw_f}"; then
         :
     else
