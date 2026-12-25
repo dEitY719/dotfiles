@@ -65,25 +65,44 @@ _ai_cli_require() {
 
 # _ai_cli_reads_workdir <ai> — rc 0 when the lane can read files in a workdir
 # under _ai_cli_run's tool stance, rc 1 when it cannot (hermes: `-t todo`
-# leaves no file tools, #2591). The SSOT for callers that state a review basis,
-# kept next to the flags it describes.
+# leaves no file tools, #2591; omp: `--no-tools`). The SSOT for callers that
+# state a review basis, kept next to the flags it describes.
 _ai_cli_reads_workdir() {
-    [ "$1" != hermes ]
+    case "$1" in hermes | omp) return 1 ;; esac
+}
+
+# _ai_cli_omp_no_tools_ok — rc 0 when the installed omp is 19.2 or newer. Only
+# from there does `--no-tools` also drop MCP servers, extensions, hooks and
+# custom tools (docs/cli-reference.md at each oh-my-pi tag); before that it
+# drops just the built-in ones, and omp's default approval mode is yolo. An
+# unreadable version counts as too old: the lane skips rather than run with
+# write access.
+_ai_cli_omp_no_tools_ok() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local _ver _major _minor
+    _ver=$(_ai_cli_timeout 20 omp --version 2>/dev/null </dev/null |
+        sed -n 's/^[^0-9]*\([0-9]\{1,4\}\)\.\([0-9]\{1,4\}\).*/\1 \2/p' | head -n 1)
+    [ -n "$_ver" ] || return 1
+    _major=${_ver% *}
+    _minor=${_ver#* }
+    [ "$_major" -gt 19 ] || { [ "$_major" -eq 19 ] && [ "$_minor" -ge 2 ]; }
 }
 
 # _ai_cli_opencode_model [<VAR>] — print the opencode review model, or
 # nothing when unconfigured (issue #2007). <VAR> names the setting, default
 # DOTFILES_OPENCODE_REVIEW_MODEL (opencode-onprem passes
-# DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL, #2575). Same lookup as _gh_ghes_host
+# DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL, #2575; omp passes
+# DOTFILES_OMP_REVIEW_MODEL, optional there). Same lookup as _gh_ghes_host
 # in gh_host.sh, copied locally because this file is vendored standalone:
 # the env var wins, else the assignment is parsed (never sourced) out of the
 # gitignored env/internal.local.sh.
 _ai_cli_opencode_model() {
     _gpom_var="${1:-DOTFILES_OPENCODE_REVIEW_MODEL}"
-    # Only the two known names: no eval, and the sed pattern below stays literal.
+    # Only the known names: no eval, and the sed pattern below stays literal.
     case "$_gpom_var" in
     DOTFILES_OPENCODE_REVIEW_MODEL) _gpom_val="${DOTFILES_OPENCODE_REVIEW_MODEL-}" ;;
     DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL) _gpom_val="${DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL-}" ;;
+    DOTFILES_OMP_REVIEW_MODEL) _gpom_val="${DOTFILES_OMP_REVIEW_MODEL-}" ;;
     *)
         unset _gpom_var
         return 1
@@ -454,8 +473,8 @@ _ai_cli_run() {
     # A workdir is a real tree read by a CLI fed untrusted text (an issue body):
     # each lane gets the narrowest tool stance its CLI can enforce there, beyond
     # the prompt's own "read only" line (#2591). No workdir (the PR path): argv
-    # unchanged. Flags come only from the real CLI's --help — an unknown flag
-    # would make the lane fail on every run, so an unverified CLI gets none:
+    # unchanged, except omp, which would otherwise auto-approve writes in the
+    # caller's cwd:
     #   codex           --sandbox read-only
     #   claude(-onprem) --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch
     #   agy             --mode plan (agy 1.6.1; enforcement is agy's own plan mode)
@@ -463,10 +482,12 @@ _ai_cli_run() {
     #                   tools and no MCP servers (hermes 1.0.8)
     #   opencode        --agent plan: denies edits but still allows shell
     #                   (opencode 2.4.2 `debug agents`) — partial, not read-only
-    # Not enforced: opencode-onprem and omp are not installed where this was
-    # written, so their flags are unverified and none are passed; the prompt
-    # line and the run dir are their only guard (AC-2 of #2591 is the manual
-    # check on the internal PC).
+    #   opencode-onprem same flag as opencode
+    #   omp             --no-tools, always: no tools, MCP servers, extensions or
+    #                   hooks; omp older than 19.2 skips (_ai_cli_omp_no_tools_ok)
+    # opencode-onprem and omp are not installed where this was written: their
+    # flags come from upstream docs, not a real run. A build that rejects one
+    # fails, so the lane skips instead of running with write access.
     # All positional args were read above, so `set --` is free to reuse.
     set --
     case "$ai" in
@@ -520,10 +541,17 @@ _ai_cli_run() {
         ;;
     omp)
         # `@<file>` attaches the prompt, so no argv ceiling (#2575).
-        # No read-only flag yet (#2591): omp is not installed where this lane
-        # was written, so --tools / --approval-mode stay unverified and unpassed.
-        _ai_cli_timeout "$_slow_cli_timeout_sec" \
-            omp -p --no-session "@$prompt_file" 2>"$_stderr_file" || _rc=$?
+        # The prompt carries the whole diff, so no tool is needed.
+        if _ai_cli_omp_no_tools_ok; then
+            local _omp_model
+            _omp_model=$(_ai_cli_opencode_model DOTFILES_OMP_REVIEW_MODEL)
+            [ -n "$_omp_model" ] && set -- --model "$_omp_model"
+            _ai_cli_timeout "$_slow_cli_timeout_sec" \
+                omp -p --no-session --no-tools "$@" "@$prompt_file" 2>"$_stderr_file" || _rc=$?
+        else
+            echo "[WARN] --ai omp skipped: omp 19.2 or newer is required (older --no-tools keeps MCP and extension tools)" >"$_stderr_file"
+            _rc=1
+        fi
         ;;
     hermes)
         # Confirmed against real `hermes --help` output on an internal PC
@@ -586,8 +614,7 @@ _ai_cli_run() {
         if [ "$_rc" -eq 0 ]; then
             # `opencode run` has no --dir flag (v2.3.x: "Unrecognized flag:
             # --dir", #2575): the run dir is the cwd, set in a subshell.
-            # opencode-onprem: unverified build, so no --agent (#2591).
-            [ -n "$workdir" ] && [ "$ai" = opencode ] && set -- --agent plan
+            [ -n "$workdir" ] && set -- --agent plan
             (
                 cd -- "$_opencode_dir" &&
                     _ai_cli_timeout "$_slow_cli_timeout_sec" \
