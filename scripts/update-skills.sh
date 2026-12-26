@@ -51,8 +51,9 @@
 # 로컬 전용 변경까지 덮어쓴다 (--yes 로는 그 확인을 건너뛰지 않는다).
 # #2582: --sync-marketplace 는 2b 로 전달 (병합 repo 의 루트 marketplace entry 갱신 + 커밋),
 # upstream verify [--plugin <repo>[,..]] = 2b --verify (push · CI run · mirror 버전 읽기 전용 확인).
-# #2619: 2b 는 subtree 밖 루트 파일의 upstream 변경도 경고한다 (병합 안 함). 수동 포트 후
-# upstream root-synced <sha> = 2b --root-synced <sha> 로 확인 지점을 기록한다.
+# #2619: 2b 는 subtree 밖 루트 파일의 upstream 변경도 경고한다 (병합 안 함). upstream port-root
+# = 2b --port-root 가 파일별 확인 후 포트하고 (#2621), 포트하지 않을 변경은 upstream root-synced
+# [<sha>] = 2b --root-synced 로 확인 지점만 기록한다.
 #
 # 소비자 / 생산자 (#2604):
 #   skills-sync --restore       소비자 — 이 PC 의 전체 활성 계정 설치를 marketplace 에서 채우고 갱신한다. 미러는 건드리지 않는다.
@@ -84,7 +85,7 @@ _us_help() {
     ux_bullet "skills-sync upstream pull <repo>   그 plugin 만 병합"
     ux_bullet "skills-sync upstream sync --push   미러 갱신 한 번에: 병합, push, CI·미러 버전 확인"
     ux_bullet "skills-sync upstream verify        push 후 CI run 과 사내 mirror 버전 확인 (읽기 전용)"
-    ux_usage "skills-sync" "[upstream [pull [<repo>..|--all]|sync [--push]|verify|root-synced <sha>]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
+    ux_usage "skills-sync" "[upstream [pull [<repo>..|--all]|sync [--push]|verify|port-root|root-synced [<sha>]]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
         "clone -> pull -> claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh"
     ux_section "동기화"
     ux_bullet "-v, --verbose: stream full sub-script output (SKILLS_SYNC_VERBOSE=1 is the same)"
@@ -102,7 +103,8 @@ _us_help() {
     ux_bullet "--plugin-test: after each merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
     ux_bullet "--sync-marketplace: fix root marketplace drift of merged plugins in a separate commit (default: warn only)"
     ux_bullet "upstream verify [--plugin <repo>[,..]]: read-only — HEAD pushed, CI run for HEAD, mirror plugin.json version (exit 1 if not green)"
-    ux_bullet "upstream root-synced <sha>: 모노레포 루트 파일(scripts/, tests/, CLAUDE.md ..)의 upstream 변경을 <sha> 까지 수동 포트했다고 기록 (같은 커밋 재경고 없음)"
+    ux_bullet "upstream port-root [--file <path>].. [--yes]: 모노레포 루트 파일(scripts/, tests/, CLAUDE.md ..) 중 upstream 과 내용이 다른 것을 diff 로 보여주고 파일별 확인 후 로컬 커밋 (--yes: 목록 전부, 로컬 수정도 덮어씀). 남은 파일이 없으면 확인 지점 자동 기록"
+    ux_bullet "upstream root-synced [<sha>]: 루트 파일 변경을 <sha>(생략하면 마지막으로 경고한 upstream 커밋)까지 확인했다고 기록 (같은 커밋 재경고 없음)"
     ux_section "고급"
     ux_bullet "--keep-local: on conflict keep the monorepo hunks (= --on-conflict ours)"
     ux_bullet "--upstream-status, --plugin <repo>[,..], --on-conflict abort|upstream|ours, --yes, --all-plugins: the option forms of upstream / upstream pull"
@@ -172,9 +174,10 @@ if [ "${1:-}" = upstream ]; then
         '' | -*) set -- --upstream-status "$@" ;;
         verify) set -- --upstream-verify "${@:2}" ;;
         sync) set -- --upstream-sync "${@:2}" ;;
-        # Checkpoint write only (#2619): the subtree script validates the sha and options.
+        # Root files only (#2619, #2621): the subtree script validates the options.
+        port-root) exec "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --port-root "${@:2}" ;;
         root-synced) exec "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --root-synced "${@:2}" ;;
-        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull [<repo>..|--all] | upstream sync [--push] | upstream verify | upstream root-synced <sha>)" ;;
+        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull [<repo>..|--all] | upstream sync [--push] | upstream verify | upstream port-root | upstream root-synced [<sha>])" ;;
         esac
     fi
 fi
@@ -828,7 +831,7 @@ _us_mirror_lag() {
     local out rc=0 names n
     [ ! -t 2 ] || ux_info "미러 지연 확인 중 (upstream fetch)" >&2
     # A short cap: this line is a hint, not worth 60 s per plugin when github.com is down.
-    out=$(DOTFILES_SKILLS_FETCH_TIMEOUT="${DOTFILES_SKILLS_FETCH_TIMEOUT:-10}" \
+    out=$(SKILLS_SYNC_SKIP_ROOT=1 DOTFILES_SKILLS_FETCH_TIMEOUT="${DOTFILES_SKILLS_FETCH_TIMEOUT:-10}" \
         "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --status \
         ${pull_args[@]+"${pull_args[@]}"} 2>/dev/null) || rc=$?
     names=$(sed -En 's/^.*upstream 이 앞선 plugin ([0-9]+)개: (.+)$/\1 \2/p' <<<"$out" | tail -n 1)

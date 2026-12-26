@@ -69,11 +69,15 @@
 #   run of the pushed commit and runs the --verify checks on it.
 # - Upstream root files (#2619): changes to ROOT_PATHS in the upstream monorepo
 #   (tracked skills-monorepo.json repo) sit outside every subtree prefix, so no merge
-#   brings them. Every merge / --status / --dry-run / --sync run warns about upstream
-#   commits that touch them and are neither in HEAD nor at or before the checkpoint.
-#   Warn only: never merged, never counted, exit code unchanged. The checkpoint
-#   (<git-dir>/skills-sync-root-synced) moves only by --root-synced <sha>, after the
-#   manual port; a missing or damaged one means the full range.
+#   brings them. Every merge / --status / --dry-run / --sync run warns about the files
+#   that upstream commits outside HEAD and after the checkpoint touched and whose
+#   content still differs from HEAD (#2621). Warn only: never merged, exit code unchanged.
+#   The checkpoint (<git-dir>/skills-sync-root-synced) moves by --root-synced [<sha>]
+#   (no sha: the tip last reported, <git-dir>/skills-sync-root-reported) and when
+#   --port-root leaves no file; a missing or damaged one means the full range.
+# - --port-root (#2621, skills-sync upstream port-root): port those files as one local
+#   commit, asking per file (--yes: all, --file <path>: only those). A file that cannot
+#   be applied is reported, exits 1 and keeps the checkpoint where it was.
 # Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
 set -uo pipefail
 
@@ -109,7 +113,9 @@ STATUS=false
 PLUGIN_TEST=false
 SYNC_MARKETPLACE=false
 VERIFY=false
-ROOT_ACK="" # --root-synced <sha>
+ROOT_ACK="" # --root-synced <sha>, or "last" without one
+PORT_ROOT=false
+PORT_FILES="" # --file values, one per line
 SYNC=false
 PUSH=false
 SKIP_RC=0 # exit code when nothing can run (no clone, dirty tree ..)
@@ -152,8 +158,13 @@ Options:
                         unless --on-conflict / --force-adopt is given
   --push                With --sync: then git push origin, wait for the CI run
                         (\$SKILLS_SYNC_VERIFY_TIMEOUT seconds, default 900) and verify
-  --root-synced <sha>   Record that upstream monorepo root-file changes (scripts/, tests/,
-                        CLAUDE.md ..) up to <sha> are ported: no more warning for them
+  --port-root           Show the diff of each upstream monorepo root file (scripts/, tests/,
+                        CLAUDE.md ..) that differs, ask per file, commit the chosen ones
+                        with the upstream content (local commit); records the checkpoint
+                        when none is left. --yes: all of them, also over local adaptations
+  --file <path>         With --port-root: only this file (repeatable)
+  --root-synced [<sha>] Record that root-file changes up to <sha> (default: the upstream tip
+                        last reported) are handled: no more warning for them
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
   --all-branches        Accepted for git-pull-skills.sh compatibility (ignored)
   -h, --help, help      Show this help message
@@ -173,7 +184,17 @@ while [ $# -gt 0 ]; do
 	--verify) VERIFY=true ;;
 	--sync) SYNC=true SYNC_MARKETPLACE=true SKIP_RC=1 ;;
 	--push) PUSH=true ;;
-	--plugin | --on-conflict | --root-synced)
+	--port-root) PORT_ROOT=true SKIP_RC=1 ;;
+	--file=*) PORT_FILES+="${1#*=}"$'\n' ;;
+	--root-synced)
+		# No sha: the tip last reported. An empty one is an unset variable, not "no sha".
+		case "${2-last}" in last | -*) ROOT_ACK=last SKIP_RC=1 ;; *)
+			set -- "$1=$2" "${@:3}"
+			continue
+			;;
+		esac
+		;;
+	--plugin | --on-conflict | --file)
 		if [ -z "${2:-}" ]; then
 			ux_error "$1 requires a value."
 			exit 2
@@ -258,6 +279,14 @@ if [ -n "$ROOT_ACK" ] && { $SYNC || $DRY_RUN || $VERIFY; }; then
 	ux_error "--root-synced cannot go with --sync, --status, --dry-run or --verify"
 	exit 2
 fi
+if $PORT_ROOT && { $SYNC || $DRY_RUN || $VERIFY || [ -n "$ROOT_ACK" ]; }; then
+	ux_error "--port-root cannot go with --sync, --status, --dry-run, --verify or --root-synced"
+	exit 2
+fi
+if [ -n "$PORT_FILES" ] && ! $PORT_ROOT; then
+	ux_error "--file needs --port-root"
+	exit 2
+fi
 if $SYNC && [ "$SELECTED" = $'\n' ]; then ALL_PLUGINS=true; fi
 
 if ! command -v _gh_ref_url >/dev/null 2>&1; then
@@ -314,17 +343,26 @@ _root_commit() {
 	[[ "$1" =~ ^[0-9a-f]{7,64}$ ]] && git -C "$MONO_DIR" rev-parse -q --verify "$1^{commit}" 2>/dev/null
 }
 ROOT_SYNCED_FILE="$(git -C "$MONO_DIR" rev-parse --absolute-git-dir)/skills-sync-root-synced"
+ROOT_REPORTED_FILE="${ROOT_SYNCED_FILE%synced}reported" # the tip of the last root warning (#2621)
+# _root_record <full-sha> — move the checkpoint.
+_root_record() {
+	if ! printf '%s\n' "$1" >"$ROOT_SYNCED_FILE"; then
+		ux_error "루트 파일 확인 지점 기록 실패 ($ROOT_SYNCED_FILE)"
+		return 1
+	fi
+	ux_success "루트 파일 확인 지점 기록: ${1:0:8}"
+}
 if [ -n "$ROOT_ACK" ]; then
+	if [ "$ROOT_ACK" = last ] && ! ROOT_ACK="$(head -n 1 "$ROOT_REPORTED_FILE" 2>/dev/null)"; then
+		ux_error "--root-synced: 보고된 루트 변경이 없습니다 — 먼저: skills-sync upstream"
+		exit 1
+	fi
 	if ! sha="$(_root_commit "$ROOT_ACK")"; then
 		ux_error "--root-synced: $ROOT_ACK 커밋이 $MONO_DIR 에 없습니다 — 먼저: skills-sync upstream"
 		exit 1
 	fi
-	if ! printf '%s\n' "$sha" >"$ROOT_SYNCED_FILE"; then
-		ux_error "--root-synced: 기록 실패 ($ROOT_SYNCED_FILE)"
-		exit 1
-	fi
-	ux_success "루트 파일 확인 지점 기록: ${sha:0:8}"
-	exit 0
+	_root_record "$sha"
+	exit $?
 fi
 
 # git-subtree is a #!/bin/sh script; under dash its recursion hits
@@ -650,6 +688,143 @@ if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] &&
 	export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
 fi
 if $PUSH && ! $DRY_RUN; then _push_preflight || exit 1; fi
+
+# Root files (#2619, #2621): ROOT_PATHS of the upstream monorepo that still need a port.
+# docs/ and README are left out as noise; the root marketplace has its own check
+# (_marketplace_drift).
+ROOT_PATHS=(.github AGENTS.md CLAUDE.md scripts tests)
+ROOT_LEFT="" # files left to port, for the --sync summary; empty = could not tell
+
+# _root_pending — fetch the upstream monorepo; set ROOT_TIP, ROOT_CP (checkpoint or empty),
+# ROOT_NOTE, ROOT_FILES (one path per line) and ROOT_LEFT. A file counts when an upstream
+# commit after the checkpoint touched it AND its content differs from HEAD: the commits keep
+# downstream-only files out (the diff alone would list them as upstream deletions), the diff
+# drops what is already ported. Returns 1 after a warning when it cannot tell.
+_root_pending() {
+	local url err touched differs
+	ROOT_TIP="" ROOT_CP="" ROOT_NOTE="" ROOT_FILES="" ROOT_LEFT=""
+	# A clone of the upstream monorepo itself gets root files by a plain pull.
+	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
+	if _gh_host_is_github_com "$url" &&
+		_gh_parse_owner_repo_url "$url" 2>/dev/null | grep -qixF -- "$TRACKED_REPO"; then
+		ROOT_LEFT=0
+		return 0
+	fi
+	url="$(_gh_ref_url "$TRACKED_REPO" github.com)" || return 1
+	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q -- "$url" HEAD 2>&1)"; then
+		ux_warning "루트 파일: upstream fetch failed — 확인 불가 ($url): $(printf '%s\n' "$err" | tail -n 1)"
+		return 1
+	fi
+	ROOT_TIP="$(git -C "$MONO_DIR" rev-parse FETCH_HEAD)"
+	if [ -e "$ROOT_SYNCED_FILE" ] && ! ROOT_CP="$(_root_commit "$(head -n 1 "$ROOT_SYNCED_FILE" 2>/dev/null)")"; then
+		ROOT_NOTE=" — 확인 지점을 읽을 수 없어 전체 범위"
+	fi
+	# --first-parent: a subtree merge's second parent is a plugin repo whose own
+	# scripts/ and tests/ would otherwise look like root files.
+	if ! touched="$(git -C "$MONO_DIR" -c core.quotePath=false log --first-parent -m --no-renames --name-only --format= \
+		"$ROOT_TIP" --not HEAD ${ROOT_CP:+"$ROOT_CP"} -- "${ROOT_PATHS[@]}" 2>/dev/null)" ||
+		! differs="$(git -C "$MONO_DIR" -c core.quotePath=false diff-tree -r --no-renames --name-only HEAD "$ROOT_TIP" -- "${ROOT_PATHS[@]}" 2>/dev/null)"; then
+		ux_warning "루트 파일: upstream 이력 비교 실패 — 확인 불가 ($url)"
+		return 1
+	fi
+	touched="$(grep . <<<"$touched" | sort -u)"
+	[ -z "$touched" ] || ROOT_FILES="$(grep -Fx -f <(printf '%s\n' "$touched") <<<"$differs")"
+	ROOT_LEFT="$(grep -c . <<<"$ROOT_FILES")"
+	# The tip a bare --root-synced records: only one the user was told about.
+	[ "$ROOT_LEFT" -eq 0 ] || printf '%s\n' "$ROOT_TIP" >"$ROOT_REPORTED_FILE" 2>/dev/null || true
+}
+
+# _root_changes — warn about the root files that still need a port.
+_root_changes() {
+	local files=() commits short line target="${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+	_root_pending || return 0
+	[ "$ROOT_LEFT" -gt 0 ] || return 0
+	while IFS= read -r line; do files+=("$line"); done <<<"$ROOT_FILES"
+	commits="$(git -C "$MONO_DIR" --literal-pathspecs log --first-parent --format='%h %s' \
+		"$ROOT_TIP" --not HEAD ${ROOT_CP:+"$ROOT_CP"} -- "${files[@]}" 2>/dev/null)"
+	short="$(head -n 5 <<<"$ROOT_FILES" | paste -sd, - | sed 's/,/, /g')"
+	[ "$ROOT_LEFT" -le 5 ] || short+=" 외 $((ROOT_LEFT - 5))개"
+	# The one line skills-sync's summary mode shows, so it names the files itself.
+	ux_warning "루트 파일: upstream 변경 — 파일 ${ROOT_LEFT}개 ($short), 커밋 $(grep -c . <<<"$commits")개, 포트 필요$ROOT_NOTE (전체 목록: skills-sync upstream)"
+	for line in "${files[@]}"; do ux_bullet "포트할 파일: $line"; done
+	while IFS= read -r line; do ux_bullet "upstream 커밋: $line"; done <<<"$commits"
+	ux_bullet "포트:       skills-sync upstream port-root$target"
+	ux_bullet "포트 안 함: skills-sync upstream root-synced$target  (지금까지의 변경을 확인한 것으로 기록)"
+}
+
+# _port_root (#2621) — --port-root: show each pending file's diff, ask, make the chosen files
+# equal to the upstream tip in one local commit, and move the checkpoint when none is left.
+# Questions come first and changes after them, so a file edited meanwhile is never lost.
+_port_root() {
+	local start line ans picked=() ported=() failed=0
+	_root_pending || return 1
+	if [ -z "$ROOT_TIP" ]; then
+		ux_info "루트 파일: 이 clone 의 origin 이 upstream 모노레포입니다 — git pull 로 받습니다"
+		return 0
+	fi
+	if [ "$ROOT_LEFT" -eq 0 ]; then
+		ux_success "루트 파일: 포트할 내용 없음"
+		_root_record "$ROOT_TIP"
+		return
+	fi
+	while IFS= read -r line; do
+		[ -n "$line" ] || continue
+		if ! grep -qxF -- "$line" <<<"$ROOT_FILES"; then
+			ux_error "--file $line: 포트할 파일 목록에 없습니다 (목록: skills-sync upstream)"
+			return 2
+		fi
+	done <<<"$PORT_FILES"
+	if ! $YES && { [ ! -t 0 ] || ! { : >/dev/tty; } 2>/dev/null; }; then
+		ux_error "--port-root: 터미널이 아니면 --yes 가 필요합니다 (남은 파일 ${ROOT_LEFT}개, 변경 없음)"
+		return 1
+	fi
+	start="$(git -C "$MONO_DIR" rev-parse HEAD)"
+	while IFS= read -r line; do
+		[ -z "$PORT_FILES" ] || grep -qxF -- "$line" <<<"$PORT_FILES" || continue
+		ux_section "$line"
+		git -C "$MONO_DIR" --no-pager --literal-pathspecs diff --no-ext-diff --no-renames "$start" "$ROOT_TIP" -- "$line"
+		if ! $YES; then
+			ux_info "$line 을 upstream 내용으로 바꿀까요? [y/N]" >/dev/tty
+			read -r ans </dev/tty || ans=""
+			case "$ans" in y | Y | yes) ;; *) continue ;; esac
+		fi
+		picked+=("$line")
+	done <<<"$ROOT_FILES"
+	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$start" ] ||
+		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
+		ux_error "루트 파일: 확인을 기다리는 동안 모노레포가 바뀌었습니다 (변경 없음)"
+		return 1
+	fi
+	for line in ${picked[@]+"${picked[@]}"}; do
+		# git apply, not checkout: it refuses to overwrite an untracked file.
+		if ans="$(git -C "$MONO_DIR" --literal-pathspecs diff-tree -r -p --binary --full-index --no-renames "$start" "$ROOT_TIP" -- "$line" |
+			git -C "$MONO_DIR" apply --index --whitespace=nowarn 2>&1)"; then
+			ported+=("$line")
+		else
+			ux_warning "$line: 적용 실패 — $(head -n 1 <<<"$ans")"
+			failed=$((failed + 1))
+		fi
+	done
+	if [ ${#ported[@]} -gt 0 ]; then
+		if ! ans="$(git -C "$MONO_DIR" commit -q -m "chore(root): port ${#ported[@]} file(s) from upstream ${ROOT_TIP:0:8}" 2>&1)"; then
+			git -C "$MONO_DIR" reset -q --hard "$start"
+			ux_error "루트 파일: 커밋 실패 (되돌림) — $(tail -n 1 <<<"$ans")"
+			return 1
+		fi
+		ux_success "루트 파일 ${#ported[@]}개 포트 커밋 — push 대기: git -C $MONO_DIR push origin $PUSH_BRANCH"
+	fi
+	ROOT_LEFT=$((ROOT_LEFT - ${#ported[@]}))
+	if [ "$ROOT_LEFT" -eq 0 ]; then
+		_root_record "$ROOT_TIP"
+		return
+	fi
+	ux_info "루트 파일 ${ROOT_LEFT}개 남음 — 포트하지 않을 변경이면: skills-sync upstream root-synced${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+	[ "$failed" -eq 0 ]
+}
+if $PORT_ROOT; then
+	_port_root
+	exit $?
+fi
 
 # Targets: manifest value "<owner>/<repo>" (or a git URL) whose <repo> is a
 # folder under plugins/ (case-insensitive, like GitHub slugs). Overlay-only
@@ -993,48 +1168,6 @@ _marketplace_drift() {
 	[ "$left" -eq 0 ] || { DRIFT=$((DRIFT + 1)) DRIFT_REPOS+=("$1"); }
 }
 
-# _root_changes (#2619) — warn about upstream monorepo commits on ROOT_PATHS that still
-# need a manual port. docs/ and README are left out as noise; the root marketplace has
-# its own check (_marketplace_drift).
-ROOT_PATHS=(.github AGENTS.md CLAUDE.md scripts tests)
-_root_changes() {
-	local url err tip cp="" note="" files commits n short line
-	# A clone of the upstream monorepo itself gets root files by a plain pull.
-	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
-	if _gh_host_is_github_com "$url" &&
-		_gh_parse_owner_repo_url "$url" 2>/dev/null | grep -qixF -- "$TRACKED_REPO"; then
-		return 0
-	fi
-	url="$(_gh_ref_url "$TRACKED_REPO" github.com)" || return 0
-	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q -- "$url" HEAD 2>&1)"; then
-		ux_warning "루트 파일: upstream fetch failed — 확인 불가 ($url): $(printf '%s\n' "$err" | tail -n 1)"
-		return 0
-	fi
-	tip="$(git -C "$MONO_DIR" rev-parse FETCH_HEAD)"
-	if [ -e "$ROOT_SYNCED_FILE" ] && ! cp="$(_root_commit "$(head -n 1 "$ROOT_SYNCED_FILE" 2>/dev/null)")"; then
-		note=" — 확인 지점을 읽을 수 없어 전체 범위"
-	fi
-	local range=("$tip" --not HEAD ${cp:+"$cp"} -- "${ROOT_PATHS[@]}")
-	# --first-parent: a subtree merge's second parent is a plugin repo whose own
-	# scripts/ and tests/ would otherwise look like root files.
-	if ! commits="$(git -C "$MONO_DIR" log --first-parent --format='%h %s' "${range[@]}" 2>/dev/null)" ||
-		! files="$(git -C "$MONO_DIR" -c core.quotePath=false log --first-parent -m --no-renames --name-only --format= "${range[@]}" 2>/dev/null)"; then
-		ux_warning "루트 파일: upstream 이력 비교 실패 — 확인 불가 ($url)"
-		return 0
-	fi
-	[ -n "$commits" ] || return 0
-	files="$(grep . <<<"$files" | sort -u)"
-	n="$(grep -c . <<<"$files")"
-	short="$(head -n 5 <<<"$files" | paste -sd, - | sed 's/,/, /g')"
-	[ "$n" -le 5 ] || short+=" 외 $((n - 5))개"
-	# The one line skills-sync's summary mode shows, so it names the files itself.
-	ux_warning "루트 파일: upstream 변경 — 파일 ${n}개 ($short), 커밋 $(grep -c . <<<"$commits")개, 수동 포트 필요$note (전체 목록: skills-sync upstream)"
-	while IFS= read -r line; do ux_bullet "포트할 파일: $line"; done <<<"$files"
-	while IFS= read -r line; do ux_bullet "upstream 커밋: $line"; done <<<"$commits"
-	ux_bullet "내용:       git -C $MONO_DIR diff HEAD $tip -- ${ROOT_PATHS[*]}"
-	ux_bullet "포트 후:    skills-sync upstream root-synced $tip${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
-}
-
 # _merged <name> <new-commits> — count a successful merge and run its post-merge checks.
 _merged() {
 	MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + $2))
@@ -1142,7 +1275,8 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		_row "$name" "수동 pull 필요"
 	fi
 done
-_root_changes
+# skills-sync's mirror-lag probe discards this output: a warning nobody sees must not count as reported.
+[ -n "${SKILLS_SYNC_SKIP_ROOT:-}" ] || _root_changes
 
 ux_section "Summary"
 ux_bullet "Targets: ${#TARGETS[@]}"
@@ -1235,6 +1369,12 @@ if $SYNC; then
 	if [ ${#HELD[@]} -gt 0 ]; then
 		ux_warning "로컬 전용 변경으로 skip: ${HELD[*]} — 확인 후 skills-sync upstream pull ${HELD[*]} [--adopt]${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}, 그다음 sync 재실행"
 	fi
+	# A successful sync still leaves root files behind: say so next to the result (#2621).
+	case "$ROOT_LEFT" in
+	'') ux_warning "루트 포트: 확인 불가" ;;
+	0) ux_info "루트 포트 남은 파일 없음" ;;
+	*) ux_info "루트 포트 ${ROOT_LEFT}개 파일 남음 — skills-sync upstream port-root${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}" ;;
+	esac
 	label=병합
 	! $DRY_RUN || label="병합 예정"
 	msg="upstream sync: $label $MERGED / push ${PUSHED}커밋 / skip ${#HELD[@]}$([ ${#HELD[@]} -eq 0 ] || printf ' (로컬 전용 변경)') / 실패 $((FAILED + ${#MANUAL[@]}))$verified"

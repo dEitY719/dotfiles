@@ -41,8 +41,9 @@ claude-accounts link/unlink ── tools/custom/lib/claude_accounts_skills.sh �
 로컬 전용 변경이 있는 plugin 은 `upstream sync` 가 건너뛰고 표시한다. 확인한 뒤
 `skills-sync upstream pull <repo> [--adopt]` 로 병합하고 sync 를 다시 실행한다.
 
-subtree 밖 루트 파일(`scripts/`, `tests/`, `CLAUDE.md` 등)의 upstream 변경은 경고만 한다(#2619).
-수동 포트 후 경고에 나온 `skills-sync upstream root-synced <sha>` 로 기록한다.
+subtree 밖 루트 파일(`scripts/`, `tests/`, `CLAUDE.md` 등)은 upstream 과 내용이 다를 때 경고만 한다(#2619).
+`skills-sync upstream port-root` 가 파일별 diff 확인 후 로컬 커밋으로 포트하고, 포트하지 않을 변경은
+`skills-sync upstream root-synced` 로 확인했다고 기록한다(#2621).
 
 ## 역할표
 

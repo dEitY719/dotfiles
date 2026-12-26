@@ -1198,7 +1198,8 @@ _root_setup() {
     assert_output --partial "Up to date: 1"
     assert_output --partial "WARN: 루트 파일: upstream 변경 — 파일 2개 (CLAUDE.md, scripts/release.sh), 커밋 2개"
     assert_output --partial "$(git -C "$TEST_TEMP_HOME/upskills" log -1 --format='%h %s' HEAD~1)"
-    assert_output --partial "skills-sync upstream root-synced $(git -C "$TEST_TEMP_HOME/upskills" rev-parse HEAD) --target $MONO"
+    assert_output --partial "skills-sync upstream port-root --target $MONO"
+    assert_output --partial "skills-sync upstream root-synced --target $MONO"
     # Warn only: nothing merged, and --status keeps exit 0 with the same warning.
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
     _run --status
@@ -1242,7 +1243,7 @@ _root_setup() {
     # A bad value, an unknown commit or a mix of modes records nothing.
     _run --root-synced nope
     assert_failure 2
-    _run --root-synced
+    _run --root-synced ""
     assert_failure 2
     _run --root-synced "$sha" --status
     assert_failure 2
@@ -1278,4 +1279,162 @@ _root_setup() {
     _run
     assert_success
     refute_output --partial "루트 파일"
+}
+
+# --- #2621: content-based port list, --port-root, bare --root-synced, sync summary ---
+
+_port() {
+    _run --port-root "$@" </dev/null
+}
+
+@test "#2621: a file whose content already matches HEAD, or that only the monorepo has, is not listed" {
+    _root_setup
+    _root_commit scripts/release.sh "same"
+    _root_commit tests/t.sh "different"
+    mkdir -p "$MONO/scripts"
+    printf 'same\n' >"$MONO/scripts/release.sh"
+    printf 'own\n' >"$MONO/scripts/downstream-only.sh"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m "manual port"
+    _run
+    assert_output --partial "파일 1개 (tests/t.sh), 커밋 1개"
+    refute_output --partial "release.sh"
+    refute_output --partial "downstream-only.sh"
+    # Everything ported by hand: nothing left to warn about.
+    mkdir -p "$MONO/tests"
+    printf 'different\n' >"$MONO/tests/t.sh"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m "manual port 2"
+    _run
+    assert_success
+    refute_output --partial "루트 파일"
+}
+
+@test "#2621: --port-root --yes ports new, deleted and symlink files in one commit and records the checkpoint" {
+    local up="$TEST_TEMP_HOME/upskills" start
+    _root_setup
+    mkdir -p "$MONO/scripts"
+    printf 'old\n' >"$MONO/scripts/gone.sh"
+    printf 'real\n' >"$MONO/AGENTS.md"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m base
+    _root_commit scripts/gone.sh "old"
+    git -C "$up" rm -q scripts/gone.sh
+    ln -s CLAUDE.md "$up/AGENTS.md"
+    _root_commit "tests/a b.sh" "new test"
+    _root_commit CLAUDE.md "claude"
+    start=$(git -C "$MONO" rev-parse HEAD)
+    # No terminal and no --yes: nothing changes.
+    _port
+    assert_failure 1
+    assert_output --partial "--yes 가 필요합니다"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$start"
+    # A prefix or color setting of the user must not break the patch.
+    git config --global diff.noprefix true
+    git config --global color.ui always
+    _port --yes
+    assert_success
+    assert_output --partial "4개 포트 커밋"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD^)" "$start"
+    assert_equal "$(git -C "$MONO" status --porcelain)" ""
+    assert_equal "$(readlink "$MONO/AGENTS.md")" "CLAUDE.md"
+    assert_equal "$(cat "$MONO/tests/a b.sh")" "new test"
+    [ ! -e "$MONO/scripts/gone.sh" ]
+    assert_equal "$(cat "$MONO/.git/skills-sync-root-synced")" "$(git -C "$up" rev-parse HEAD)"
+    _run
+    refute_output --partial "루트 파일"
+    _port --yes
+    assert_success
+    assert_output --partial "포트할 내용 없음"
+}
+
+@test "#2621: --port-root --file ports only the named file; an unknown path changes nothing" {
+    _root_setup
+    _root_commit scripts/release.sh "release"
+    _root_commit tests/t.sh "test"
+    _port --yes --file scripts/nope.sh
+    assert_failure 2
+    [ ! -e "$MONO/scripts" ]
+    _port --yes --file scripts/release.sh
+    assert_success
+    assert_output --partial "루트 파일 1개 남음"
+    [ ! -e "$MONO/.git/skills-sync-root-synced" ]
+    _run
+    assert_output --partial "파일 1개 (tests/t.sh)"
+    # The last pending file completes the port.
+    _port --yes --file=tests/t.sh
+    assert_success
+    [ -s "$MONO/.git/skills-sync-root-synced" ]
+    _run --file tests/t.sh
+    assert_failure 2
+    _port --status
+    assert_failure 2
+}
+
+@test "#2621: a file that cannot be applied is reported, the others are ported, no checkpoint" {
+    _root_setup
+    _root_commit scripts/release.sh "release"
+    _root_commit tests/t.sh "test"
+    mkdir -p "$MONO/tests"
+    printf 'mine\n' >"$MONO/tests/t.sh" # untracked: never overwritten
+    _port --yes
+    assert_failure 1
+    assert_output --partial "tests/t.sh: 적용 실패"
+    assert_equal "$(cat "$MONO/tests/t.sh")" "mine"
+    assert_equal "$(cat "$MONO/scripts/release.sh")" "release"
+    [ ! -e "$MONO/.git/skills-sync-root-synced" ]
+}
+
+@test "#2621: --port-root asks per file on a terminal and ports only the accepted ones" {
+    script -qefc true /dev/null >/dev/null 2>&1 </dev/null || skip "needs util-linux script (a pty)"
+    local log="$TEST_TEMP_HOME/tty.log"
+    _root_setup
+    _root_commit scripts/release.sh "release"
+    _root_commit tests/t.sh "test"
+    {
+        for _ in $(seq 200); do
+            grep -q '바꿀까요' "$log" 2>/dev/null && break
+            sleep 0.1
+        done
+        printf 'y\nn\n'
+        sleep 1
+    } | script -qefc "bash '$PDIR/git-subtree-pull-skills.sh' --target '$MONO' --port-root" "$log" >/dev/null
+    assert_equal "$(cat "$MONO/scripts/release.sh")" "release"
+    [ ! -e "$MONO/tests" ]
+    [ ! -e "$MONO/.git/skills-sync-root-synced" ]
+    grep -q '1개 남음' "$log"
+}
+
+@test "#2621: a bare --root-synced records the tip last reported, not a newer or an unseen one" {
+    local sha up="$TEST_TEMP_HOME/upskills"
+    _root_setup
+    _root_commit scripts/release.sh "first change"
+    _run --root-synced
+    assert_failure 1
+    assert_output --partial "보고된 루트 변경이 없습니다"
+    # skills-sync's mirror-lag probe throws the output away: that is not a report.
+    SKILLS_SYNC_SKIP_ROOT=1 _run --status
+    refute_output --partial "루트 파일"
+    _run --root-synced
+    assert_failure 1
+    _run
+    sha=$(git -C "$up" rev-parse HEAD)
+    _root_commit tests/t.sh "second change"
+    _run --root-synced
+    assert_success
+    assert_equal "$(cat "$MONO/.git/skills-sync-root-synced")" "$sha"
+    _run
+    assert_output --partial "파일 1개 (tests/t.sh)"
+}
+
+@test "#2621: --sync ends with the root files left to port, or says there are none" {
+    _root_setup
+    _run --sync
+    assert_success
+    assert_output --partial "루트 포트 남은 파일 없음"
+    _root_commit scripts/release.sh "release"
+    _run --sync
+    assert_success
+    assert_output --partial "루트 포트 1개 파일 남음 — skills-sync upstream port-root"
+    mv "$TEST_TEMP_HOME/upskills" "$TEST_TEMP_HOME/gone"
+    _run --sync
+    assert_success
+    assert_output --partial "루트 포트: 확인 불가"
 }
