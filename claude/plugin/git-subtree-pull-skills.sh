@@ -747,7 +747,8 @@ _root_pending() {
 	return 0 # grep -c exits 1 on a count of 0
 }
 
-# _root_reported — the tip a bare --root-synced records: call only after showing every pending file.
+# _root_reported — the tip a bare --root-synced records: call only after telling the user about
+# the pending files (summary mode shows five names and the count of the rest).
 _root_reported() { printf '%s\n' "$ROOT_TIP" >"$ROOT_REPORTED_FILE" 2>/dev/null || true; }
 
 # _root_changes — warn about the root files that still need a port.
