@@ -697,7 +697,7 @@ _us_restore_check() {
     local out rc
     if ! out=$(mktemp "${TMPDIR:-/tmp}/skills-sync-check.XXXXXX"); then
         # No scratch file: stream as before and keep the generic restore hint.
-        "${DOTFILES_ROOT}/claude/plugin/restore.sh" --all-accounts --check
+        "${DOTFILES_ROOT}/claude/plugin/restore.sh" --all-accounts --check --skip-without-claude
         rc=$?
         if [ "$rc" -eq 1 ]; then
             ux_warning "누락 항목을 설치하려면 skills-sync --restore 를 실행하세요"
@@ -705,7 +705,7 @@ _us_restore_check() {
         fi
         return "$rc"
     fi
-    "${DOTFILES_ROOT}/claude/plugin/restore.sh" --all-accounts --check >"$out" 2>&1
+    "${DOTFILES_ROOT}/claude/plugin/restore.sh" --all-accounts --check --skip-without-claude >"$out" 2>&1
     rc=$?
     cat "$out"
     if [ "$rc" -eq 1 ]; then

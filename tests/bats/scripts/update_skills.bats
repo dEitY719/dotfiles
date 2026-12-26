@@ -67,7 +67,7 @@ teardown() {
 pull --all-branches
 claude-setup
 update-plugins
-restore --all-accounts --check
+restore --all-accounts --check --skip-without-claude
 skills-ssot"
 }
 
@@ -85,7 +85,7 @@ pull --all-branches
 subtree-pull --all-branches
 claude-setup
 update-plugins
-restore --all-accounts --check
+restore --all-accounts --check --skip-without-claude
 skills-ssot"
     # A per-repo conflict is a warning, never a failed sync.
     _make_fake_root 0
@@ -130,7 +130,7 @@ skills-ssot"
 pull
 claude-setup
 update-plugins
-restore --all-accounts --check
+restore --all-accounts --check --skip-without-claude
 skills-ssot"
 }
 
@@ -159,7 +159,7 @@ pull"
     assert_output "clone --dry-run
 pull --dry-run
 update-plugins --dry-run
-restore --all-accounts --check"
+restore --all-accounts --check --skip-without-claude"
 }
 
 @test "update-skills.sh --restore installs before update and keeps the drift check" {
@@ -172,7 +172,7 @@ pull
 claude-setup
 restore --all-accounts --skip-without-claude
 update-plugins
-restore --all-accounts --check
+restore --all-accounts --check --skip-without-claude
 skills-ssot
 subtree-pull --status"
 }
@@ -488,7 +488,7 @@ claude-setup"
     refute_output --partial "세션 시작 필요"
     run grep '^restore' "$CALL_LOG"
     assert_output "restore --all-accounts --dry-run
-restore --all-accounts --check"
+restore --all-accounts --check --skip-without-claude"
 }
 
 # Real restore.sh, a fake claude and three accounts sharing one plugin store.
@@ -558,6 +558,12 @@ SH
     assert_output --partial "누락 항목 설치: skills-sync --restore"
     # Outside an initialized shell the account list comes from env/claude.sh.
     run env -u CLAUDE_ENABLED_ACCOUNTS "$FAKE_ROOT/claude/plugin/restore.sh" --all-accounts --check
+    assert_output --partial "WARN: plugin disabled: map@m (work)"
+    # An enabled account that setup.sh has not linked yet warns; it must not fail the step.
+    rm "$TEST_TEMP_HOME/.claude-work1/plugins"
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only restore-check
+    assert_success
+    assert_output --partial "WARN: 플러그인 저장소 없음: $TEST_TEMP_HOME/.claude-work1/plugins"
     assert_output --partial "WARN: plugin disabled: map@m (work)"
     # A missing plugin still earns the --restore hint with the account suffix.
     echo '{"plugins":{}}' >"$TEST_TEMP_HOME/.claude-shared/plugins/installed_plugins.json"
@@ -647,7 +653,7 @@ SH
     assert_success
     assert_output --partial "skills-sync 완료: 1개 스텝 모두 정상"
     run cat "$CALL_LOG"
-    assert_output "restore --all-accounts --check"
+    assert_output "restore --all-accounts --check --skip-without-claude"
     _make_fake_root 0
     run "$FAKE_ROOT/scripts/update-skills.sh" -v --only=pull --all-branches
     assert_success
@@ -659,7 +665,7 @@ SH
 @test "--only maps every step name to its sub-script" {
     local pair
     for pair in clone:clone pull:pull subtree-pull:subtree-pull setup:claude-setup update-plugins:update-plugins \
-        "restore-check:restore --all-accounts --check" "restore-plugins:restore --all-accounts --skip-without-claude" ssot:skills-ssot; do
+        "restore-check:restore --all-accounts --check --skip-without-claude" "restore-plugins:restore --all-accounts --skip-without-claude" ssot:skills-ssot; do
         _make_fake_root 0
         run "$FAKE_ROOT/scripts/update-skills.sh" --only "${pair%%:*}"
         assert_success

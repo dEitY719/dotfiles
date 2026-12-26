@@ -493,7 +493,7 @@ _check_tombstoned() {
 	while IFS= read -r name; do
 		[ -n "$name" ] || continue
 		_in_list "$name" "$3" || _in_list "$name" "$2" ||
-			printf 'INFO: %s not installed on purpose (removed.local.json): %s\n' "$1" "$name"
+			printf 'INFO: %s not installed on purpose (removed.local.json): %s%s\n' "$1" "$name" "$ACCT_TAG"
 	done <<<"$4"
 }
 
@@ -759,7 +759,13 @@ _run_for_config_dir() {
 	# bootstrap run before setup is never mistaken for a successful restore.
 	if [ "$DRY_RUN" -eq 0 ] && [ ! -e "$STORE_DIR" ]; then
 		if [ "$SKIP_NO_CLAUDE" -eq 1 ]; then
-			ux_warning "  플러그인 저장소 없음: $STORE_DIR — 먼저 ./claude/setup.sh 실행. 건너뜀."
+			if [ "$CHECK" -eq 1 ]; then
+				# Drift, not a pass: skills-sync lists only WARN: lines (#2514).
+				printf 'WARN: 플러그인 저장소 없음: %s — 먼저 ./claude/setup.sh 실행. 건너뜀.\n' "$STORE_DIR"
+				CHECK_RC=1
+			else
+				ux_warning "  플러그인 저장소 없음: $STORE_DIR — 먼저 ./claude/setup.sh 실행. 건너뜀."
+			fi
 		else
 			ux_error "  플러그인 저장소 없음: $STORE_DIR — 먼저 ./claude/setup.sh 를 실행하세요."
 			FAILED=$((FAILED + 1))
