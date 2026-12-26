@@ -50,6 +50,8 @@
 # 로컬 전용 변경까지 덮어쓴다 (--yes 로는 그 확인을 건너뛰지 않는다).
 # #2582: --sync-marketplace 는 2b 로 전달 (병합 repo 의 루트 marketplace entry 갱신 + 커밋),
 # upstream verify [--plugin <repo>[,..]] = 2b --verify (push · CI run · mirror 버전 읽기 전용 확인).
+# #2619: 2b 는 subtree 밖 루트 파일의 upstream 변경도 경고한다 (병합 안 함). 수동 포트 후
+# upstream root-synced <sha> = 2b --root-synced <sha> 로 확인 지점을 기록한다.
 #
 # 소비자 / 생산자 (#2604):
 #   skills-sync --restore       소비자 — 이 PC 의 설치를 marketplace 에서 채우고 갱신한다. 미러는 건드리지 않는다.
@@ -81,7 +83,7 @@ _us_help() {
     ux_bullet "skills-sync upstream pull <repo>   그 plugin 만 병합"
     ux_bullet "skills-sync upstream sync --push   미러 갱신 한 번에: 병합, push, CI·미러 버전 확인"
     ux_bullet "skills-sync upstream verify        push 후 CI run 과 사내 mirror 버전 확인 (읽기 전용)"
-    ux_usage "skills-sync" "[upstream [pull [<repo>..|--all]|sync [--push]|verify]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
+    ux_usage "skills-sync" "[upstream [pull [<repo>..|--all]|sync [--push]|verify|root-synced <sha>]] [-v|--verbose] [--dry-run] [--restore] [--only <step>] [options]" \
         "clone -> pull -> claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh"
     ux_section "동기화"
     ux_bullet "-v, --verbose: stream full sub-script output (SKILLS_SYNC_VERBOSE=1 is the same)"
@@ -99,6 +101,7 @@ _us_help() {
     ux_bullet "--plugin-test: after each merge run the plugin's npm test (opt-in; runs upstream code, failure only warns)"
     ux_bullet "--sync-marketplace: fix root marketplace drift of merged plugins in a separate commit (default: warn only)"
     ux_bullet "upstream verify [--plugin <repo>[,..]]: read-only — HEAD pushed, CI run for HEAD, mirror plugin.json version (exit 1 if not green)"
+    ux_bullet "upstream root-synced <sha>: 모노레포 루트 파일(scripts/, tests/, CLAUDE.md ..)의 upstream 변경을 <sha> 까지 수동 포트했다고 기록 (같은 커밋 재경고 없음)"
     ux_section "고급"
     ux_bullet "--keep-local: on conflict keep the monorepo hunks (= --on-conflict ours)"
     ux_bullet "--upstream-status, --plugin <repo>[,..], --on-conflict abort|upstream|ours, --yes, --all-plugins: the option forms of upstream / upstream pull"
@@ -168,7 +171,9 @@ if [ "${1:-}" = upstream ]; then
         '' | -*) set -- --upstream-status "$@" ;;
         verify) set -- --upstream-verify "${@:2}" ;;
         sync) set -- --upstream-sync "${@:2}" ;;
-        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull [<repo>..|--all] | upstream sync [--push] | upstream verify)" ;;
+        # Checkpoint write only (#2619): the subtree script validates the sha and options.
+        root-synced) exec "${DOTFILES_ROOT}/claude/plugin/git-subtree-pull-skills.sh" --root-synced "${@:2}" ;;
+        *) _us_bad_arg "알 수 없는 upstream 명령: $1 (skills-sync upstream | upstream pull [<repo>..|--all] | upstream sync [--push] | upstream verify | upstream root-synced <sha>)" ;;
         esac
     fi
 fi

@@ -1115,6 +1115,14 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     assert_output --partial "CI run 없음"
 }
 
+@test "#2619: upstream root-synced maps onto the subtree --root-synced and runs no sync step" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream root-synced abc1234 --target /x
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --root-synced abc1234 --target /x"
+}
+
 # --- #2604: upstream sync, mirror-lag line ---
 
 @test "#2604: upstream sync maps onto the subtree --sync; --push only there" {
