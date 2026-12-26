@@ -1023,7 +1023,7 @@ SH
     done
 }
 
-@test "claude/plugin scripts never pipe printf into grep -q under pipefail (#2623)" {
-    run grep -nE 'printf .*\|[[:space:]]*grep .*-[A-Za-z]*q' "${RESTORE%/*}"/*.sh
+@test "claude/plugin scripts never pipe printf/echo into grep -q under pipefail (#2623)" {
+    run grep -nE '(printf|echo) .*\|[[:space:]]*grep .*(-[A-Za-z]*q|--quiet)' "${RESTORE%/*}"/*.sh
     assert_failure 1
 }
