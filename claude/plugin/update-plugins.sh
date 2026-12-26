@@ -286,9 +286,9 @@ if { $KNOWN_MPS_SET && [ -z "$KNOWN_MPS" ]; } || { $INSTALLED_PLS_SET && [ -z "$
 	ux_warning "Plugin store at $STORE_DIR lists no marketplaces/plugins — nothing will be updated (run claude/plugin/restore.sh)."
 fi
 
-# _in_list <needle> <newline list>
+# _in_list <needle> <newline list> — here-string, not a pipe (SIGPIPE + pipefail, #2623)
 _in_list() {
-	printf '%s\n' "$2" | grep -Fxq -- "$1"
+	grep -Fxq -- "$1" <<<"$2"
 }
 
 ux_header "Claude Plugin Update"
@@ -370,7 +370,7 @@ EOF
 	# Only the two outcomes the CLI documents are counted; anything else (no
 	# JSON, a new outcome value) is reported as unknown rather than as "updated",
 	# which would print a false restart hint.
-	if [ "$outcome" = "up_to_date" ] || { [ -z "$outcome" ] && printf '%s' "$out" | grep -q 'already at the latest'; }; then
+	if [ "$outcome" = "up_to_date" ] || { [ -z "$outcome" ] && grep -q 'already at the latest' <<<"$out"; }; then
 		ux_info "  $id: up to date${new:+ ($new)}"
 		_count PL_UPTODATE
 	elif [ "$outcome" = "updated" ]; then
