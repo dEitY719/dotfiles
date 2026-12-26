@@ -1438,3 +1438,40 @@ _port() {
     assert_success
     assert_output --partial "루트 포트: 확인 불가"
 }
+
+@test "#2621: a bare --root-synced ignores a tip --file never showed and never moves back" {
+    local sha newer up="$TEST_TEMP_HOME/upskills"
+    _root_setup
+    _root_commit scripts/release.sh "release"
+    _run
+    sha=$(git -C "$up" rev-parse HEAD)
+    _root_commit tests/t.sh "unseen"
+    _port --yes --file scripts/release.sh
+    assert_success
+    _run --root-synced
+    assert_success
+    assert_equal "$(cat "$MONO/.git/skills-sync-root-synced")" "$sha"
+    newer=$(git -C "$up" rev-parse HEAD)
+    _run --root-synced "$newer"
+    assert_success
+    _run --root-synced
+    assert_success
+    assert_equal "$(cat "$MONO/.git/skills-sync-root-synced")" "$newer"
+    _port --file=
+    assert_failure 2
+}
+
+@test "#2621: --port-root handles an upstream file that became a directory" {
+    local up="$TEST_TEMP_HOME/upskills"
+    _root_setup
+    mkdir -p "$MONO/scripts"
+    printf 'file\n' >"$MONO/scripts/x"
+    git -C "$MONO" add . && git -C "$MONO" commit -q -m base
+    _root_commit scripts/x "file"
+    git -C "$up" rm -q scripts/x
+    _root_commit scripts/x/y "nested"
+    _port --yes
+    assert_success
+    assert_equal "$(cat "$MONO/scripts/x/y")" "nested"
+    assert_equal "$(git -C "$MONO" status --porcelain)" ""
+}
