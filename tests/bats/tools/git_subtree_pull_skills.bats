@@ -19,6 +19,10 @@ setup() {
     printf '{"repo": "o/skills", "plugins_dir": "plugins"}\n' >"$PDIR/skills-monorepo.json"
     git init -q -b main "$MONO"
     git -C "$MONO" commit -q --allow-empty -m init
+    # The upstream monorepo (#2619) is a local repo too: no test touches the network.
+    git init -q -b main "$TEST_TEMP_HOME/upskills"
+    git -C "$TEST_TEMP_HOME/upskills" commit -q --allow-empty -m init
+    git config --global url."file://$TEST_TEMP_HOME/upskills".insteadOf "https://github.com/o/skills.git"
 }
 
 teardown() {
@@ -864,6 +868,8 @@ _verify_setup() {
     printf 'b\n' >"$MONO/plugins/b-skills/f"
     git -C "$MONO" add . && git -C "$MONO" commit -q -m plugin
     git init -q --bare -b main "$TEST_TEMP_HOME/origin.git"
+    # origin is this URL here: drop setup's redirect of it to the upstream fixture.
+    git config --global --unset url."file://$TEST_TEMP_HOME/upskills".insteadOf
     git -C "$MONO" remote add origin https://github.com/o/skills.git
     git -C "$MONO" config url."file://$TEST_TEMP_HOME/origin.git".insteadOf https://github.com/o/skills.git
     git -C "$MONO" push -q origin main
@@ -1163,4 +1169,113 @@ EOF
     assert_success
     assert_output --partial "mirror a-skills: 1.3.1"
     assert_output --partial "CI·미러 확인 통과"
+}
+
+# --- #2619: upstream root files outside every subtree prefix ---
+
+# _root_commit <path> <message> — commit a file to the upstream monorepo.
+_root_commit() {
+    mkdir -p "$(dirname "$TEST_TEMP_HOME/upskills/$1")"
+    printf '%s\n' "$2" >"$TEST_TEMP_HOME/upskills/$1"
+    git -C "$TEST_TEMP_HOME/upskills" add . && git -C "$TEST_TEMP_HOME/upskills" commit -q -m "$2"
+}
+
+# _root_setup — one up-to-date plugin, so only the root check has anything to say.
+_root_setup() {
+    A=$(_upstream a-skills)
+    _add a-skills "$A"
+    printf '{"a-skills": "%s"}\n' "$A" >"$PDIR/marketplaces.json"
+}
+
+@test "#2619: an upstream root change warns with its files and commits, also when every plugin is up to date" {
+    local head
+    _root_setup
+    _root_commit scripts/release.sh "fix release push"
+    _root_commit CLAUDE.md "docs claude"
+    head=$(git -C "$MONO" rev-parse HEAD)
+    _run
+    assert_success
+    assert_output --partial "Up to date: 1"
+    assert_output --partial "WARN: 루트 파일: upstream 변경 — 파일 2개 (CLAUDE.md, scripts/release.sh), 커밋 2개"
+    assert_output --partial "$(git -C "$TEST_TEMP_HOME/upskills" log -1 --format='%h %s' HEAD~1)"
+    assert_output --partial "skills-sync upstream root-synced $(git -C "$TEST_TEMP_HOME/upskills" rev-parse HEAD) --target $MONO"
+    # Warn only: nothing merged, and --status keeps exit 0 with the same warning.
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
+    _run --status
+    assert_success
+    assert_output --partial "루트 파일: upstream 변경"
+    assert_output --partial "모두 최신"
+}
+
+@test "#2619: no root change, plugins/ docs/ changes and imported plugin history never warn" {
+    local up="$TEST_TEMP_HOME/upskills"
+    _root_setup
+    _run
+    refute_output --partial "루트 파일"
+    _root_commit plugins/a-skills/scripts/x.sh "plugin work"
+    _root_commit docs/note.md "docs"
+    # A subtree merge brings the plugin repo's own scripts/ history in as a second parent.
+    mkdir -p "$TEST_TEMP_HOME/upwt/a-skills/scripts"
+    printf 'x\n' >"$TEST_TEMP_HOME/upwt/a-skills/scripts/own.sh"
+    git -C "$TEST_TEMP_HOME/upwt/a-skills" add . && git -C "$TEST_TEMP_HOME/upwt/a-skills" commit -q -m "plugin own script"
+    (cd "$up" && PATH="$EP:$PATH" GIT_EXEC_PATH="$EP" bash "$EP/git-subtree" add -q --prefix=plugins/b "$TEST_TEMP_HOME/upwt/a-skills" main) 2>/dev/null
+    _run
+    assert_success
+    refute_output --partial "루트 파일"
+}
+
+@test "#2619: --root-synced stops the repeat warning; only later commits warn again" {
+    local sha up="$TEST_TEMP_HOME/upskills"
+    _root_setup
+    _root_commit scripts/release.sh "first change"
+    _run
+    sha=$(git -C "$up" rev-parse HEAD)
+    _run --root-synced "${sha:0:10}"
+    assert_success
+    _run
+    assert_success
+    refute_output --partial "루트 파일"
+    _root_commit tests/t.sh "second change"
+    _run
+    assert_output --partial "파일 1개 (tests/t.sh), 커밋 1개"
+    refute_output --partial "first change"
+    # A bad value, an unknown commit or a mix of modes records nothing.
+    _run --root-synced nope
+    assert_failure 2
+    _run --root-synced
+    assert_failure 2
+    _run --root-synced "$sha" --status
+    assert_failure 2
+    _run --root-synced 0123456789abcdef0123456789abcdef01234567
+    assert_failure 1
+    _run
+    refute_output --partial "first change"
+}
+
+@test "#2619: a damaged checkpoint falls back to the full range" {
+    _root_setup
+    _root_commit scripts/release.sh "first change"
+    _run
+    _run --root-synced "$(git -C "$TEST_TEMP_HOME/upskills" rev-parse HEAD)"
+    assert_success
+    printf 'garbage\n' >"$MONO/.git/skills-sync-root-synced"
+    _run
+    assert_success
+    assert_output --partial "확인 지점을 읽을 수 없어 전체 범위"
+    assert_output --partial "first change"
+}
+
+@test "#2619: a failed upstream monorepo fetch only warns; the clone of upstream itself is not checked" {
+    _root_setup
+    _root_commit scripts/release.sh "first change"
+    mv "$TEST_TEMP_HOME/upskills" "$TEST_TEMP_HOME/gone"
+    _run --status
+    assert_success
+    assert_output --partial "루트 파일: upstream fetch failed — 확인 불가"
+    assert_output --partial "Fetch failed: 0"
+    mv "$TEST_TEMP_HOME/gone" "$TEST_TEMP_HOME/upskills"
+    git -C "$MONO" remote add origin git@github.com:o/skills.git
+    _run
+    assert_success
+    refute_output --partial "루트 파일"
 }

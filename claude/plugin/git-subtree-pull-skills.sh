@@ -67,6 +67,13 @@
 #   merge when origin is ahead or the push policy forbids github.com, and after the
 #   merges when root marketplace drift is left; never forced. Then waits for the CI
 #   run of the pushed commit and runs the --verify checks on it.
+# - Upstream root files (#2619): changes to ROOT_PATHS in the upstream monorepo
+#   (tracked skills-monorepo.json repo) sit outside every subtree prefix, so no merge
+#   brings them. Every merge / --status / --dry-run / --sync run warns about upstream
+#   commits that touch them and are neither in HEAD nor at or before the checkpoint.
+#   Warn only: never merged, never counted, exit code unchanged. The checkpoint
+#   (<git-dir>/skills-sync-root-synced) moves only by --root-synced <sha>, after the
+#   manual port; a missing or damaged one means the full range.
 # Opt-in step of skills-sync (SKILLS_SYNC_SUBTREE_PULL=1, or --only subtree-pull).
 set -uo pipefail
 
@@ -102,6 +109,7 @@ STATUS=false
 PLUGIN_TEST=false
 SYNC_MARKETPLACE=false
 VERIFY=false
+ROOT_ACK="" # --root-synced <sha>
 SYNC=false
 PUSH=false
 SKIP_RC=0 # exit code when nothing can run (no clone, dirty tree ..)
@@ -144,6 +152,8 @@ Options:
                         unless --on-conflict / --force-adopt is given
   --push                With --sync: then git push origin, wait for the CI run
                         (\$SKILLS_SYNC_VERIFY_TIMEOUT seconds, default 900) and verify
+  --root-synced <sha>   Record that upstream monorepo root-file changes (scripts/, tests/,
+                        CLAUDE.md ..) up to <sha> are ported: no more warning for them
   --target <dir>        Skills workspace (default: \$SKILLS_DIR or ~/para/project/skills)
   --all-branches        Accepted for git-pull-skills.sh compatibility (ignored)
   -h, --help, help      Show this help message
@@ -163,7 +173,7 @@ while [ $# -gt 0 ]; do
 	--verify) VERIFY=true ;;
 	--sync) SYNC=true SYNC_MARKETPLACE=true SKIP_RC=1 ;;
 	--push) PUSH=true ;;
-	--plugin | --on-conflict)
+	--plugin | --on-conflict | --root-synced)
 		if [ -z "${2:-}" ]; then
 			ux_error "$1 requires a value."
 			exit 2
@@ -193,6 +203,13 @@ while [ $# -gt 0 ]; do
 			exit 2
 			;;
 		esac
+		;;
+	--root-synced=*)
+		ROOT_ACK="${1#*=}" SKIP_RC=1
+		if [[ ! "$ROOT_ACK" =~ ^[0-9a-f]{7,64}$ ]]; then
+			ux_error "--root-synced: not a commit sha (got '$ROOT_ACK')"
+			exit 2
+		fi
 		;;
 	--target)
 		if [ -z "${2:-}" ]; then
@@ -235,6 +252,10 @@ if $PUSH && ! $SYNC; then
 fi
 if $SYNC && { $STATUS || $VERIFY; }; then
 	ux_error "--sync cannot go with --status or --verify"
+	exit 2
+fi
+if [ -n "$ROOT_ACK" ] && { $SYNC || $DRY_RUN || $VERIFY; }; then
+	ux_error "--root-synced cannot go with --sync, --status, --dry-run or --verify"
 	exit 2
 fi
 if $SYNC && [ "$SELECTED" = $'\n' ]; then ALL_PLUGINS=true; fi
@@ -286,6 +307,24 @@ fi
 if [ -z "$MONO_DIR" ] || [ ! -d "$MONO_DIR/$PLUGINS" ]; then
 	ux_info "No monorepo clone with $PLUGINS/ at $TARGET_DIR: nothing to subtree-pull (skipped)"
 	exit "$SKIP_RC"
+fi
+
+# _root_commit <sha> — the full sha when that commit exists in the clone; empty + 1 otherwise.
+_root_commit() {
+	[[ "$1" =~ ^[0-9a-f]{7,64}$ ]] && git -C "$MONO_DIR" rev-parse -q --verify "$1^{commit}" 2>/dev/null
+}
+ROOT_SYNCED_FILE="$(git -C "$MONO_DIR" rev-parse --absolute-git-dir)/skills-sync-root-synced"
+if [ -n "$ROOT_ACK" ]; then
+	if ! sha="$(_root_commit "$ROOT_ACK")"; then
+		ux_error "--root-synced: $ROOT_ACK 커밋이 $MONO_DIR 에 없습니다 — 먼저: skills-sync upstream"
+		exit 1
+	fi
+	if ! printf '%s\n' "$sha" >"$ROOT_SYNCED_FILE"; then
+		ux_error "--root-synced: 기록 실패 ($ROOT_SYNCED_FILE)"
+		exit 1
+	fi
+	ux_success "루트 파일 확인 지점 기록: ${sha:0:8}"
+	exit 0
 fi
 
 # git-subtree is a #!/bin/sh script; under dash its recursion hits
@@ -954,6 +993,47 @@ _marketplace_drift() {
 	[ "$left" -eq 0 ] || { DRIFT=$((DRIFT + 1)) DRIFT_REPOS+=("$1"); }
 }
 
+# _root_changes (#2619) — warn about upstream monorepo commits on ROOT_PATHS that still
+# need a manual port. docs/ and README are left out as noise; the root marketplace has
+# its own check (_marketplace_drift).
+ROOT_PATHS=(.github AGENTS.md CLAUDE.md scripts tests)
+_root_changes() {
+	local url err tip cp="" note="" files commits n short line
+	# A clone of the upstream monorepo itself gets root files by a plain pull.
+	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
+	if _gh_host_is_github_com "$url" &&
+		[ "$(_gh_parse_owner_repo_url "$url" 2>/dev/null | tr '[:upper:]' '[:lower:]')" = "$(tr '[:upper:]' '[:lower:]' <<<"$TRACKED_REPO")" ]; then
+		return 0
+	fi
+	url="$(_gh_ref_url "$TRACKED_REPO" github.com)" || return 0
+	if ! err="$(GIT_TERMINAL_PROMPT=0 ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} git -C "$MONO_DIR" fetch -q -- "$url" HEAD 2>&1)"; then
+		ux_warning "루트 파일: upstream fetch failed — 확인 불가 ($url): $(printf '%s\n' "$err" | tail -n 1)"
+		return 0
+	fi
+	tip="$(git -C "$MONO_DIR" rev-parse FETCH_HEAD)"
+	if [ -e "$ROOT_SYNCED_FILE" ] && ! cp="$(_root_commit "$(head -n 1 "$ROOT_SYNCED_FILE" 2>/dev/null)")"; then
+		note=" — 확인 지점을 읽을 수 없어 전체 범위"
+	fi
+	# --first-parent: a subtree merge's second parent is a plugin repo whose own
+	# scripts/ and tests/ would otherwise look like root files.
+	if ! commits="$(git -C "$MONO_DIR" log --first-parent --format='%h %s' "$tip" --not HEAD ${cp:+"$cp"} -- "${ROOT_PATHS[@]}" 2>/dev/null)" ||
+		! files="$(git -C "$MONO_DIR" -c core.quotePath=false log --first-parent -m --no-renames --name-only --format= "$tip" --not HEAD ${cp:+"$cp"} -- "${ROOT_PATHS[@]}" 2>/dev/null)"; then
+		ux_warning "루트 파일: upstream 이력 비교 실패 — 확인 불가 ($url)"
+		return 0
+	fi
+	[ -n "$commits" ] || return 0
+	files="$(grep . <<<"$files" | sort -u)"
+	n="$(grep -c . <<<"$files")"
+	short="$(head -n 5 <<<"$files" | paste -sd, - | sed 's/,/, /g')"
+	[ "$n" -le 5 ] || short+=" 외 $((n - 5))개"
+	# The one line skills-sync's summary mode shows, so it names the files itself.
+	ux_warning "루트 파일: upstream 변경 — 파일 ${n}개 ($short), 커밋 $(grep -c . <<<"$commits")개, 수동 포트 필요$note (전체 목록: skills-sync upstream)"
+	while IFS= read -r line; do ux_bullet "포트할 파일: $line"; done <<<"$files"
+	while IFS= read -r line; do ux_bullet "upstream 커밋: $line"; done <<<"$commits"
+	ux_bullet "내용:       git -C $MONO_DIR diff HEAD $tip -- ${ROOT_PATHS[*]}"
+	ux_bullet "포트 후:    skills-sync upstream root-synced $tip${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+}
+
 # _merged <name> <new-commits> — count a successful merge and run its post-merge checks.
 _merged() {
 	MERGED=$((MERGED + 1)) COMMITS=$((COMMITS + $2))
@@ -1061,6 +1141,7 @@ for t in ${TARGETS[@]+"${TARGETS[@]}"}; do
 		_row "$name" "수동 pull 필요"
 	fi
 done
+_root_changes
 
 ux_section "Summary"
 ux_bullet "Targets: ${#TARGETS[@]}"
