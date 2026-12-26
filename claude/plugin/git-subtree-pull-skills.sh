@@ -349,6 +349,7 @@ fi
 _root_commit() {
 	[[ "$1" =~ ^[0-9a-f]{7,64}$ ]] && git -C "$MONO_DIR" rev-parse -q --verify "$1^{commit}" 2>/dev/null
 }
+TARGET_OPT="${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}" # repeated in the root-file next commands
 ROOT_SYNCED_FILE="$(git -C "$MONO_DIR" rev-parse --absolute-git-dir)/skills-sync-root-synced"
 ROOT_REPORTED_FILE="${ROOT_SYNCED_FILE%synced}reported" # the tip of the last root warning (#2621)
 # _root_record <full-sha> — move the checkpoint.
@@ -360,20 +361,17 @@ _root_record() {
 	ux_success "루트 파일 확인 지점 기록: ${1:0:8}"
 }
 if [ -n "$ROOT_ACK" ]; then
-	bare=false
-	if [ "$ROOT_ACK" = last ]; then
-		bare=true
-		if ! ROOT_ACK="$(head -n 1 "$ROOT_REPORTED_FILE" 2>/dev/null)"; then
-			ux_error "--root-synced: 보고된 루트 변경이 없습니다 — 먼저: skills-sync upstream"
-			exit 1
-		fi
+	ref="$ROOT_ACK"
+	if [ "$ROOT_ACK" = last ] && ! ref="$(head -n 1 "$ROOT_REPORTED_FILE" 2>/dev/null)"; then
+		ux_error "--root-synced: 보고된 루트 변경이 없습니다 — 먼저: skills-sync upstream"
+		exit 1
 	fi
-	if ! sha="$(_root_commit "$ROOT_ACK")"; then
-		ux_error "--root-synced: $ROOT_ACK 커밋이 $MONO_DIR 에 없습니다 — 먼저: skills-sync upstream"
+	if ! sha="$(_root_commit "$ref")"; then
+		ux_error "--root-synced: $ref 커밋이 $MONO_DIR 에 없습니다 — 먼저: skills-sync upstream"
 		exit 1
 	fi
 	# The last report can be older than the checkpoint: a bare run never moves it back.
-	if $bare && cp="$(_root_commit "$(head -n 1 "$ROOT_SYNCED_FILE" 2>/dev/null)")" &&
+	if [ "$ROOT_ACK" = last ] && cp="$(_root_commit "$(head -n 1 "$ROOT_SYNCED_FILE" 2>/dev/null)")" &&
 		git -C "$MONO_DIR" merge-base --is-ancestor "$sha" "$cp"; then
 		sha="$cp"
 	fi
@@ -754,7 +752,7 @@ _root_reported() { printf '%s\n' "$ROOT_TIP" >"$ROOT_REPORTED_FILE" 2>/dev/null 
 
 # _root_changes — warn about the root files that still need a port.
 _root_changes() {
-	local files=() commits short line target="${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+	local files=() commits short line
 	_root_pending || return 0
 	[ "$ROOT_LEFT" -gt 0 ] || return 0
 	while IFS= read -r line; do files+=("$line"); done <<<"$ROOT_FILES"
@@ -766,8 +764,8 @@ _root_changes() {
 	ux_warning "루트 파일: upstream 변경 — 파일 ${ROOT_LEFT}개 ($short), 커밋 $(grep -c . <<<"$commits")개, 포트 필요$ROOT_NOTE (전체 목록: skills-sync upstream)"
 	for line in "${files[@]}"; do ux_bullet "포트할 파일: $line"; done
 	while IFS= read -r line; do ux_bullet "upstream 커밋: $line"; done <<<"$commits"
-	ux_bullet "포트:       skills-sync upstream port-root$target"
-	ux_bullet "포트 안 함: skills-sync upstream root-synced$target  (지금까지의 변경을 확인한 것으로 기록)"
+	ux_bullet "포트:       skills-sync upstream port-root$TARGET_OPT"
+	ux_bullet "포트 안 함: skills-sync upstream root-synced$TARGET_OPT  (지금까지의 변경을 확인한 것으로 기록)"
 	_root_reported
 }
 
@@ -775,7 +773,7 @@ _root_changes() {
 # equal to the upstream tip in one local commit, and move the checkpoint when none is left.
 # Questions come first and changes after them, so a file edited meanwhile is never lost.
 _port_root() {
-	local start line ans picked=() ported=() failed=0
+	local start line ans picked=() ported=0 failed=0
 	_root_pending || return 1
 	if [ -z "$ROOT_TIP" ]; then
 		ux_info "루트 파일: 이 clone 의 origin 이 upstream 모노레포입니다 — git pull 로 받습니다"
@@ -817,33 +815,30 @@ _port_root() {
 	fi
 	for line in ${picked[@]+"${picked[@]}"}; do
 		# A file <-> directory swap: the path also matches the other side, already applied.
-		if git -C "$MONO_DIR" --literal-pathspecs diff --cached --quiet "$ROOT_TIP" -- "$line"; then
-			ported+=("$line")
-			continue
-		fi
 		# git apply, not checkout: it refuses to overwrite an untracked file.
-		if ans="$(git -C "$MONO_DIR" --literal-pathspecs diff-tree -r -p --binary --full-index --no-renames "$start" "$ROOT_TIP" -- "$line" |
-			git -C "$MONO_DIR" apply --index --whitespace=nowarn 2>&1)"; then
-			ported+=("$line")
+		if git -C "$MONO_DIR" --literal-pathspecs diff --cached --quiet "$ROOT_TIP" -- "$line" ||
+			ans="$(git -C "$MONO_DIR" --literal-pathspecs diff-tree -r -p --binary --full-index --no-renames "$start" "$ROOT_TIP" -- "$line" |
+				git -C "$MONO_DIR" apply --index --whitespace=nowarn 2>&1)"; then
+			ported=$((ported + 1))
 		else
 			ux_warning "$line: 적용 실패 — $(head -n 1 <<<"$ans")"
 			failed=$((failed + 1))
 		fi
 	done
-	if [ ${#ported[@]} -gt 0 ]; then
-		if ! ans="$(git -C "$MONO_DIR" commit -q -m "chore(root): port ${#ported[@]} file(s) from upstream ${ROOT_TIP:0:8}" 2>&1)"; then
+	if [ "$ported" -gt 0 ]; then
+		if ! ans="$(git -C "$MONO_DIR" commit -q -m "chore(root): port $ported file(s) from upstream ${ROOT_TIP:0:8}" 2>&1)"; then
 			git -C "$MONO_DIR" reset -q --hard "$start"
 			ux_error "루트 파일: 커밋 실패 (되돌림) — $(tail -n 1 <<<"$ans")"
 			return 1
 		fi
-		ux_success "루트 파일 ${#ported[@]}개 포트 커밋 — push 대기: git -C $MONO_DIR push origin $PUSH_BRANCH"
+		ux_success "루트 파일 ${ported}개 포트 커밋 — push 대기: git -C $MONO_DIR push origin $PUSH_BRANCH"
 	fi
-	ROOT_LEFT=$((ROOT_LEFT - ${#ported[@]}))
+	ROOT_LEFT=$((ROOT_LEFT - ported))
 	if [ "$ROOT_LEFT" -eq 0 ]; then
 		_root_record "$ROOT_TIP"
 		return
 	fi
-	ux_info "루트 파일 ${ROOT_LEFT}개 남음 — 포트하지 않을 변경이면: skills-sync upstream root-synced${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}"
+	ux_info "루트 파일 ${ROOT_LEFT}개 남음 — 포트하지 않을 변경이면: skills-sync upstream root-synced$TARGET_OPT"
 	[ "$failed" -eq 0 ]
 }
 if $PORT_ROOT; then
@@ -1398,7 +1393,7 @@ if $SYNC; then
 	case "$ROOT_LEFT" in
 	'') ux_warning "루트 포트: 확인 불가" ;;
 	0) ux_info "루트 포트 남은 파일 없음" ;;
-	*) ux_info "루트 포트 ${ROOT_LEFT}개 파일 남음 — skills-sync upstream port-root${TARGET_ARG:+ --target $(printf '%q' "$TARGET_ARG")}" ;;
+	*) ux_info "루트 포트 ${ROOT_LEFT}개 파일 남음 — skills-sync upstream port-root$TARGET_OPT" ;;
 	esac
 	label=병합
 	! $DRY_RUN || label="병합 예정"
