@@ -226,10 +226,10 @@ EOF
     assert_failure 3
 }
 
-@test "build_prompt: an empty UNSCOPED diff is still tolerated (unchanged behavior)" {
+@test "build_prompt: an empty UNSCOPED diff fails closed too (exit 3)" {
     _stub_gh_diff
     : >"$GH_STUB_DIFF_FILE"
     local out="$TEST_TEMP_HOME/p.txt"
     run _gh_pr_review_build_prompt default "$out" 99 owner/repo main feature
-    assert_success
+    assert_failure 3
 }

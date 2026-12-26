@@ -164,9 +164,9 @@ EOF
 #
 # $7 (issue #1616) is what keeps gh:pr-reply's targeted re-review lane on
 # the small-diff inline path no matter how large the whole PR is. Exit 3
-# when the scope matches nothing: an empty diff would make the reviewer
-# opine on nothing and answer LGTM, and that answer is exactly what the
-# lane would read as "the blocker is cleared".
+# when the diff is empty (fetch failed, or the scope matches nothing): it
+# would make the reviewer opine on nothing and answer LGTM, and that answer
+# is exactly what the lane would read as "the blocker is cleared".
 _gh_pr_review_build_prompt() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local preset="$1"
@@ -176,19 +176,25 @@ _gh_pr_review_build_prompt() {
     local base="${5:-?}"
     local head="${6:-?}"
     local paths="${7-}"
-    local _scoped_diff="" _scope_note=""
+    local _diff="" _scope_note=""
 
     if [ -n "$paths" ]; then
         # Word-splitting `$paths` is the contract: it is a space-separated
         # path list, mirroring the `paths=` line gh_pr_review_parse emits.
         # shellcheck disable=SC2086
-        _scoped_diff=$(gh pr diff "$pr" --repo "$repo" 2>/dev/null |
+        _diff=$(gh pr diff "$pr" --repo "$repo" 2>/dev/null |
             _gh_pr_review_filter_diff_paths $paths)
-        if [ -z "$_scoped_diff" ]; then
+        if [ -z "$_diff" ]; then
             ux_error "--paths matched no file in PR #$pr's diff: $paths"
             return 3
         fi
         _scope_note=", scoped to: $paths"
+    else
+        _diff=$(gh pr diff "$pr" --repo "$repo" 2>/dev/null)
+        if [ -z "$_diff" ]; then
+            ux_error "gh pr diff returned nothing for PR #$pr — no review"
+            return 3
+        fi
     fi
 
     {
@@ -198,11 +204,7 @@ _gh_pr_review_build_prompt() {
         echo ""
         printf -- '--- PR DIFF (PR #%s, repo %s, base %s → head %s%s) ---\n' \
             "$pr" "$repo" "$base" "$head" "$_scope_note"
-        if [ -n "$paths" ]; then
-            printf '%s\n' "$_scoped_diff"
-        else
-            gh pr diff "$pr" --repo "$repo" 2>/dev/null || true
-        fi
+        printf '%s\n' "$_diff"
         printf -- '--- END PR DIFF ---\n'
     } >"$out"
 }
