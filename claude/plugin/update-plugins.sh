@@ -287,9 +287,7 @@ if { $KNOWN_MPS_SET && [ -z "$KNOWN_MPS" ]; } || { $INSTALLED_PLS_SET && [ -z "$
 fi
 
 # _in_list <needle> <newline list> — here-string, not a pipe (SIGPIPE + pipefail, #2623)
-_in_list() {
-	grep -Fxq -- "$1" <<<"$2"
-}
+_in_list() { grep -Fxq -- "$1" <<<"$2"; }
 
 ux_header "Claude Plugin Update"
 if [ "$MODE" = "internal" ]; then

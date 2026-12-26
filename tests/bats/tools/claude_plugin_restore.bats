@@ -1015,7 +1015,7 @@ SH
     for script in restore.sh update-plugins.sh; do
         run bash -c '
             set -uo pipefail
-            eval "$(awk "/^_in_list\(\) /{p=1} p; p && /}\$/{exit}" "$1")"
+            eval "$(grep "^_in_list() " "$1")"
             list=$(echo map@m; seq 1 50000)
             _in_list map@m "$list" && ! _in_list absent@m "$list" && ! _in_list map "$list"
         ' _ "${RESTORE%/*}/$script"
