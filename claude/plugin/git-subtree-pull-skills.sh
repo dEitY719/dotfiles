@@ -715,12 +715,12 @@ ROOT_LEFT="" # files left to port, for the --sync summary; empty = could not tel
 # downstream-only files out (the diff alone would list them as upstream deletions), the diff
 # drops what is already ported. Returns 1 after a warning when it cannot tell.
 _root_pending() {
-	local url err touched differs
+	local url slug err touched differs
 	ROOT_TIP="" ROOT_CP="" ROOT_NOTE="" ROOT_FILES="" ROOT_LEFT=""
 	# A clone of the upstream monorepo itself gets root files by a plain pull.
 	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
 	if _gh_host_is_github_com "$url" &&
-		_gh_parse_owner_repo_url "$url" 2>/dev/null | grep -qixF -- "$TRACKED_REPO"; then
+		slug="$(_gh_parse_owner_repo_url "$url" 2>/dev/null)" && grep -qixF -- "$TRACKED_REPO" <<<"$slug"; then
 		ROOT_LEFT=0
 		return 0
 	fi
