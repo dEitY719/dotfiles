@@ -34,6 +34,10 @@ export DOTFILES_EXTRA_CA_FINGERPRINTS=""
 # 사내 LLM gateway URL (setup.sh 가 opencode/opencode.json.internal 렌더링에 사용, #1967)
 export DOTFILES_OPENCODE_BASE_URL="http://llm-gateway.example.invalid/v1"
 
+# 사내 PyPI registry URL (env/uv.sh 가 internal 모드에서 UV_EXTRA_INDEX_URL 로 export, #2495).
+# 여러 개면 공백으로 구분한다.
+export DOTFILES_UV_EXTRA_INDEX_URL="http://registry.example.invalid/repository/proxy-pypi/simple"
+
 # opencode 리뷰 모델 id (gh_pr_review.sh 의 --ai opencode lane, #2007).
 # 미설정이면 opencode lane 은 경고 후 건너뛴다.
 export DOTFILES_OPENCODE_REVIEW_MODEL="example-corp/example-model"

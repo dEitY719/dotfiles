@@ -20,7 +20,6 @@ OPENCODE_ACCOUNT_ID_ERE='your-(account|knox)-id'
 #   npm/   → ~/.npmrc
 #   bun/   → ~/.bunfig.toml
 #   pip/   → ~/.config/pip/pip.conf
-#   uv/    → ~/.config/uv/uv.toml
 
 # Prepare a config target path for symlink creation.
 # Removes existing symlinks, backs up regular files and directories to
@@ -94,8 +93,8 @@ _restore_config_from_backup() {
 #   $1 mode  $2 header label  $3 target  $4 internal source (repo-relative,
 #   resolved via _internal_src for the #1968 *.local preference)
 #   $5 internal info line  $6 external action  $7 public action
-# An action is "restore" (put the pre-dotfiles backup back), "skip|<info>"
-# (clear the target, deploy nothing) or "link|<repo-relative file>|<info>".
+# An action is "restore" (put the pre-dotfiles backup back) or
+# "link|<repo-relative file>|<info>".
 _setup_mode_config() {
     environment="$1"
     _mc_target="$3"
@@ -117,10 +116,6 @@ _setup_mode_config() {
     case "$_mc_action" in
         restore)
             _restore_config_from_backup "$_mc_target"
-            ;;
-        skip\|*)
-            _prepare_config_target "$_mc_target"
-            ux_info "${_mc_action#skip|}"
             ;;
         link\|*)
             _mc_rest="${_mc_action#link|}"
@@ -251,12 +246,20 @@ setup_opencode_config() {
     esac
 }
 
-# External/Public need no uv.toml (defaults to public PyPI).
+# uv settings live in env/uv.sh, computed from the mode (#2495). Setup only
+# clears the uv.toml link older versions deployed; user-owned files stay.
 setup_uv_config() {
-    _setup_mode_config "$1" uv "${HOME}/.config/uv/uv.toml" uv/uv.toml.internal \
-        "Using: internal repositories + proxy" \
-        "skip|No uv.toml needed (using default public PyPI)" \
-        "skip|No uv.toml needed (using default public PyPI)"
+    _uv_target="${HOME}/.config/uv/uv.toml"
+
+    ux_header "Setting up uv configuration for: $1"
+
+    case "$(readlink "$_uv_target")" in
+        */uv/uv.toml.internal | */uv/uv.toml.internal.local)
+            _restore_config_from_backup "$_uv_target"
+            ux_info "Internal PC: move the old extra-index-url into DOTFILES_UV_EXTRA_INDEX_URL (shell-common/env/internal.local.sh)"
+            ;;
+    esac
+    ux_info "Using: shell-common/env/uv.sh (no uv.toml deployed)"
 }
 
 setup_pip_config() {

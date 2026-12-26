@@ -1,0 +1,78 @@
+#!/usr/bin/env bats
+# tests/bats/init/uv_env.bats
+# shell-common/env/uv.sh derives uv's registry settings from the setup mode (#2495).
+
+load '../test_helper'
+
+setup() {
+    setup_isolated_home
+}
+
+teardown() {
+    teardown_isolated_home
+}
+
+URL="https://registry.corp-fake.test/simple"
+
+# Source uv.sh with extra env assignments; print "<index>|<native-tls>".
+_source_uv() {
+    run env DOTFILES_FORCE_INIT=1 "$@" \
+        bash -c ". '${SHELL_COMMON}/env/uv.sh'; printf '%s|%s' \"\${UV_EXTRA_INDEX_URL-unset}\" \"\${UV_NATIVE_TLS-unset}\""
+}
+
+@test "uv.sh: external/public/no mode export nothing" {
+    for mode in external public ""; do
+        _source_uv DOTFILES_SETUP_MODE="$mode" DOTFILES_UV_EXTRA_INDEX_URL="$URL"
+        assert_success
+        assert_output "unset|unset"
+    done
+}
+
+@test "uv.sh: internal exports the index URL and native TLS" {
+    _source_uv DOTFILES_SETUP_MODE=internal DOTFILES_UV_EXTRA_INDEX_URL="$URL"
+    assert_success
+    assert_output "$URL|1"
+}
+
+@test "uv.sh: internal with an empty or placeholder URL exports no index" {
+    _source_uv DOTFILES_SETUP_MODE=internal
+    assert_output "unset|1"
+    placeholder="$(sed -n 's/^export DOTFILES_UV_EXTRA_INDEX_URL="\(.*\)"/\1/p' "${SHELL_COMMON}/env/internal.local.example")"
+    [ -n "$placeholder" ]
+    _source_uv DOTFILES_SETUP_MODE=internal DOTFILES_UV_EXTRA_INDEX_URL="$placeholder"
+    assert_output "unset|1"
+}
+
+@test "uv.sh: keeps pre-set UV_* values in every mode" {
+    for mode in internal external public; do
+        _source_uv DOTFILES_SETUP_MODE="$mode" DOTFILES_UV_EXTRA_INDEX_URL="$URL" \
+            UV_EXTRA_INDEX_URL=https://mine.test/simple UV_NATIVE_TLS=0
+        assert_output "https://mine.test/simple|0"
+    done
+}
+
+@test "uv.sh: the env loader picks the URL up from internal.local.sh (bash and zsh)" {
+    fx="$TEST_TEMP_HOME/shell-common"
+    mkdir -p "$fx/env" "$fx/util"
+    cp "${SHELL_COMMON}/env/internal.sh" "${SHELL_COMMON}/env/uv.sh" "$fx/env/"
+    cp "${SHELL_COMMON}"/util/*.sh "$fx/util/"
+    printf 'export DOTFILES_UV_EXTRA_INDEX_URL="%s"\n' "$URL" >"$fx/env/internal.local.sh"
+    printf 'internal\n' >"$HOME/.dotfiles-setup-mode"
+    for sh in "bash --noprofile --norc" "zsh -f"; do
+        command -v "${sh%% *}" >/dev/null || continue
+        # shellcheck disable=SC2086  # shell + flags
+        run env -u DOTFILES_SKIP_LOCAL_ENV DOTFILES_FORCE_INIT=1 SHELL_COMMON="$fx" $sh -c "
+            . '$fx/util/safe_source.sh'; . '$fx/util/loader.sh'
+            load_category env
+            printf '%s|%s' \"\$UV_EXTRA_INDEX_URL\" \"\$UV_NATIVE_TLS\""
+        assert_success
+        assert_output "$URL|1"
+    done
+}
+
+@test "uv.sh: non-interactive source without FORCE_INIT is a no-op" {
+    run env -u DOTFILES_FORCE_INIT DOTFILES_SETUP_MODE=internal \
+        bash -c ". '${SHELL_COMMON}/env/uv.sh'; printf '%s' \"\${UV_NATIVE_TLS-unset}\""
+    assert_success
+    assert_output "unset"
+}

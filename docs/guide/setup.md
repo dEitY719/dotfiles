@@ -125,7 +125,7 @@ check-npm files    # symlink 상태 확인
   - `shell-common/env/security.local.sh`
   - `~/.npmrc` → `npm/npmrc.{environment}` (symlink)
   - `~/.config/pip/pip.conf` → `pip/pip.conf.{environment}` (symlink)
-  - `~/.config/uv/uv.toml` → `uv/uv.toml.{environment}` (symlink)
+  - uv 는 파일을 배포하지 않는다 — `shell-common/env/uv.sh` 가 모드에서 `UV_*` 환경 변수를 계산하고, 예전 `~/.config/uv/uv.toml` 링크는 setup 이 정리한다 (#2495)
 
 ### bash/setup.sh
 ```bash

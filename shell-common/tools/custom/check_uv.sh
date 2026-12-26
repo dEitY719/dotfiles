@@ -5,6 +5,8 @@
 
 # Initialize common tools environment (DOTFILES_ROOT/SHELL_COMMON + ux_lib)
 . "$(dirname "$0")/init.sh" || exit 1
+# shellcheck source=../../util/setup_mode_read.sh
+. "${SHELL_COMMON}/util/setup_mode_read.sh" || exit 1
 
 # ============================================================
 # Helper functions
@@ -43,7 +45,7 @@ check_uv_config() {
         return 1
     fi
 
-    ux_section "Active Settings (from ~/.config/uv/uv.toml)"
+    ux_section "User Settings (from ~/.config/uv/uv.toml, if any)"
     local native_tls extra_index
     native_tls="$(_uv_toml_get native-tls)"
     extra_index="$(_uv_toml_get extra-index-url)"
@@ -56,41 +58,54 @@ check_uv_config_files() {
     ux_header "2. UV Configuration Files"
 
     local uv_conf="$HOME/.config/uv/uv.toml"
+    local target
+    target="$(readlink "$uv_conf")"
 
     ux_section "XDG Config Location"
-    if [ -L "$uv_conf" ]; then
-        local target
-        target="$(readlink "$uv_conf")"
-        ux_success "Found: ~/.config/uv/uv.toml (symlink → $target)"
-
-        # Detect environment from symlink target
-        case "$target" in
-            *uv.toml.internal*) ux_info "Environment: Internal PC (Nexus + native-tls)" ;;
-            *) ux_info "Environment: Unknown (custom symlink target)" ;;
-        esac
-
-        if [ -f "$uv_conf" ]; then
+    case "$target" in
+        */uv/uv.toml.internal | */uv/uv.toml.internal.local)
+            ux_warning "Drift: ~/.config/uv/uv.toml is a leftover dotfiles link → $target"
+            ux_bullet "uv settings now come from shell-common/env/uv.sh"
+            ux_bullet "Fix: run ./setup.sh (removes the link)"
             echo ""
-            ux_section "Content:"
-            sed 's/^/    /' "$uv_conf"
-        else
-            ux_warning "Symlink target does not exist: $target"
-            ux_bullet "Run: ./shell-common/setup.sh to reconfigure"
-        fi
-        echo ""
-    elif [ -f "$uv_conf" ]; then
-        ux_warning "Found: ~/.config/uv/uv.toml (regular file, not symlink)"
-        ux_bullet "Expected: symlink to dotfiles/uv/uv.toml.{environment}"
-        ux_bullet "Fix: Run ./shell-common/setup.sh to reconfigure"
+            return 0
+            ;;
+    esac
+
+    if [ -f "$uv_conf" ]; then
+        ux_info "Found: ~/.config/uv/uv.toml (user-managed${target:+ → $target})"
         echo ""
         ux_section "Content:"
         sed 's/^/    /' "$uv_conf"
-        echo ""
+    elif [ -n "$target" ]; then
+        ux_warning "Symlink target does not exist: $target"
     else
-        ux_info "NOT FOUND: ~/.config/uv/uv.toml (using default public PyPI)"
-        ux_bullet "This is normal for external/public environments"
-        ux_bullet "Run: ./shell-common/setup.sh to configure for internal use"
-        echo ""
+        ux_success "No ~/.config/uv/uv.toml (expected: settings come from shell-common/env/uv.sh)"
+    fi
+    echo ""
+}
+
+# Compare UV_EXTRA_INDEX_URL with what env/uv.sh derives from the setup mode.
+_check_uv_mode_match() {
+    local mode expected=""
+    mode="$(_dotfiles_setup_mode)"
+    _format_setting "Setup mode" "${mode:-[NOT SET]}"
+
+    if [ "$mode" = internal ]; then
+        expected="${DOTFILES_UV_EXTRA_INDEX_URL-}"
+        case "$expected" in
+            "" | *example.invalid*)
+                ux_warning "Mismatch: internal mode without a registry URL"
+                ux_bullet "Set DOTFILES_UV_EXTRA_INDEX_URL in shell-common/env/internal.local.sh, then open a new shell"
+                return 0
+                ;;
+        esac
+    fi
+    if [ "${UV_EXTRA_INDEX_URL-}" = "$expected" ]; then
+        ux_success "UV_EXTRA_INDEX_URL matches setup mode: ${mode:-[NOT SET]}"
+    else
+        ux_warning "Mismatch: UV_EXTRA_INDEX_URL is '${UV_EXTRA_INDEX_URL-}', setup mode expects '${expected}'"
+        ux_bullet "Open a new shell, or look for another place that exports it"
     fi
 }
 
@@ -114,6 +129,7 @@ check_uv_environment() {
     _format_setting "UV_INDEX_URL" "${UV_INDEX_URL:-[NOT SET]}"
     _format_setting "UV_EXTRA_INDEX_URL" "${UV_EXTRA_INDEX_URL:-[NOT SET]}"
     _format_setting "UV_NATIVE_TLS" "${UV_NATIVE_TLS:-[NOT SET]}"
+    _check_uv_mode_match
     echo ""
 }
 
@@ -125,53 +141,32 @@ check_uv_connectivity() {
         return 1
     fi
 
-    # Collect all configured index URLs from uv.toml and env vars
+    # Every configured extra index: a user-managed uv.toml (TOML array) and
+    # UV_EXTRA_INDEX_URL (space-separated list)
     local uv_conf="$HOME/.config/uv/uv.toml"
-    local tested=0
-
-    # 1) extra-index-url from uv.toml (the internal Nexus URL)
+    local tested=0 toml_urls="" url http_code
     if [ -f "$uv_conf" ]; then
-        # Extract URLs from extra-index-url list (handles TOML array)
-        local extra_urls
-        extra_urls=$(sed -n 's/^extra-index-url[[:space:]]*=[[:space:]]*//p' "$uv_conf" \
-            | tr -d '[]"' | tr ',' '\n' | sed 's/^[[:space:]]*//' | grep "^http")
-
-        if [ -n "$extra_urls" ]; then
-            while read -r url; do
-                if [ -z "$url" ]; then
-                    continue
-                fi
-                ux_section "Extra Index: $url"
-                local http_code
-                http_code=$(curl -s -w "%{http_code}" -o /dev/null --connect-timeout 5 --max-time 10 "$url" 2>/dev/null)
-                if [ "$http_code" = "200" ] || [ "$http_code" = "301" ] || [ "$http_code" = "302" ] || [ "$http_code" = "404" ]; then
-                    ux_success "Accessible (HTTP $http_code)"
-                else
-                    ux_warning "NOT accessible (HTTP $http_code)"
-                    ux_info "Possible causes:"
-                    ux_bullet "Network connectivity issue"
-                    ux_bullet "Proxy settings are misconfigured"
-                    ux_bullet "native-tls not enabled (required for corporate CA)"
-                fi
-                tested=$((tested + 1))
-            done <<EOF
-$extra_urls
-EOF
-        fi
+        toml_urls=$(sed -n 's/^extra-index-url[[:space:]]*=[[:space:]]*//p' "$uv_conf" \
+            | tr -d '[]"' | tr ',' ' ')
     fi
 
-    # 2) UV_EXTRA_INDEX_URL env var (overrides/supplements uv.toml)
-    if [ -n "$UV_EXTRA_INDEX_URL" ]; then
-        ux_section "Extra Index (env): $UV_EXTRA_INDEX_URL"
-        local http_code
-        http_code=$(curl -s -w "%{http_code}" -o /dev/null --connect-timeout 5 --max-time 10 "$UV_EXTRA_INDEX_URL" 2>/dev/null)
-        if [ "$http_code" = "200" ] || [ "$http_code" = "301" ] || [ "$http_code" = "302" ] || [ "$http_code" = "404" ]; then
-            ux_success "Accessible (HTTP $http_code)"
-        else
-            ux_warning "NOT accessible (HTTP $http_code)"
-        fi
+    for url in $toml_urls ${UV_EXTRA_INDEX_URL-}; do
+        ux_section "Extra Index: $url"
+        http_code=$(curl -s -w "%{http_code}" -o /dev/null --connect-timeout 5 --max-time 10 "$url" 2>/dev/null)
+        case "$http_code" in
+            200 | 301 | 302 | 404)
+                ux_success "Accessible (HTTP $http_code)"
+                ;;
+            *)
+                ux_warning "NOT accessible (HTTP $http_code)"
+                ux_info "Possible causes:"
+                ux_bullet "Network connectivity issue"
+                ux_bullet "Proxy settings are misconfigured"
+                ux_bullet "native TLS not enabled (UV_NATIVE_TLS, required for corporate CA)"
+                ;;
+        esac
         tested=$((tested + 1))
-    fi
+    done
 
     if [ "$tested" -eq 0 ]; then
         ux_info "No extra index URLs configured (using default public PyPI only)"

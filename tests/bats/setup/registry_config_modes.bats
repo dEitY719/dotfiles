@@ -11,12 +11,12 @@ setup() {
     setup_isolated_home
     FX="$TEST_TEMP_HOME/dotfiles"
     mkdir -p "$FX/shell-common/tools/ux_lib" "$FX/shell-common/env" \
-        "$FX/npm" "$FX/bun" "$FX/uv" "$FX/pip" "$FX/cargo" "$FX/nuget"
+        "$FX/npm" "$FX/bun" "$FX/pip" "$FX/cargo" "$FX/nuget"
     cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/tools/ux_lib/ux_lib.sh" "$FX/shell-common/tools/ux_lib/"
     cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/setup.sh" "$FX/shell-common/"
     copy_setup_lib "$FX/shell-common"
     for f in npm/npmrc.internal npm/npmrc.external npm/npmrc.public \
-        bun/bunfig.toml.internal bun/bunfig.toml.external uv/uv.toml.internal \
+        bun/bunfig.toml.internal bun/bunfig.toml.external \
         pip/pip.conf.internal pip/pip.conf.external cargo/config.toml.internal \
         nuget/NuGet.Config.internal; do
         printf 'registry=https://registry.corp-fake.test/%s\n' "$f" >"$FX/$f"
@@ -108,12 +108,43 @@ run_setup_fn() {
     [ "$(cat "$HOME/.bunfig.toml")" = "user" ]
 }
 
-@test "uv: external/public remove a stale link and write nothing" {
-    run_setup_fn "setup_uv_config internal; setup_uv_config external"
+# uv settings come from env/uv.sh (#2495): setup only clears links it once made.
+@test "uv: every mode removes a leftover dotfiles link and deploys nothing" {
+    mkdir -p "$HOME/.config/uv"
+    for mode in internal external public; do
+        for src in uv.toml.internal uv.toml.internal.local; do
+            ln -s "$FX/uv/$src" "$HOME/.config/uv/uv.toml" # dangling: the source left git
+            run_setup_fn "setup_uv_config $mode"
+            assert_success
+            [ ! -L "$HOME/.config/uv/uv.toml" ]
+            [ ! -e "$HOME/.config/uv/uv.toml" ]
+        done
+    done
+}
+
+@test "uv: removing the link restores the user's backup" {
+    mkdir -p "$HOME/.config/uv"
+    printf 'user\n' >"$HOME/.config/uv/uv.toml.backup"
+    ln -s "$FX/uv/uv.toml.internal" "$HOME/.config/uv/uv.toml"
+    run_setup_fn "setup_uv_config external"
     assert_success
-    assert_output --partial "No uv.toml needed (using default public PyPI)"
-    [ ! -e "$HOME/.config/uv/uv.toml" ]
-    [ -d "$HOME/.config/uv" ]
+    [ ! -L "$HOME/.config/uv/uv.toml" ]
+    [ "$(cat "$HOME/.config/uv/uv.toml")" = "user" ]
+}
+
+@test "uv: a user's regular file or own symlink is left alone in every mode" {
+    mkdir -p "$HOME/.config/uv"
+    printf 'user\n' >"$HOME/.config/uv/uv.toml"
+    printf 'mine\n' >"$HOME/my-uv.toml"
+    for mode in internal external public; do
+        run_setup_fn "setup_uv_config $mode"
+        assert_success
+        [ "$(cat "$HOME/.config/uv/uv.toml")" = "user" ]
+    done
+    ln -sfn "$HOME/my-uv.toml" "$HOME/.config/uv/uv.toml"
+    run_setup_fn "setup_uv_config external"
+    assert_success
+    [ "$(readlink "$HOME/.config/uv/uv.toml")" = "$HOME/my-uv.toml" ]
 }
 
 @test "pip: external and public both link pip.conf.external" {
