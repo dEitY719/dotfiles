@@ -499,15 +499,15 @@ _us_perm_fixes() {
     awk -F'\t' '$1 == "permanent" && !seen[$3]++ { print $3 }' "$US_RESTORE_REPORT" 2>/dev/null || true
 }
 
-# _us_retryable_missing <check-output-file> — the "not installed" items of a
-# restore --check run that are not permanent restore failures; skills-sync
-# --restore is advised only for these (#2453).
+# _us_retryable_missing <check-output-file> — the "not installed" / "disabled"
+# items of a restore --check run that are not permanent restore failures;
+# skills-sync --restore is advised only for these (#2453, #2514).
 _us_retryable_missing() {
     local perm=""
     if [ -n "$US_RESTORE_REPORT" ]; then
         perm=$(awk -F'\t' '$1 == "permanent" { print $2 }' "$US_RESTORE_REPORT" 2>/dev/null || true)
     fi
-    sed -En 's/^WARN: .* not installed: ([^[:space:]]+)( \([^)]*\))?$/\1/p' "$1" | grep -Fxv -- "${perm:-@none@}" || true
+    sed -En 's/^WARN: .* (not installed|disabled): ([^[:space:]]+)( \([^)]*\))?$/\2/p' "$1" | grep -Fxv -- "${perm:-@none@}" || true
 }
 
 # STEP_HINT_FN: per-step fix hint on failure.
@@ -728,7 +728,7 @@ if _us_want restore-check; then
     STEP_VERBOSE=0
     _us_step "restore --check" optional _us_restore_check
     if [ -n "$(_us_retryable_missing "$STEP_OUT")" ]; then
-        ux_warning "누락 항목 설치: skills-sync --restore"
+        ux_warning "누락 항목 설치: skills-sync --restore (비활성 플러그인 활성화 포함)"
     fi
     if [ "$_us_check_verbose" = 1 ]; then
         cat "$STEP_OUT"
