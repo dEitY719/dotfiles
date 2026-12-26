@@ -323,7 +323,7 @@ fi
 # Name every manifest slug an overlay entry replaced (#2544), so the swap is visible.
 if [ -n "$REPO_OVERLAY" ]; then
 	while IFS= read -r slug; do
-		if [ -n "$slug" ] && ! printf '%s\n' "$REPO_SLUGS" | grep -Fxq -- "$slug"; then
+		if [ -n "$slug" ] && ! grep -Fxq -- "$slug" <<<"$REPO_SLUGS"; then
 			ux_info "${slug#*/}: manifest $slug replaced by repo overlay"
 		fi
 	done <<<"$(jq -r --argjson all "$ALL_OWNERS" --arg owner "$OWNER_FILTER" \

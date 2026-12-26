@@ -1007,3 +1007,23 @@ SH
     assert_output --partial 'Enabled: 0'
     [ "$(grep -c 'plugin enable' "$CLAUDE_CALLS")" -eq 1 ]
 }
+
+@test "_in_list finds an early match when the list outgrows the pipe buffer (#2623)" {
+    local script
+    # A match on the first line of a >64 KiB list makes a `printf | grep -q` writer hit
+    # SIGPIPE every time, not only under load.
+    for script in restore.sh update-plugins.sh; do
+        run bash -c '
+            set -uo pipefail
+            eval "$(awk "/^_in_list\(\) /{p=1} p; p && /}\$/{exit}" "$1")"
+            list=$(echo map@m; seq 1 50000)
+            _in_list map@m "$list" && ! _in_list absent@m "$list" && ! _in_list map "$list"
+        ' _ "${RESTORE%/*}/$script"
+        assert_success
+    done
+}
+
+@test "claude/plugin scripts never pipe printf into grep -q under pipefail (#2623)" {
+    run grep -nE 'printf .*\|[[:space:]]*grep .*-[A-Za-z]*q' "${RESTORE%/*}"/*.sh
+    assert_failure 1
+}

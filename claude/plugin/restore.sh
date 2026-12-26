@@ -411,7 +411,9 @@ _mp_fix() {
 	fi
 }
 
-_in_list() { printf '%s\n' "$2" | grep -Fxq -- "$1"; }
+# A here-string, not a pipe: grep -q exits at the first match, and under pipefail
+# the writer's SIGPIPE (141) would read as "not in the list" (#2623).
+_in_list() { grep -Fxq -- "$1" <<<"$2"; }
 
 # _load_store — STORE_MPS / STORE_PLS (newline key lists) from $STORE_DIR.
 # An absent file means "nothing installed yet" (every entry is missing); a file
@@ -589,7 +591,7 @@ _restore_from() {
 		elif [ "$(_failure_kind "$out")" = permanent ]; then
 			fix=$(_mp_fix "$label" "$name" "$repo")
 			# skills-register refuses a name collision, so only removal fixes it.
-			if [ "$label" = "사내 전용" ] && printf '%s' "$out" | grep -Eqi 'conflict|collision'; then
+			if [ "$label" = "사내 전용" ] && grep -Eqi 'conflict|collision' <<<"$out"; then
 				fix="skills-register --remove $name"
 			fi
 			_fail_permanent "marketplace add ${name} (${repo})${ACCT_TAG}" "$name" "$fix"
@@ -635,11 +637,11 @@ EOF
 			repo=$(printf '%s' "$mp_json" | jq -r --arg k "${plugin##*@}" '.[$k] // empty')
 			if [ "$label" != "사내 전용" ]; then
 				fix="claude/plugin/plugins.json(.local.json) 의 ${plugin} 수정 — upstream PR"
-			elif printf '%s' "$out" | grep -Eqi 'conflict|collision'; then
+			elif grep -Eqi 'conflict|collision' <<<"$out"; then
 				# A name collision is refused by skills-register too, so re-registering
 				# would loop; dropping the duplicate marketplace is the fix.
 				fix="skills-register --remove ${plugin##*@}"
-			elif [ -n "$repo" ] && printf '%s' "$out" | grep -Eqi 'plugin.*not found|not found in marketplace'; then
+			elif [ -n "$repo" ] && grep -Eqi 'plugin.*not found|not found in marketplace' <<<"$out"; then
 				# Re-registering keeps the plugin selection (#2455) and --remove would
 				# drop the whole marketplace, so the one gone entry is dropped by hand.
 				fix="claude/plugin/company/plugins.json 에서 ${plugin} 삭제 후 publish-sync.sh (plugins.local.json 항목이면 그 파일에서 삭제, 게시 불필요)"
