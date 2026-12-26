@@ -144,7 +144,8 @@ OpenCode:
                                with --file; execution runs in an
                                isolated temporary directory
   --ai opencode-onprem         same, model from
-                               DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL
+                               DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL,
+                               with --agent plan
 
 Claude:
   --ai claude                  runs DOTFILES_CLAUDE_CLI, else claude-aws

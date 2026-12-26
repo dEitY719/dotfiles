@@ -81,7 +81,7 @@ _ai_cli_omp_no_tools_ok() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local _ver _major _minor
     _ver=$(_ai_cli_timeout 20 omp --version 2>/dev/null </dev/null |
-        sed -n 's/^[^0-9]*\([0-9]\{1,4\}\)\.\([0-9]\{1,4\}\).*/\1 \2/p' | head -n 1)
+        sed -n 's/^omp[/ v]*\([0-9]\{1,4\}\)\.\([0-9]\{1,4\}\).*/\1 \2/p' | head -n 1)
     [ -n "$_ver" ] || return 1
     _major=${_ver% *}
     _minor=${_ver#* }
@@ -473,8 +473,7 @@ _ai_cli_run() {
     # A workdir is a real tree read by a CLI fed untrusted text (an issue body):
     # each lane gets the narrowest tool stance its CLI can enforce there, beyond
     # the prompt's own "read only" line (#2591). No workdir (the PR path): argv
-    # unchanged, except omp, which would otherwise auto-approve writes in the
-    # caller's cwd:
+    # unchanged, except omp and opencode-onprem, which are always restricted:
     #   codex           --sandbox read-only
     #   claude(-onprem) --disallowedTools Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch
     #   agy             --mode plan (agy 1.6.1; enforcement is agy's own plan mode)
@@ -482,12 +481,15 @@ _ai_cli_run() {
     #                   tools and no MCP servers (hermes 1.0.8)
     #   opencode        --agent plan: denies edits but still allows shell
     #                   (opencode 2.4.2 `debug agents`) — partial, not read-only
-    #   opencode-onprem same flag as opencode
+    #   opencode-onprem same flag as opencode, with or without a workdir
     #   omp             --no-tools, always: no tools, MCP servers, extensions or
-    #                   hooks; omp older than 19.2 skips (_ai_cli_omp_no_tools_ok)
+    #                   hooks; omp older than 19.2 skips (_ai_cli_omp_no_tools_ok).
+    #                   Its cwd is an empty temp dir, so config in the reviewed
+    #                   tree never loads
     # opencode-onprem and omp are not installed where this was written: their
-    # flags come from upstream docs, not a real run. A build that rejects one
-    # fails, so the lane skips instead of running with write access.
+    # flags come from upstream docs, not a real run. An unknown flag fails the
+    # run, so the lane skips; whether an opencode build without a `plan` agent
+    # fails or falls back to its default agent is unverified.
     # All positional args were read above, so `set --` is free to reuse.
     set --
     case "$ai" in
@@ -553,9 +555,19 @@ _ai_cli_run() {
             local _omp_model
             _omp_model=$(_ai_cli_opencode_model DOTFILES_OMP_REVIEW_MODEL)
             [ -n "$_omp_model" ] && set -- --model "$_omp_model"
-            # </dev/null: omp reads a non-TTY stdin to EOF as extra prompt text.
-            _ai_cli_timeout "$_slow_cli_timeout_sec" \
-                omp -p --no-session --no-tools "$@" "@$prompt_file" </dev/null 2>"$_stderr_file" || _rc=$?
+            case "$prompt_file" in /*) ;; *) prompt_file="$PWD/$prompt_file" ;; esac
+            local _omp_dir
+            if _omp_dir=$(mktemp -d "${TMPDIR:-/tmp}/ai-cli-omp.XXXXXX" 2>"$_stderr_file"); then
+                # </dev/null: omp reads a non-TTY stdin to EOF as extra prompt text.
+                (
+                    cd -- "$_omp_dir" &&
+                        _ai_cli_timeout "$_slow_cli_timeout_sec" \
+                            omp -p --no-session --no-tools "$@" "@$prompt_file"
+                ) </dev/null 2>"$_stderr_file" || _rc=$?
+                rm -rf "$_omp_dir"
+            else
+                _rc=1
+            fi
         fi
         ;;
     hermes)
@@ -619,7 +631,9 @@ _ai_cli_run() {
         if [ "$_rc" -eq 0 ]; then
             # `opencode run` has no --dir flag (v2.3.x: "Unrecognized flag:
             # --dir", #2575): the run dir is the cwd, set in a subshell.
-            [ -n "$workdir" ] && set -- --agent plan
+            if [ -n "$workdir" ] || [ "$ai" = opencode-onprem ]; then
+                set -- --agent plan
+            fi
             (
                 cd -- "$_opencode_dir" &&
                     _ai_cli_timeout "$_slow_cli_timeout_sec" \

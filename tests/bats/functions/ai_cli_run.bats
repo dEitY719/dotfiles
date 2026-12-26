@@ -220,13 +220,14 @@ EOF
 
 # ── omp ───────────────────────────────────────────────────────────────
 
-@test "omp: --no-tools with and without a workdir, cwd is the workdir" {
+@test "omp: --no-tools with and without a workdir, cwd is a private temp dir" {
     _stub omp
     run _ai_cli_run omp "$PROMPT" "" "" "$WD"
     assert_success
     assert_output --partial "판정: LGTM"
     assert_equal "$(cat "$REC/omp.args")" "$(printf '%s\n' -p --no-session --no-tools "@$PROMPT")"
-    assert_equal "$(cat "$REC/omp.cwd")" "$WD_REAL"
+    case "$(cat "$REC/omp.cwd")" in */ai-cli-omp.*) ;; *) false ;; esac
+    [ ! -e "$(cat "$REC/omp.cwd")" ]
     DOTFILES_OMP_REVIEW_MODEL=corp/m3 run _ai_cli_run omp "$PROMPT"
     assert_success
     assert_equal "$(cat "$REC/omp.args")" "$(printf '%s\n' -p --no-session --no-tools --model corp/m3 "@$PROMPT")"
@@ -234,13 +235,13 @@ EOF
 
 @test "omp: a version below 19.2 or an unreadable one skips without running" {
     _stub omp
-    for v in omp/19.1.1 omp/18.9.0 garbage ""; do
+    for v in omp/19.1.1 omp/18.9.0 garbage "" $'update available 20.0.0\nomp/19.1.1'; do
         STUB_OMP_VERSION="$v" run _ai_cli_run omp "$PROMPT"
         assert_failure 1
         assert_output --partial "omp 19.2 or newer is required"
         [ ! -e "$REC/omp.args" ]
     done
-    for v in omp/19.2.0 19.10.3 "omp v20.0.0"; do
+    for v in omp/19.2.0 omp/19.10.3 "omp v20.0.0"; do
         STUB_OMP_VERSION="$v" run _ai_cli_run omp "$PROMPT"
         assert_success
     done
@@ -291,7 +292,7 @@ EOF
     assert_equal "$(cat "$REC/hermes.args")" "$(printf '%s\n' -z 'review this diff')"
 }
 
-@test "opencode / opencode-onprem: --agent plan only with a workdir" {
+@test "--agent plan: opencode only with a workdir, opencode-onprem always" {
     export DOTFILES_OPENCODE_REVIEW_MODEL=corp/m1 DOTFILES_OPENCODE_ONPREM_REVIEW_MODEL=corp/m2
     for n in opencode opencode-onprem; do
         _stub "$n"
@@ -300,8 +301,9 @@ EOF
         assert_equal "$(grep -xF -A1 -- --agent "$REC/$n.args" | sed -n 2p)" "plan"
         run _ai_cli_run "$n" "$PROMPT"
         assert_success
-        ! grep -qxF -- "--agent" "$REC/$n.args" || false
     done
+    ! grep -qxF -- "--agent" "$REC/opencode.args" || false
+    grep -qxF -- "--agent" "$REC/opencode-onprem.args"
 }
 
 @test "_ai_cli_reads_workdir: hermes (-t todo) and omp (--no-tools) have no file tools" {
