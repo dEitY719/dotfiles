@@ -1382,6 +1382,40 @@ _port() {
     [ ! -e "$MONO/.git/skills-sync-root-synced" ]
 }
 
+@test "#2621: a rejected port commit is rolled back and records no checkpoint" {
+    local start
+    _root_setup
+    _root_commit scripts/release.sh "release"
+    start=$(git -C "$MONO" rev-parse HEAD)
+    printf '#!/bin/sh\necho nope >&2\nexit 1\n' >"$MONO/.git/hooks/pre-commit"
+    chmod +x "$MONO/.git/hooks/pre-commit"
+    _port --yes
+    assert_failure 1
+    assert_output --partial "커밋 실패 (되돌림) — nope"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$start"
+    assert_equal "$(git -C "$MONO" status --porcelain)" ""
+    [ ! -e "$MONO/.git/skills-sync-root-synced" ]
+}
+
+@test "#2621: edits made while --port-root waits for an answer are kept and nothing is ported" {
+    script -qefc true /dev/null >/dev/null 2>&1 </dev/null || skip "needs util-linux script (a pty)"
+    local log="$TEST_TEMP_HOME/tty.log"
+    _root_setup
+    _root_commit scripts/release.sh "release"
+    {
+        for _ in $(seq 200); do
+            grep -q '바꿀까요' "$log" 2>/dev/null && break
+            sleep 0.1
+        done
+        printf 'wip\n' >"$MONO/plugins/a-skills/a.txt"
+        printf 'y\n'
+        sleep 1
+    } | script -qefc "bash '$PDIR/git-subtree-pull-skills.sh' --target '$MONO' --port-root" "$log" >/dev/null || true
+    grep -q '모노레포가 바뀌었습니다' "$log"
+    assert_equal "$(cat "$MONO/plugins/a-skills/a.txt")" "wip"
+    [ ! -e "$MONO/scripts" ]
+}
+
 @test "#2621: --port-root asks per file on a terminal and ports only the accepted ones" {
     script -qefc true /dev/null >/dev/null 2>&1 </dev/null || skip "needs util-linux script (a pty)"
     local log="$TEST_TEMP_HOME/tty.log"
