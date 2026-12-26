@@ -554,6 +554,11 @@ SH
     assert_output --partial "WARN: plugin disabled: map@m (work)"
     assert_output --partial "경고 스텝: restore --check"
     refute_output --partial "map@m (personal)"
+    # A disabled-only drift still says how to fix it.
+    assert_output --partial "누락 항목 설치: skills-sync --restore"
+    # Outside an initialized shell the account list comes from env/claude.sh.
+    run env -u CLAUDE_ENABLED_ACCOUNTS "$FAKE_ROOT/claude/plugin/restore.sh" --all-accounts --check
+    assert_output --partial "WARN: plugin disabled: map@m (work)"
     # A missing plugin still earns the --restore hint with the account suffix.
     echo '{"plugins":{}}' >"$TEST_TEMP_HOME/.claude-shared/plugins/installed_plugins.json"
     run "$FAKE_ROOT/scripts/update-skills.sh" --only restore-check

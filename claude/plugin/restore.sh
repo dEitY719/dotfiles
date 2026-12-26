@@ -227,6 +227,16 @@ _target_config_dirs() {
 		return 0
 	fi
 	if [ "$ALL_ACCOUNTS" -eq 1 ]; then
+		# Outside an initialized shell the list is unset: read the SSOT in a
+		# subshell, because env/claude.sh also reassigns CLAUDE_DEFAULT_ACCOUNT.
+		if [ -z "${CLAUDE_ENABLED_ACCOUNTS+x}" ] && [ -r "${_rsm_dir}/env/claude.sh" ]; then
+			CLAUDE_ENABLED_ACCOUNTS=$(
+				set +u
+				SHELL_COMMON="$_rsm_dir"
+				. "${_rsm_dir}/env/claude.sh" >/dev/null 2>&1
+				printf '%s' "${CLAUDE_ENABLED_ACCOUNTS:-}"
+			)
+		fi
 		_tcd_n=0
 		# shellcheck disable=SC2086  # intentional word-split for POSIX list iteration
 		for _tcd_a in ${CLAUDE_ENABLED_ACCOUNTS:-}; do
@@ -582,11 +592,11 @@ _restore_from() {
 			if [ "$label" = "사내 전용" ] && printf '%s' "$out" | grep -Eqi 'conflict|collision'; then
 				fix="skills-register --remove $name"
 			fi
-			_fail_permanent "marketplace add ${name} (${repo})" "$name" "$fix"
+			_fail_permanent "marketplace add ${name} (${repo})${ACCT_TAG}" "$name" "$fix"
 			perm_mps="${perm_mps}${name}"$'\t'"${fix}"$'\n'
 			failed_mps="${failed_mps}${name}"$'\n'
 		else
-			_fail_transient "marketplace add ${name} (${repo}) — 계속 진행" "$name"
+			_fail_transient "marketplace add ${name} (${repo})${ACCT_TAG} — 계속 진행" "$name"
 			failed_mps="${failed_mps}${name}"$'\n'
 		fi
 	done <<EOF
@@ -610,16 +620,16 @@ EOF
 			# Its marketplace was not added, so the install could only fail too.
 			fix=$(awk -F'\t' -v n="${plugin##*@}" '$1 == n { print $2; exit }' <<<"$perm_mps")
 			if [ -n "$fix" ]; then
-				_fail_permanent "install ${plugin} (마켓플레이스 추가 실패)" "$plugin" "$fix"
+				_fail_permanent "install ${plugin}${ACCT_TAG} (마켓플레이스 추가 실패)" "$plugin" "$fix"
 			else
-				_fail_transient "install ${plugin} (마켓플레이스 추가 실패)" "$plugin"
+				_fail_transient "install ${plugin}${ACCT_TAG} (마켓플레이스 추가 실패)" "$plugin"
 			fi
 		elif [ "$DRY_RUN" -eq 1 ] || _claude_run out _install_plugin "$plugin"; then
 			ux_success "  install: ${plugin}${ACCT_TAG}"
 			PL_INSTALLED=$((PL_INSTALLED + 1))
 			DRY_PLS="${DRY_PLS}${plugin}"$'\n'
 			if [ "$DRY_RUN" -eq 0 ] && ! _enable_local_override "$plugin"; then
-				_fail_transient "enable local override ${plugin} — 계속 진행" "$plugin"
+				_fail_transient "enable local override ${plugin}${ACCT_TAG} — 계속 진행" "$plugin"
 			fi
 		elif [ "$(_failure_kind "$out")" = permanent ]; then
 			repo=$(printf '%s' "$mp_json" | jq -r --arg k "${plugin##*@}" '.[$k] // empty')
@@ -640,9 +650,9 @@ EOF
 			else
 				fix="skills-register --remove ${plugin##*@}"
 			fi
-			_fail_permanent "install ${plugin}" "$plugin" "$fix"
+			_fail_permanent "install ${plugin}${ACCT_TAG}" "$plugin" "$fix"
 		else
-			_fail_transient "install ${plugin} — 계속 진행" "$plugin"
+			_fail_transient "install ${plugin}${ACCT_TAG} — 계속 진행" "$plugin"
 		fi
 	done <<EOF
 $(printf '%s' "$pl_json" | jq -r '(.plugins // [])[]')
