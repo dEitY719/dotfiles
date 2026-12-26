@@ -257,11 +257,12 @@ setup_uv_config() {
     _uv_missing=""
     if [ "$1" = internal ]; then
         case "$(_local_value DOTFILES_UV_EXTRA_INDEX_URL "${SHELL_COMMON_DIR}/env/internal.local.sh")" in
-            "" | *example.invalid*) _uv_missing=1 ;;
+            "" | *example.invalid*)
+                _uv_missing=1
+                ux_warning "Set DOTFILES_UV_EXTRA_INDEX_URL in shell-common/env/internal.local.sh (old value: extra-index-url in uv/uv.toml.internal.local), then re-run ./setup.sh"
+                ;;
         esac
     fi
-    [ -z "$_uv_missing" ] \
-        || ux_warning "Set DOTFILES_UV_EXTRA_INDEX_URL in shell-common/env/internal.local.sh (old value: extra-index-url in uv/uv.toml.internal.local), then re-run ./setup.sh"
 
     case "$(readlink "$_uv_target")" in
         */uv/uv.toml.internal | */uv/uv.toml.internal.local)
