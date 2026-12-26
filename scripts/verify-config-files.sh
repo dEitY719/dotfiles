@@ -37,7 +37,6 @@ json    $HOME/.config/opencode/opencode.json
 json    $HOME/.claude/settings.json
 tokenchk $HOME/.claude/settings.local.json
 bytes   $HOME/.cargo/config.toml
-bytes   $HOME/.config/uv/uv.toml
 bytes   $HOME/.bunfig.toml
 bytes   $HOME/.nuget/NuGet/NuGet.Config
 bytes   $HOME/.config/herdr/config.toml

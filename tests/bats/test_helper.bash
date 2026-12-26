@@ -87,6 +87,8 @@ setup_isolated_home() {
     # Keys a developer's shell already exported (.env, `senv load`) survive the
     # skip flag above and would be printed by secret-run assertions (#2598).
     unset EXA_API_KEY TWITTER_AUTH_TOKEN TWITTER_CT0
+    # env/uv.sh exports these on an internal PC (#2495).
+    unset UV_EXTRA_INDEX_URL UV_NATIVE_TLS DOTFILES_UV_EXTRA_INDEX_URL
     # The developer's real ~/.opencode/bin on PATH makes ai_cli_manage.sh see
     # a second opencode install once HOME is isolated (#2469).
     PATH=":$PATH:"

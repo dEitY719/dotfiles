@@ -32,8 +32,7 @@ cargo/config.toml.internal
 npm/npmrc.internal
 nuget/NuGet.Config.internal
 pip/pip.conf.internal
-rpm/ds.repo.internal
-uv/uv.toml.internal"
+rpm/ds.repo.internal"
 
 usage() {
     ux_header "internal-config-migrate.sh"

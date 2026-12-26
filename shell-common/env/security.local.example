@@ -46,6 +46,10 @@ if [ -f "$SSL_CERT_FILE" ]; then
     export SSL_CERT_FILE
 fi
 
+# uv ships its own CA store. env/uv.sh turns on the system store for internal
+# mode only; an external PC behind a TLS-inspecting proxy needs it too (#2495).
+#export UV_NATIVE_TLS=1
+
 # ========================================
 # Notes
 # ========================================

@@ -12,7 +12,7 @@ All managed by `shell-common/setup.sh` (environment menu: public / internal / ex
 |---------|-----------|--------|--------|------|
 | npm | `npm/` | `~/.npmrc` | symlink | -- |
 | pip | `pip/` | `~/.config/pip/pip.conf` | symlink | -- |
-| uv | `uv/` | `~/.config/uv/uv.toml` | symlink | -- |
+| uv | `shell-common/env/uv.sh` | `UV_*` env vars | computed from setup mode (no file) | -- |
 | Cargo | `cargo/` | `~/.cargo/config.toml` | symlink | -- |
 | NuGet | `nuget/` | `~/.nuget/NuGet/` + `~/.config/NuGet/` | symlink (dual) | -- |
 | Bun | `bun/` | `~/.bunfig.toml` | symlink (internal/external) | -- |
@@ -20,7 +20,7 @@ All managed by `shell-common/setup.sh` (environment menu: public / internal / ex
 | RPM | `rpm/` | `/etc/yum.repos.d/ds.repo` | sudo copy | RHEL 8.x + yum/dnf |
 | APT | `apt/` | `/etc/apt/sources.list` | sudo copy | Ubuntu + codename match |
 
-- **User-level** (npm/pip/uv/cargo/nuget): symlink to `{dir}/{config}.internal`, backup+restore on switch. **System-level** (rpm/apt): sudo copy with 3-gate safety (tool exists, OS match, privilege), `MANAGED_BY_DOTFILES` marker.
+- **User-level** (npm/pip/cargo/nuget): symlink to `{dir}/{config}.internal`, backup+restore on switch. **System-level** (rpm/apt): sudo copy with 3-gate safety (tool exists, OS match, privilege), `MANAGED_BY_DOTFILES` marker.
 - **Adding new manager**: create `{dir}/{config}.internal`, add `setup_<name>_config <mode>` in `shell-common/setup.d/`, add one word to `SETUP_REGISTRY_TOOLS` in `shell-common/setup.sh`.
 
 # Golden Rules

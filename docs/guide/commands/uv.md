@@ -47,8 +47,16 @@
 
 ## 엣지케이스 / 의도된 동작
 
-아직 정리된 항목이 없습니다. 소스 주석에만 있는 동작을 발견하면
-`docs/guide/commands/.notes/uv.md` 에 추가한 뒤 이 문서를 재생성하세요.
+uv 의 registry 설정은 파일이 아니라 환경 변수로 온다 (#2495). 출처는
+`shell-common/env/uv.sh`, 진단은 `check-uv` (`shell-common/tools/custom/check_uv.sh`).
+
+- `internal` 모드에서만 `UV_NATIVE_TLS=1` 과 `UV_EXTRA_INDEX_URL` 을 export 한다. URL 은 gitignored
+  `shell-common/env/internal.local.sh` 의 `DOTFILES_UV_EXTRA_INDEX_URL` 에서 읽고, 비었거나 placeholder 면
+  export 하지 않는다. external/public 은 아무것도 export 하지 않는다. 이미 설정된 `UV_*` 는 유지한다.
+- `~/.config/uv/uv.toml` 은 더 이상 배포하지 않는다. 예전 dotfiles 링크가 남아 있으면 `check-uv files` 가
+  `Drift` 로 경고하고 `./setup.sh` 가 정리한다. 직접 만든 파일이나 링크는 건드리지 않는다.
+- `check-uv env` 는 현재 모드와 `UV_EXTRA_INDEX_URL` 이 맞는지 보여 준다.
+- internal PC 이관 순서와 cron 등 비대화형 실행의 제약: `docs/.ssot/pc-environment.md` §6.
 
 ## 소스
 

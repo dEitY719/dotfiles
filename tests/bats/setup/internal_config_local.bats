@@ -12,12 +12,12 @@ setup() {
     setup_isolated_home
     FX="$TEST_TEMP_HOME/dotfiles"
     mkdir -p "$FX/scripts" "$FX/shell-common/tools/ux_lib" "$FX/shell-common/env" \
-        "$FX/npm" "$FX/pip" "$FX/uv" "$FX/cargo" "$FX/bun"
+        "$FX/npm" "$FX/pip" "$FX/cargo" "$FX/bun"
     cp "$_BATS_REAL_DOTFILES_ROOT/scripts/internal-config-migrate.sh" "$FX/scripts/"
     cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/tools/ux_lib/ux_lib.sh" "$FX/shell-common/tools/ux_lib/"
     cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/setup.sh" "$FX/shell-common/"
     copy_setup_lib "$FX/shell-common"
-    for f in npm/npmrc.internal pip/pip.conf.internal uv/uv.toml.internal \
+    for f in npm/npmrc.internal pip/pip.conf.internal \
         cargo/config.toml.internal bun/bunfig.toml.internal; do
         printf 'registry=https://registry.corp-fake.test/%s\nproxy=http://proxy.corp-fake.test:8080\n' "$f" >"$FX/$f"
     done
@@ -54,7 +54,7 @@ run_setup_fn() {
     assert_output --partial "Copied and verified: npm/npmrc.internal -> npm/npmrc.internal.local"
     refute_output --partial "corp-fake.test"
     cmp "$FX/npm/npmrc.internal" "$FX/npm/npmrc.internal.local"
-    cmp "$FX/uv/uv.toml.internal" "$FX/uv/uv.toml.internal.local"
+    cmp "$FX/pip/pip.conf.internal" "$FX/pip/pip.conf.internal.local"
 }
 
 @test "migrate: never overwrites an existing sibling and is idempotent" {
@@ -78,11 +78,10 @@ run_setup_fn() {
 }
 
 @test "setup: falls back to the tracked *.internal file when no .local exists" {
-    run_setup_fn "setup_npm_config internal; setup_pip_config internal; setup_uv_config internal"
+    run_setup_fn "setup_npm_config internal; setup_pip_config internal"
     assert_success
     [ "$(readlink "$HOME/.npmrc")" = "$FX/npm/npmrc.internal" ]
     [ "$(readlink "$HOME/.config/pip/pip.conf")" = "$FX/pip/pip.conf.internal" ]
-    [ "$(readlink "$HOME/.config/uv/uv.toml")" = "$FX/uv/uv.toml.internal" ]
     grep -q 'registry.corp-fake.test' "$HOME/.npmrc"
 }
 
@@ -91,11 +90,10 @@ run_setup_fn() {
     assert_success
     run bash "$MIGRATE" --apply
     assert_success
-    run_setup_fn "setup_npm_config internal; setup_pip_config internal; setup_uv_config internal; setup_cargo_config internal; setup_bun_config internal"
+    run_setup_fn "setup_npm_config internal; setup_pip_config internal; setup_cargo_config internal; setup_bun_config internal"
     assert_success
     [ "$(readlink "$HOME/.npmrc")" = "$FX/npm/npmrc.internal.local" ]
     [ "$(readlink "$HOME/.config/pip/pip.conf")" = "$FX/pip/pip.conf.internal.local" ]
-    [ "$(readlink "$HOME/.config/uv/uv.toml")" = "$FX/uv/uv.toml.internal.local" ]
     [ "$(readlink "$HOME/.cargo/config.toml")" = "$FX/cargo/config.toml.internal.local" ]
     [ "$(readlink "$HOME/.bunfig.toml")" = "$FX/bun/bunfig.toml.internal.local" ]
     # Simulate the later placeholder swap of the tracked file: the deployed
@@ -125,7 +123,7 @@ run_setup_fn() {
 # Copy the repo's real tracked package-manager configs into the fixture.
 use_tracked_internal_files() {
     mkdir -p "$FX/nuget" "$FX/rpm" "$FX/apt"
-    for f in npm/npmrc.internal pip/pip.conf.internal uv/uv.toml.internal \
+    for f in npm/npmrc.internal pip/pip.conf.internal \
         cargo/config.toml.internal bun/bunfig.toml.internal \
         nuget/NuGet.Config.internal rpm/ds.repo.internal \
         apt/sources.list.jammy.internal; do
@@ -164,10 +162,10 @@ use_tracked_internal_files() {
 
 @test "swap: a PC without *.internal.local gets placeholders and a clear warning" {
     use_tracked_internal_files
-    run_setup_fn "setup_npm_config internal; setup_uv_config internal"
+    run_setup_fn "setup_npm_config internal; setup_pip_config internal"
     assert_success
     assert_output --partial "npm/npmrc.internal holds placeholder values and npm/npmrc.internal.local is missing"
-    assert_output --partial "uv/uv.toml.internal holds placeholder values"
+    assert_output --partial "pip/pip.conf.internal holds placeholder values"
     [ "$(readlink "$HOME/.npmrc")" = "$FX/npm/npmrc.internal" ]
     grep -q 'example.invalid' "$HOME/.npmrc"
 }

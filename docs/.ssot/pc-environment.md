@@ -39,7 +39,8 @@
 | Git host 라우팅 | `shell-common/lib/gh_host.sh` | `internal` → GHES, 그 외 → github.com |
 | 프록시 자동 정리 | `shell-common/util/setup_mode.sh` | WSL2 프록시 상속 방지. 모드별 프록시 규칙(`internal`=required, `public`/`external`=forbidden)은 `_dotfiles_setup_mode_proxy` (`shell-common/util/setup_mode_read.sh`) 한 곳 — `check_proxy.sh` 도 같은 함수를 쓴다 (#1810) |
 | Claude 사용량 비용 위젯 | `claude/statusline-command.sh` | `internal` 에서만 표시. `_dotfiles_setup_mode` 가 레거시 `2` 를 `internal` 로 정규화한다 (#1810) |
-| 패키지 레지스트리 설정 | `shell-common/setup.sh` `_internal_src` | `internal` → npm/bun/uv/pip/cargo/nuget symlink · rpm 복사의 소스로 gitignored `<file>.internal.local` 이 있으면 우선, 없으면 tracked `*.internal` — #1968 (아래 §5) |
+| 패키지 레지스트리 설정 | `shell-common/setup.sh` `_internal_src` | `internal` → npm/bun/pip/cargo/nuget symlink · rpm 복사의 소스로 gitignored `<file>.internal.local` 이 있으면 우선, 없으면 tracked `*.internal` — #1968 (아래 §5) |
+| uv registry | `shell-common/env/uv.sh` | `internal` → `UV_NATIVE_TLS=1` + `UV_EXTRA_INDEX_URL` (값은 `internal.local.sh` 의 `DOTFILES_UV_EXTRA_INDEX_URL`), 그 외 → export 없음. 파일 링크가 없어 모드와 어긋나지 않는다. 진단: `check-uv` — #2495 (아래 §6) |
 
 ## 5. internal PC: `*.internal` 실값 이관 순서 (#1968)
 
@@ -49,4 +50,16 @@ tracked `*.internal` 은 internal PC 에서 `~/.npmrc` 등이 직접 가리키�
 2. `scripts/internal-config-migrate.sh` (dry-run 으로 대상 확인) → `scripts/internal-config-migrate.sh --apply` — 각 `*.internal` 을 gitignored `*.internal.local` 로 복사(기존 파일은 절대 덮어쓰지 않음, 내용 출력 없음, `cmp` 검증, 멱등)
 3. `./setup.sh` — symlink 가 `*.internal.local` 로 재지정된다
 
-검증: `readlink ~/.npmrc ~/.config/pip/pip.conf ~/.config/uv/uv.toml ~/.cargo/config.toml` 가 모두 `*.internal.local` 로 끝나는지, `check-npm` 등 진단 명령이 Internal 로 표시되는지 확인. 이미 placeholder 로 바뀐 tracked 파일은 helper 가 건너뛰므로(경고) 그 경우 실값을 `*.internal.local` 에 직접 넣는다.
+검증: `readlink ~/.npmrc ~/.config/pip/pip.conf ~/.cargo/config.toml` 가 모두 `*.internal.local` 로 끝나는지, `check-npm` 등 진단 명령이 Internal 로 표시되는지 확인. 이미 placeholder 로 바뀐 tracked 파일은 helper 가 건너뛰므로(경고) 그 경우 실값을 `*.internal.local` 에 직접 넣는다.
+
+## 6. internal PC: uv registry URL 이관 (#2495)
+
+`uv/uv.toml.internal` 과 `~/.config/uv/uv.toml` 링크는 없어졌다. 각 internal PC 에서 한 번:
+
+1. 예전 실값 파일 `uv/uv.toml.internal.local` 의 `extra-index-url` 값을 `shell-common/env/internal.local.sh` 에 `export DOTFILES_UV_EXTRA_INDEX_URL="..."` 로 옮긴다 (여러 개면 공백 구분).
+2. `./setup.sh` — 남은 `~/.config/uv/uv.toml` 링크를 지운다 (백업이 있으면 복원).
+3. 새 셸에서 `check-uv env` 가 `matches setup mode: internal` 을 보이는지 확인한 뒤 `uv/uv.toml.internal.local` 을 지운다.
+
+TLS 를 가로채는 망에 있는 external PC 는 `shell-common/env/security.local.sh` 에 `export UV_NATIVE_TLS=1` 을 넣는다(템플릿에 주석으로 있음). 없으면 uv 가 `invalid peer certificate: UnknownIssuer` 로 PyPI 접속에 실패한다.
+
+로더는 대화형 셸(`~/.bashrc`/`~/.zshrc`)에서만 돈다. 그 셸에서 띄운 프로세스(에이전트, `mise run`, git hook)는 값을 상속하지만, cron 처럼 대화형 셸을 거치지 않는 실행은 받지 못한다 — internal PC 의 그런 작업은 `DOTFILES_FORCE_INIT=1` 로 `bash/main.bash` 를 source 하거나 `UV_*` 를 직접 넘긴다.
