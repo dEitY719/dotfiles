@@ -122,6 +122,22 @@ run_setup_fn() {
     done
 }
 
+@test "uv: internal keeps a live link until the registry URL is set" {
+    mkdir -p "$HOME/.config/uv" "$FX/uv"
+    printf 'real\n' >"$FX/uv/uv.toml.internal.local"
+    ln -s "$FX/uv/uv.toml.internal.local" "$HOME/.config/uv/uv.toml"
+    run_setup_fn "setup_uv_config internal"
+    assert_success
+    assert_output --partial "Set DOTFILES_UV_EXTRA_INDEX_URL"
+    [ -L "$HOME/.config/uv/uv.toml" ]
+    printf 'export DOTFILES_UV_EXTRA_INDEX_URL="https://registry.corp-fake.test/simple"\n' \
+        >"$FX/shell-common/env/internal.local.sh"
+    run_setup_fn "setup_uv_config internal"
+    assert_success
+    refute_output --partial "Set DOTFILES_UV_EXTRA_INDEX_URL"
+    [ ! -L "$HOME/.config/uv/uv.toml" ]
+}
+
 @test "uv: removing the link restores the user's backup" {
     mkdir -p "$HOME/.config/uv"
     printf 'user\n' >"$HOME/.config/uv/uv.toml.backup"

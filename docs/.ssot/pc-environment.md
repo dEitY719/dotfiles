@@ -57,7 +57,7 @@ tracked `*.internal` 은 internal PC 에서 `~/.npmrc` 등이 직접 가리키�
 `uv/uv.toml.internal` 과 `~/.config/uv/uv.toml` 링크는 없어졌다. 각 internal PC 에서 한 번:
 
 1. 예전 실값 파일 `uv/uv.toml.internal.local` 의 `extra-index-url` 값을 `shell-common/env/internal.local.sh` 에 `export DOTFILES_UV_EXTRA_INDEX_URL="..."` 로 옮긴다 (여러 개면 공백 구분).
-2. `./setup.sh` — 남은 `~/.config/uv/uv.toml` 링크를 지운다 (백업이 있으면 복원).
+2. `./setup.sh` — 남은 `~/.config/uv/uv.toml` 링크를 지운다 (백업이 있으면 복원). URL 을 아직 옮기지 않았으면 살아 있는 링크는 남기고 경고한다.
 3. 새 셸에서 `check-uv env` 가 `matches setup mode: internal` 을 보이는지 확인한 뒤 `uv/uv.toml.internal.local` 을 지운다.
 
 TLS 를 가로채는 망에 있는 external PC 는 `shell-common/env/security.local.sh` 에 `export UV_NATIVE_TLS=1` 을 넣는다(템플릿에 주석으로 있음). 없으면 uv 가 `invalid peer certificate: UnknownIssuer` 로 PyPI 접속에 실패한다.
