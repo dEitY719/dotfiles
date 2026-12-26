@@ -1230,6 +1230,14 @@ subtree-pull --plugin=d-skills --on-conflict=upstream --yes"
     assert_output "subtree-pull --root-synced abc1234 --target /x"
 }
 
+@test "#2621: upstream port-root maps onto the subtree --port-root and runs no sync step" {
+    _make_fake_root 0
+    run "$FAKE_ROOT/scripts/update-skills.sh" upstream port-root --file scripts/a.sh --yes
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "subtree-pull --port-root --file scripts/a.sh --yes"
+}
+
 # --- #2604: upstream sync, mirror-lag line ---
 
 @test "#2604: upstream sync maps onto the subtree --sync; --push only there" {
