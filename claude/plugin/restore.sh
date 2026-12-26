@@ -334,6 +334,13 @@ PRESENT=0
 FAILED=0
 PERM_FAILED=0
 PERM_FIXES=""
+# " (<account>)" suffix for per-item lines, set by the driver only when several
+# accounts are targeted (#2514); skills-sync shows those lines without the header.
+ACCT_TAG=""
+# --dry-run: what earlier accounts would have put in the store they share.
+DRY_STORE=""
+DRY_MPS=""
+DRY_PLS=""
 
 # _failure_kind <claude-output> — "permanent" when a re-run cannot fix it (bad
 # schema, missing repo/plugin, name collision), else "transient" (#2453).
@@ -423,6 +430,18 @@ _load_store() {
 		fi
 		STORE_PLS=$(jq -r '.plugins | to_entries[] | select(any(.value[]; .scope == "user")) | .key' "$f")
 	fi
+	# Accounts share one store: a real run installs once and only enables in the
+	# next account, so the preview must see the previous account's additions.
+	if [ "$DRY_RUN" -eq 1 ]; then
+		f=$(cd -P "$STORE_DIR" 2>/dev/null && pwd) || f="$STORE_DIR"
+		if [ "$f" != "$DRY_STORE" ]; then
+			DRY_STORE="$f"
+			DRY_MPS=""
+			DRY_PLS=""
+		fi
+		STORE_MPS="${STORE_MPS}"$'\n'"${DRY_MPS}"
+		STORE_PLS="${STORE_PLS}"$'\n'"${DRY_PLS}"
+	fi
 	return 0
 }
 
@@ -483,17 +502,17 @@ _check_pass() {
 	while IFS= read -r name; do
 		[ -n "$name" ] || continue
 		_in_list "$name" "$STORE_MPS" || {
-			printf 'WARN: marketplace not installed: %s\n' "$name"
+			printf 'WARN: marketplace not installed: %s%s\n' "$name" "$ACCT_TAG"
 			drift=1
 		}
 	done <<<"$expected_mps"
 	while IFS= read -r name; do
 		[ -n "$name" ] || continue
 		if ! _in_list "$name" "$STORE_PLS"; then
-			printf 'WARN: plugin not installed: %s\n' "$name"
+			printf 'WARN: plugin not installed: %s%s\n' "$name" "$ACCT_TAG"
 			drift=1
 		elif ! _in_list "$name" "$ENABLED_PLS"; then
-			printf 'WARN: plugin disabled: %s\n' "$name"
+			printf 'WARN: plugin disabled: %s%s\n' "$name" "$ACCT_TAG"
 			drift=1
 		fi
 	done <<<"$expected_pls"
@@ -556,6 +575,7 @@ _restore_from() {
 		elif [ "$DRY_RUN" -eq 1 ] || _claude_run out claude plugin marketplace add "$repo"; then
 			ux_success "  add: ${name} (${repo})"
 			MP_ADDED=$((MP_ADDED + 1))
+			DRY_MPS="${DRY_MPS}${name}"$'\n'
 		elif [ "$(_failure_kind "$out")" = permanent ]; then
 			fix=$(_mp_fix "$label" "$name" "$repo")
 			# skills-register refuses a name collision, so only removal fixes it.
@@ -579,11 +599,11 @@ EOF
 			PRESENT=$((PRESENT + 1))
 			if ! _in_list "$plugin" "$ENABLED_PLS"; then
 				if [ "$DRY_RUN" -eq 1 ] || { _claude_run out claude plugin enable "$plugin" --scope user && _enable_local_override "$plugin"; }; then
-					ux_success "  enable: ${plugin}"
+					ux_success "  enable: ${plugin}${ACCT_TAG}"
 					PL_ENABLED=$((PL_ENABLED + 1))
 					ENABLED_PLS="${ENABLED_PLS}"$'\n'"${plugin}"
 				else
-					_fail_transient "enable ${plugin} — 계속 진행" "$plugin"
+					_fail_transient "enable ${plugin}${ACCT_TAG} — 계속 진행" "$plugin"
 				fi
 			fi
 		elif _in_list "${plugin##*@}" "$failed_mps"; then
@@ -595,8 +615,9 @@ EOF
 				_fail_transient "install ${plugin} (마켓플레이스 추가 실패)" "$plugin"
 			fi
 		elif [ "$DRY_RUN" -eq 1 ] || _claude_run out _install_plugin "$plugin"; then
-			ux_success "  install: ${plugin}"
+			ux_success "  install: ${plugin}${ACCT_TAG}"
 			PL_INSTALLED=$((PL_INSTALLED + 1))
+			DRY_PLS="${DRY_PLS}${plugin}"$'\n'
 			if [ "$DRY_RUN" -eq 0 ] && ! _enable_local_override "$plugin"; then
 				_fail_transient "enable local override ${plugin} — 계속 진행" "$plugin"
 			fi
@@ -762,11 +783,13 @@ _run_for_config_dir() {
 }
 
 # --- driver: restore into each account-routed config dir ------------------
+_cfgs=$(_target_config_dirs)
 while IFS= read -r _cfg; do
 	[ -n "$_cfg" ] || continue
+	case "$_cfgs" in *$'\n'*) ACCT_TAG=" (${_cfg##*/.claude-})" ;; esac
 	export CLAUDE_CONFIG_DIR="$_cfg"
 	_run_for_config_dir
-done < <(_target_config_dirs)
+done <<<"$_cfgs"
 
 ux_section "Summary"
 if [ "$DRY_RUN" -eq 1 ]; then

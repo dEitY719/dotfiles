@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/bats/scripts/update_skills.bats
 # Validate scripts/update-skills.sh (#1825): runs git-clone-skills -> git-pull-skills ->
-# claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh in
+# claude/setup.sh -> update-plugins -> restore --all-accounts --check -> setup-skills-ssot.sh in
 # order (#1903, #2366), with --restore opting into install before update. Stops on clone/pull failure, --dry-run previews
 # dry-run only.
 # #2126: summary mode (shared step runner) vs -v / SKILLS_SYNC_VERBOSE=1 streaming.
@@ -67,7 +67,7 @@ teardown() {
 pull --all-branches
 claude-setup
 update-plugins
-restore --check
+restore --all-accounts --check
 skills-ssot"
 }
 
@@ -85,7 +85,7 @@ pull --all-branches
 subtree-pull --all-branches
 claude-setup
 update-plugins
-restore --check
+restore --all-accounts --check
 skills-ssot"
     # A per-repo conflict is a warning, never a failed sync.
     _make_fake_root 0
@@ -130,7 +130,7 @@ skills-ssot"
 pull
 claude-setup
 update-plugins
-restore --check
+restore --all-accounts --check
 skills-ssot"
 }
 
@@ -159,7 +159,7 @@ pull"
     assert_output "clone --dry-run
 pull --dry-run
 update-plugins --dry-run
-restore --check"
+restore --all-accounts --check"
 }
 
 @test "update-skills.sh --restore installs before update and keeps the drift check" {
@@ -170,9 +170,9 @@ restore --check"
     assert_output "clone
 pull
 claude-setup
-restore --skip-without-claude
+restore --all-accounts --skip-without-claude
 update-plugins
-restore --check
+restore --all-accounts --check
 skills-ssot
 subtree-pull --status"
 }
@@ -439,8 +439,10 @@ claude-setup"
     grep -qF 'ux_success "$repo_name: updated via merge (' "$p/git-pull-skills.sh"
     grep -qF 'ux_success "$repo_name: synced and pushed to origin (' "$p/git-pull-skills.sh"
     grep -qF 'ux_success "$repo_name: cloned from ' "$p/git-clone-skills.sh"
-    grep -qF 'ux_success "  install: ${plugin}"' "$p/restore.sh"
+    grep -qF 'ux_success "  install: ${plugin}${ACCT_TAG}"' "$p/restore.sh"
+    grep -qF 'ux_success "  enable: ${plugin}${ACCT_TAG}"' "$p/restore.sh"
     grep -qF 'ux_bullet "Plugins installed: $PL_INSTALLED"' "$p/restore.sh"
+    grep -qF 'ux_bullet "Enabled: $PL_ENABLED"' "$p/restore.sh"
     grep -qF 'ux_bullet "Marketplaces skipped (not registered): $MP_SKIPPED"' "$p/update-plugins.sh"
 }
 
@@ -464,6 +466,100 @@ claude-setup"
     assert_output --regexp '✅ restore-plugins \([0-9]+\.[0-9]s\) — 신규 설치 2 / 마켓플레이스 1 \(새 Claude Code 세션 시작 필요\)
   gh-flow@gh-flow-skills
   notes@notes-skills'
+}
+
+@test "restore-plugins digest: an enable-only run shows the count, account and session hint (#2514)" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/restore.sh" restore 0 '  enable: skills-map@claudecode-mods (work)\n  * Marketplaces added: 0\n  * Plugins installed: 0\n  * Enabled: 1\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only restore-plugins
+    assert_success
+    assert_output --regexp '✅ restore-plugins \([0-9]+\.[0-9]s\) — 신규 설치 0 / 활성화 1 \(새 Claude Code 세션 시작 필요\)
+  활성화: skills-map@claudecode-mods \(work\)'
+}
+
+@test "restore-plugins --dry-run passes --all-accounts and previews enables (#2514)" {
+    _make_fake_root 0
+    _stub "$FAKE_ROOT/claude/plugin/restore.sh" restore 0 '  install: a@a-skills (personal)\n  enable: a@a-skills (work)\n  * Plugins (would install): 1\n  * Enabled (would enable): 1\n'
+    run "$FAKE_ROOT/scripts/update-skills.sh" --dry-run --restore
+    assert_success
+    assert_output --regexp '— 설치 예정 1 / 활성화 예정 1
+  a@a-skills \(personal\)
+  활성화: a@a-skills \(work\)'
+    refute_output --partial "세션 시작 필요"
+    run grep '^restore' "$CALL_LOG"
+    assert_output "restore --all-accounts --dry-run
+restore --all-accounts --check"
+}
+
+# Real restore.sh, a fake claude and three accounts sharing one plugin store.
+_make_three_accounts() {
+    local a bin="$TEST_TEMP_HOME/fakebin" shared="$TEST_TEMP_HOME/.claude-shared/plugins"
+    _make_fake_root 0
+    cp "${DOTFILES_ROOT}/claude/plugin/restore.sh" "$FAKE_ROOT/claude/plugin/restore.sh"
+    echo '{"m":"o/m"}' >"$FAKE_ROOT/claude/plugin/marketplaces.json"
+    echo '{"plugins":["map@m"]}' >"$FAKE_ROOT/claude/plugin/plugins.json"
+    echo public >"$TEST_TEMP_HOME/.dotfiles-setup-mode"
+    export CLAUDE_DEFAULT_ACCOUNT=personal CLAUDE_ENABLED_ACCOUNTS="personal work work1"
+    unset CLAUDE_SHARED_PLUGINS_DIR
+    mkdir -p "$shared" "$bin"
+    echo '{"m":{}}' >"$shared/known_marketplaces.json"
+    echo '{"plugins":{}}' >"$shared/installed_plugins.json"
+    for a in personal work work1; do
+        mkdir -p "$TEST_TEMP_HOME/.claude-$a"
+        ln -s "$shared" "$TEST_TEMP_HOME/.claude-$a/plugins"
+        echo '{}' >"$TEST_TEMP_HOME/.claude-$a/settings.json"
+    done
+    cat >"$bin/claude" <<'SH'
+#!/bin/bash
+f="$CLAUDE_CONFIG_DIR/plugins/installed_plugins.json" s="$CLAUDE_CONFIG_DIR/settings.json"
+if [ "$2" = install ]; then
+    jq --arg id "$3" '.plugins[$id] = [{"scope":"user"}]' "$f" >"$f.tmp" && mv "$f.tmp" "$f"
+fi
+jq --arg id "$3" '.enabledPlugins[$id] = true' "$s" >"$s.tmp" && mv "$s.tmp" "$s"
+SH
+    chmod +x "$bin/claude"
+    export PATH="$bin:$PATH"
+}
+
+@test "--restore enables the manifest plugin in every enabled account, and a second run changes nothing (#2514)" {
+    local a
+    _make_three_accounts
+    # The preview counts the shared store once, exactly like the real run below.
+    run "$FAKE_ROOT/scripts/update-skills.sh" --dry-run --only restore-plugins
+    assert_success
+    assert_output --partial "설치 예정 1 / 활성화 예정 2"
+    run "$FAKE_ROOT/scripts/update-skills.sh" --restore
+    assert_success
+    assert_output --partial "신규 설치 1 / 활성화 2"
+    assert_output --partial "활성화: map@m (work1)"
+    refute_output --partial "plugin disabled"
+    for a in personal work work1; do
+        jq -e '.enabledPlugins["map@m"] == true' "$TEST_TEMP_HOME/.claude-$a/settings.json"
+    done
+    run "$FAKE_ROOT/scripts/update-skills.sh" --restore
+    assert_success
+    assert_output --regexp '✅ restore-plugins \([0-9]+\.[0-9]s\) — 신규 설치 0
+'
+}
+
+@test "the default check warns about a plugin disabled only in a non-default account (#2514)" {
+    _make_three_accounts
+    echo '{"plugins":{"map@m":[{"scope":"user"}]}}' >"$TEST_TEMP_HOME/.claude-shared/plugins/installed_plugins.json"
+    local a
+    for a in personal work1; do
+        echo '{"enabledPlugins":{"map@m":true}}' >"$TEST_TEMP_HOME/.claude-$a/settings.json"
+    done
+    run "$FAKE_ROOT/scripts/update-skills.sh"
+    assert_success
+    assert_output --partial "WARN: plugin disabled: map@m (work)"
+    assert_output --partial "경고 스텝: restore --check"
+    refute_output --partial "map@m (personal)"
+    # A missing plugin still earns the --restore hint with the account suffix.
+    echo '{"plugins":{}}' >"$TEST_TEMP_HOME/.claude-shared/plugins/installed_plugins.json"
+    run "$FAKE_ROOT/scripts/update-skills.sh" --only restore-check
+    assert_success
+    assert_output --partial "WARN: plugin not installed: map@m (work)"
+    assert_output --partial "누락 항목 설치: skills-sync --restore"
 }
 
 @test "restore-plugins --dry-run digest previews the would-install count (#2344 F-13)" {
@@ -546,7 +642,7 @@ claude-setup"
     assert_success
     assert_output --partial "skills-sync 완료: 1개 스텝 모두 정상"
     run cat "$CALL_LOG"
-    assert_output "restore --check"
+    assert_output "restore --all-accounts --check"
     _make_fake_root 0
     run "$FAKE_ROOT/scripts/update-skills.sh" -v --only=pull --all-branches
     assert_success
@@ -558,7 +654,7 @@ claude-setup"
 @test "--only maps every step name to its sub-script" {
     local pair
     for pair in clone:clone pull:pull subtree-pull:subtree-pull setup:claude-setup update-plugins:update-plugins \
-        "restore-check:restore --check" "restore-plugins:restore --skip-without-claude" ssot:skills-ssot; do
+        "restore-check:restore --all-accounts --check" "restore-plugins:restore --all-accounts --skip-without-claude" ssot:skills-ssot; do
         _make_fake_root 0
         run "$FAKE_ROOT/scripts/update-skills.sh" --only "${pair%%:*}"
         assert_success
@@ -757,7 +853,7 @@ _restore_stub() {
     cat >"$FAKE_ROOT/claude/plugin/restore.sh" <<SH
 #!/bin/bash
 echo restore "\$@" >>"\$CALL_LOG"
-if [ "\$1" = --check ]; then echo 'WARN: plugin not installed: superpowers@sp-dev'; exit 1; fi
+if [[ " \$* " == *" --check "* ]]; then echo 'WARN: plugin not installed: superpowers@sp-dev (work)'; exit 1; fi
 if [ "$1" = permanent ]; then
     printf 'permanent\tsuperpowers@sp-dev\tskills-register https://ghes.example.invalid/corp/sp-dev.git\n' >>"\$RESTORE_FAILURE_REPORT"
 else

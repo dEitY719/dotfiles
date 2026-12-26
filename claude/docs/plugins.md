@@ -57,7 +57,9 @@ Write/Edit/Bash 도구를 쓰는 subagent 를 포함한다(#2271). 마켓플레�
 신규 PC: `./claude/plugin/restore.sh` (mode-aware, `--dry-run` 지원). 대상
 config dir 은 setup-mode 로 라우팅된다 (#1103) — internal → `~/.claude`,
 그 외 → `~/.claude-<account>` (기본 `$CLAUDE_DEFAULT_ACCOUNT`). 특정 계정은
-`--user <account>`, 전체 계정은 `--all-accounts`.
+`--user <account>`, 전체 계정은 `--all-accounts`. `skills-sync --restore` 와 `skills-sync` 의
+drift 점검은 항상 전체 활성 계정(`CLAUDE_ENABLED_ACCOUNTS`) 대상이다 (#2514) — 계정에서 꺼 둔
+매니페스트 플러그인도 다시 켜진다.
 
 이미 설치된 플러그인 갱신: `./claude/plugin/update-plugins.sh` (`skills-sync` 4/6, `--dry-run`; 단독: `skills-sync --only update-plugins`).
 플러그인 저장소·version bump 규칙·진단 SSOT: `docs/.ssot/skills-distribution.md`.
