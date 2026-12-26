@@ -185,10 +185,17 @@ while [ $# -gt 0 ]; do
 	--sync) SYNC=true SYNC_MARKETPLACE=true SKIP_RC=1 ;;
 	--push) PUSH=true ;;
 	--port-root) PORT_ROOT=true SKIP_RC=1 ;;
-	--file=*) PORT_FILES+="${1#*=}"$'\n' ;;
+	--file=*)
+		# An empty value (unset variable) must not turn into a silent no-op.
+		if [ -z "${1#*=}" ]; then
+			ux_error "--file requires a value."
+			exit 2
+		fi
+		PORT_FILES+="${1#*=}"$'\n'
+		;;
 	--root-synced)
 		# No sha: the tip last reported. An empty one is an unset variable, not "no sha".
-		case "${2-last}" in last | -*) ROOT_ACK=last SKIP_RC=1 ;; *)
+		case "${2--}" in -*) ROOT_ACK=last SKIP_RC=1 ;; *)
 			set -- "$1=$2" "${@:3}"
 			continue
 			;;
@@ -353,13 +360,22 @@ _root_record() {
 	ux_success "루트 파일 확인 지점 기록: ${1:0:8}"
 }
 if [ -n "$ROOT_ACK" ]; then
-	if [ "$ROOT_ACK" = last ] && ! ROOT_ACK="$(head -n 1 "$ROOT_REPORTED_FILE" 2>/dev/null)"; then
-		ux_error "--root-synced: 보고된 루트 변경이 없습니다 — 먼저: skills-sync upstream"
-		exit 1
+	bare=false
+	if [ "$ROOT_ACK" = last ]; then
+		bare=true
+		if ! ROOT_ACK="$(head -n 1 "$ROOT_REPORTED_FILE" 2>/dev/null)"; then
+			ux_error "--root-synced: 보고된 루트 변경이 없습니다 — 먼저: skills-sync upstream"
+			exit 1
+		fi
 	fi
 	if ! sha="$(_root_commit "$ROOT_ACK")"; then
 		ux_error "--root-synced: $ROOT_ACK 커밋이 $MONO_DIR 에 없습니다 — 먼저: skills-sync upstream"
 		exit 1
+	fi
+	# The last report can be older than the checkpoint: a bare run never moves it back.
+	if $bare && cp="$(_root_commit "$(head -n 1 "$ROOT_SYNCED_FILE" 2>/dev/null)")" &&
+		git -C "$MONO_DIR" merge-base --is-ancestor "$sha" "$cp"; then
+		sha="$cp"
 	fi
 	_root_record "$sha"
 	exit $?
@@ -730,9 +746,11 @@ _root_pending() {
 	touched="$(grep . <<<"$touched" | sort -u)"
 	[ -z "$touched" ] || ROOT_FILES="$(grep -Fx -f <(printf '%s\n' "$touched") <<<"$differs")"
 	ROOT_LEFT="$(grep -c . <<<"$ROOT_FILES")"
-	# The tip a bare --root-synced records: only one the user was told about.
-	[ "$ROOT_LEFT" -eq 0 ] || printf '%s\n' "$ROOT_TIP" >"$ROOT_REPORTED_FILE" 2>/dev/null || true
+	return 0 # grep -c exits 1 on a count of 0
 }
+
+# _root_reported — the tip a bare --root-synced records: call only after showing every pending file.
+_root_reported() { printf '%s\n' "$ROOT_TIP" >"$ROOT_REPORTED_FILE" 2>/dev/null || true; }
 
 # _root_changes — warn about the root files that still need a port.
 _root_changes() {
@@ -750,6 +768,7 @@ _root_changes() {
 	while IFS= read -r line; do ux_bullet "upstream 커밋: $line"; done <<<"$commits"
 	ux_bullet "포트:       skills-sync upstream port-root$target"
 	ux_bullet "포트 안 함: skills-sync upstream root-synced$target  (지금까지의 변경을 확인한 것으로 기록)"
+	_root_reported
 }
 
 # _port_root (#2621) — --port-root: show each pending file's diff, ask, make the chosen files
@@ -790,12 +809,18 @@ _port_root() {
 		fi
 		picked+=("$line")
 	done <<<"$ROOT_FILES"
+	[ -n "$PORT_FILES" ] || _root_reported
 	if [ "$(git -C "$MONO_DIR" rev-parse HEAD)" != "$start" ] ||
 		[ -n "$(git -C "$MONO_DIR" status --porcelain --untracked-files=no)" ]; then
 		ux_error "루트 파일: 확인을 기다리는 동안 모노레포가 바뀌었습니다 (변경 없음)"
 		return 1
 	fi
 	for line in ${picked[@]+"${picked[@]}"}; do
+		# A file <-> directory swap: the path also matches the other side, already applied.
+		if git -C "$MONO_DIR" --literal-pathspecs diff --cached --quiet "$ROOT_TIP" -- "$line"; then
+			ported+=("$line")
+			continue
+		fi
 		# git apply, not checkout: it refuses to overwrite an untracked file.
 		if ans="$(git -C "$MONO_DIR" --literal-pathspecs diff-tree -r -p --binary --full-index --no-renames "$start" "$ROOT_TIP" -- "$line" |
 			git -C "$MONO_DIR" apply --index --whitespace=nowarn 2>&1)"; then
