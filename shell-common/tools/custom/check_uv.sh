@@ -66,7 +66,7 @@ check_uv_config_files() {
         */uv/uv.toml.internal | */uv/uv.toml.internal.local)
             ux_warning "Drift: ~/.config/uv/uv.toml is a leftover dotfiles link → $target"
             ux_bullet "uv settings now come from shell-common/env/uv.sh"
-            ux_bullet "Fix: run ./setup.sh (removes the link)"
+            ux_bullet "Fix: run ./setup.sh (internal PC: set DOTFILES_UV_EXTRA_INDEX_URL first, or a live link stays)"
             echo ""
             return 0
             ;;

@@ -56,6 +56,23 @@ EOF
     assert_success
 }
 
+@test "internal: installs see the registry URL though the calling shell never loaded it (#2495)" {
+    stub_uv
+    sed -i 's|^echo "\$\*"|echo "$* index=${UV_EXTRA_INDEX_URL-}"|' "${STUB_BIN}/uv"
+    fx="$TEST_TEMP_HOME/dotfiles"
+    mkdir -p "$fx/global-packages" "$fx/shell-common/tools"
+    cp "$GP_SETUP" "$fx/global-packages/"
+    cp -r "${_BATS_REAL_DOTFILES_ROOT}/shell-common/"{env,util} "$fx/shell-common/"
+    cp -r "${_BATS_REAL_DOTFILES_ROOT}/shell-common/tools/ux_lib" "$fx/shell-common/tools/"
+    printf 'export DOTFILES_UV_EXTRA_INDEX_URL="https://registry.corp-fake.test/simple"\n' \
+        >"$fx/shell-common/env/internal.local.sh"
+    printf 'browser-use\n' >"$GLOBAL_PACKAGES_LIST"
+    run env -u DOTFILES_SKIP_LOCAL_ENV DOTFILES_SETUP_MODE=internal bash "$fx/global-packages/setup.sh"
+    assert_success
+    run grep -F 'tool install' "$UV_LOG"
+    assert_output 'tool install --native-tls browser-use index=https://registry.corp-fake.test/simple'
+}
+
 @test "skips an already-installed tool" {
     stub_uv
     printf 'browser-use\n' >"$GLOBAL_PACKAGES_LIST"
