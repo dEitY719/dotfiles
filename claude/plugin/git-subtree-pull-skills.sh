@@ -1002,7 +1002,7 @@ _root_changes() {
 	# A clone of the upstream monorepo itself gets root files by a plain pull.
 	url="$(git -C "$MONO_DIR" config --get remote.origin.url 2>/dev/null)"
 	if _gh_host_is_github_com "$url" &&
-		[ "$(_gh_parse_owner_repo_url "$url" 2>/dev/null | tr '[:upper:]' '[:lower:]')" = "$(tr '[:upper:]' '[:lower:]' <<<"$TRACKED_REPO")" ]; then
+		_gh_parse_owner_repo_url "$url" 2>/dev/null | grep -qixF -- "$TRACKED_REPO"; then
 		return 0
 	fi
 	url="$(_gh_ref_url "$TRACKED_REPO" github.com)" || return 0
@@ -1014,10 +1014,11 @@ _root_changes() {
 	if [ -e "$ROOT_SYNCED_FILE" ] && ! cp="$(_root_commit "$(head -n 1 "$ROOT_SYNCED_FILE" 2>/dev/null)")"; then
 		note=" — 확인 지점을 읽을 수 없어 전체 범위"
 	fi
+	local range=("$tip" --not HEAD ${cp:+"$cp"} -- "${ROOT_PATHS[@]}")
 	# --first-parent: a subtree merge's second parent is a plugin repo whose own
 	# scripts/ and tests/ would otherwise look like root files.
-	if ! commits="$(git -C "$MONO_DIR" log --first-parent --format='%h %s' "$tip" --not HEAD ${cp:+"$cp"} -- "${ROOT_PATHS[@]}" 2>/dev/null)" ||
-		! files="$(git -C "$MONO_DIR" -c core.quotePath=false log --first-parent -m --no-renames --name-only --format= "$tip" --not HEAD ${cp:+"$cp"} -- "${ROOT_PATHS[@]}" 2>/dev/null)"; then
+	if ! commits="$(git -C "$MONO_DIR" log --first-parent --format='%h %s' "${range[@]}" 2>/dev/null)" ||
+		! files="$(git -C "$MONO_DIR" -c core.quotePath=false log --first-parent -m --no-renames --name-only --format= "${range[@]}" 2>/dev/null)"; then
 		ux_warning "루트 파일: upstream 이력 비교 실패 — 확인 불가 ($url)"
 		return 0
 	fi
