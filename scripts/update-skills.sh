@@ -329,7 +329,7 @@ _us_items() {
 # A missing/changed Summary or per-item format just drops the digest/detail.
 # shellcheck disable=SC2317  # reached only via the STEP_*_FN callbacks
 _us_digest() {
-    local n up en odd merged pending commits
+    local n up en en_label odd merged pending commits
     # Strip SGR (\e[..m) and charset selects (\e(B — part of `tput sgr0` on
     # xterm-like TERMs, which ux_lib emits even when output is redirected).
     _US_CLEAN=$(sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\x1b[()][0-9A-Za-z]//g' "$STEP_OUT")
@@ -406,17 +406,15 @@ _us_digest() {
         up=$(_us_count "Marketplaces added")
         if [ -n "$n" ]; then
             STEP_DIGEST="신규 설치 $n"
-            en=$(_us_count Enabled)
+            en=$(_us_count Enabled) en_label="활성화"
         else
             n=$(_us_count "Plugins \\(would install\\)")
             up=$(_us_count "Marketplaces \\(would add\\)")
-            en=$(_us_count "Enabled \\(would enable\\)")
+            en=$(_us_count "Enabled \\(would enable\\)") en_label="활성화 예정"
             if [ -n "$n" ]; then STEP_DIGEST="설치 예정 $n"; fi
         fi
         if [ -n "$up" ] && [ "$up" != 0 ]; then STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }마켓플레이스 $up"; fi
-        if [ "${en:-0}" != 0 ]; then
-            case "$STEP_DIGEST" in 신규*) STEP_DIGEST="$STEP_DIGEST / 활성화 $en" ;; *) STEP_DIGEST="$STEP_DIGEST / 활성화 예정 $en" ;; esac
-        fi
+        if [ "${en:-0}" != 0 ]; then STEP_DIGEST="$STEP_DIGEST / $en_label $en"; fi
         if [ "${n:-0}" != 0 ] || [ "${en:-0}" != 0 ]; then
             # A real install/enable needs a new session to load it (dry-run changes nothing).
             case "$STEP_DIGEST" in 신규*) STEP_DIGEST="$STEP_DIGEST (새 Claude Code 세션 시작 필요)" ;; esac
