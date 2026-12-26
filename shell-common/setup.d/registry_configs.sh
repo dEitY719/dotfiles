@@ -248,15 +248,28 @@ setup_opencode_config() {
 
 # uv settings live in env/uv.sh, computed from the mode (#2495). Setup only
 # clears the uv.toml link older versions deployed; user-owned files stay.
+# An internal PC keeps a live link until the registry URL has been moved.
 setup_uv_config() {
     _uv_target="${HOME}/.config/uv/uv.toml"
 
     ux_header "Setting up uv configuration for: $1"
 
+    _uv_missing=""
+    if [ "$1" = internal ]; then
+        case "$(_local_value DOTFILES_UV_EXTRA_INDEX_URL "${SHELL_COMMON_DIR}/env/internal.local.sh")" in
+            "" | *example.invalid*) _uv_missing=1 ;;
+        esac
+    fi
+    [ -z "$_uv_missing" ] \
+        || ux_warning "Set DOTFILES_UV_EXTRA_INDEX_URL in shell-common/env/internal.local.sh (old value: extra-index-url in uv/uv.toml.internal.local), then re-run ./setup.sh"
+
     case "$(readlink "$_uv_target")" in
         */uv/uv.toml.internal | */uv/uv.toml.internal.local)
+            if [ -n "$_uv_missing" ] && [ -e "$_uv_target" ]; then
+                ux_info "Kept the old uv.toml link until the URL is set"
+                return 0
+            fi
             _restore_config_from_backup "$_uv_target"
-            ux_info "Internal PC: move the old extra-index-url into DOTFILES_UV_EXTRA_INDEX_URL (shell-common/env/internal.local.sh)"
             ;;
     esac
     ux_info "Using: shell-common/env/uv.sh (no uv.toml deployed)"

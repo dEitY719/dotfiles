@@ -28,6 +28,14 @@ teardown() {
     assert_output --partial "Drift"
 }
 
+@test "check_uv connectivity: a TOML comment is not tested as a URL" {
+    printf 'extra-index-url = ["http://127.0.0.1:1/simple"] # mirror\n' >"$UV_CONF"
+    # test mode makes init.sh return before it defines have_command
+    run env DOTFILES_TEST_MODE=0 bash "$CHECK_UV" connectivity
+    assert_output --partial "Extra Index: http://127.0.0.1:1/simple"
+    refute_output --partial "Extra Index: mirror"
+}
+
 @test "check_uv files: no file or a user file is not drift" {
     run bash "$CHECK_UV" files
     assert_success

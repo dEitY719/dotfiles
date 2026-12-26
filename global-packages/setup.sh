@@ -71,6 +71,14 @@ main() {
         return 0
     fi
 
+    # ./setup.sh may run in a shell without the registry env yet (first run, or
+    # the URL was just added): derive it the way a new shell would (#2495).
+    local SHELL_COMMON="${DOTFILES_ROOT}/shell-common" DOTFILES_FORCE_INIT=1
+    # shellcheck source=/dev/null
+    . "${SHELL_COMMON}/env/internal.sh"
+    # shellcheck source=/dev/null
+    . "${SHELL_COMMON}/env/uv.sh"
+
     # Tool header lines look like "name vX.Y.Z"; "- entrypoint" lines skipped.
     local installed line spec name listed="" extra
     local -a toks opts force

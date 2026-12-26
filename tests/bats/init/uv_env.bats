@@ -51,6 +51,14 @@ _source_uv() {
     done
 }
 
+@test "uv.sh: an inherited export of ours follows mode and URL changes" {
+    _source_uv DOTFILES_SETUP_MODE=external UV_EXTRA_INDEX_URL="$URL" DOTFILES_UV_EXPORTED_INDEX="$URL"
+    assert_output "unset|unset"
+    _source_uv DOTFILES_SETUP_MODE=internal UV_EXTRA_INDEX_URL="$URL" DOTFILES_UV_EXPORTED_INDEX="$URL" \
+        DOTFILES_UV_EXTRA_INDEX_URL=https://new.test/simple
+    assert_output "https://new.test/simple|1"
+}
+
 @test "uv.sh: the env loader picks the URL up from internal.local.sh (bash and zsh)" {
     fx="$TEST_TEMP_HOME/shell-common"
     mkdir -p "$fx/env" "$fx/util"
