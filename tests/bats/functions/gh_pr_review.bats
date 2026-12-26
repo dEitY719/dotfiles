@@ -420,15 +420,14 @@ EOF
 # ---------------------------------------------------------------------------
 
 # Stub `gh` so `_gh_pr_review_build_prompt` can exercise its diff-fetch
-# branch without reaching the live GitHub API. The builder tolerates a
-# non-zero `gh pr diff` exit (`|| true`), so the stub is allowed to be
-# a no-op; the framing markers must still land in the output file.
+# branch without reaching the live GitHub API. An empty diff is refused, so
+# the stub prints one line.
 _stub_gh_noop() {
     local stub_dir="$TEST_TEMP_HOME/bin"
     mkdir -p "$stub_dir"
     cat >"$stub_dir/gh" <<'EOF'
 #!/bin/sh
-exit 0
+echo "diff --git a/x b/x"
 EOF
     chmod +x "$stub_dir/gh"
     export PATH="$stub_dir:$PATH"
@@ -817,10 +816,10 @@ _interrupt_harness_start() {
         cat >"$stub_dir/gh" <<EOF
 #!/bin/sh
 case "\$*" in *comment*) : >"$marker"; sleep 30 ;; esac
-exit 0
+echo diff
 EOF
     else
-        printf '#!/bin/sh\nexit 0\n' >"$stub_dir/gh"
+        printf '#!/bin/sh\necho diff\n' >"$stub_dir/gh"
         # The fake CLI announces itself, then blocks — that is the window in
         # which the interrupt has to arrive.
         cat >"$stub_dir/codex" <<EOF
@@ -1028,7 +1027,7 @@ _interrupt_harness_interrupt() {
     _source_module
     local stub_dir="$TEST_TEMP_HOME/bin"
     mkdir -p "$stub_dir"
-    printf '#!/bin/sh\nexit 0\n' >"$stub_dir/gh"
+    printf '#!/bin/sh\necho diff\n' >"$stub_dir/gh"
     printf '#!/bin/sh\nexit 1\n' >"$stub_dir/mktemp"
     printf '#!/bin/sh\necho boom >&2\nexit 4\n' >"$stub_dir/codex"
     chmod +x "$stub_dir/gh" "$stub_dir/mktemp" "$stub_dir/codex"
@@ -1535,6 +1534,7 @@ case "$1 $2" in
 "pr view")
     printf '{"state":"OPEN","isDraft":false,"baseRefName":"main","headRefName":"feat","headRefOid":"abc123"}\n'
     ;;
+"pr diff") echo "diff --git a/x b/x" ;;
 "pr comment")
     printf 'https://github.com/owner/repo/pull/7#issuecomment-1\n'
     ;;
@@ -2365,7 +2365,7 @@ EOF
     # behaves there too rather than assuming sh emulation matches bash.
     run_in_zsh '
         mkdir -p "$HOME/bin"
-        printf "#!/bin/sh\nexit 0\n" > "$HOME/bin/gh"
+        printf "#!/bin/sh\necho diff\n" > "$HOME/bin/gh"
         printf "#!/bin/sh\necho REVIEW-OK\necho Verdict: LGTM\nexit 0\n" > "$HOME/bin/codex"
         chmod +x "$HOME/bin/gh" "$HOME/bin/codex"
         export PATH="$HOME/bin:$PATH"
