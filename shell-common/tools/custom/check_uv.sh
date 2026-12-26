@@ -143,12 +143,8 @@ check_uv_connectivity() {
 
     # Every configured extra index: a user-managed uv.toml (TOML array) and
     # UV_EXTRA_INDEX_URL (space-separated list)
-    local uv_conf="$HOME/.config/uv/uv.toml"
-    local tested=0 toml_urls="" url http_code
-    if [ -f "$uv_conf" ]; then
-        toml_urls=$(sed -n 's/^extra-index-url[[:space:]]*=[[:space:]]*//p' "$uv_conf" \
-            | tr -d '[]"' | tr ', ' '\n' | grep '^http')
-    fi
+    local tested=0 toml_urls url http_code
+    toml_urls=$(_uv_toml_get extra-index-url | tr -d '[]"' | tr ', ' '\n' | grep '^http')
 
     for url in $toml_urls ${UV_EXTRA_INDEX_URL-}; do
         ux_section "Extra Index: $url"
