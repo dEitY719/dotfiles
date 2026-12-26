@@ -15,10 +15,10 @@ scripts/update-skills.sh                          (skills-sync: 기본 6단계 +
  ├─ claude/plugin/git-subtree-pull-skills.sh ── marketplaces.json, skills-monorepo.json, skills-ghes-only{,.local}.json, skills-upstream{,.local}.json (opt-in SKILLS_SYNC_SUBTREE_PULL=1, #2550, #2566, #2569)
  ├─ claude/setup.sh ── tools/custom/lib/claude_accounts_skills.sh (_claude_prune_workspace_skills)
  ├─ claude/plugin/update-plugins.sh ── marketplaces.json, plugins.json
- ├─ claude/plugin/restore.sh --check ── lib/claude_plugin_manifest.sh (읽기 전용 drift 점검, #2366)
+ ├─ claude/plugin/restore.sh --all-accounts --check ── lib/claude_plugin_manifest.sh (읽기 전용 drift 점검, 전체 활성 계정, #2366, #2514)
  │    + 미등록 workspace marketplace 경고 ── skills-workspace-ignore.local.json (#2443)
  └─ scripts/setup-skills-ssot.sh ── lib/skill_sources.sh ── 워크스페이스 clone
-scripts/update-skills.sh --restore -> claude/plugin/restore.sh --skip-without-claude (명시적 누락 설치, update 전)
+scripts/update-skills.sh --restore -> claude/plugin/restore.sh --all-accounts --skip-without-claude (전체 활성 계정에 누락 설치·비활성 활성화, update 전, #2514)
                                    + git-subtree-pull-skills.sh --status (요약 끝 "미러 지연" 한 줄, 읽기 전용, #2604)
 scripts/update-skills.sh upstream sync [--push] -> claude/plugin/git-subtree-pull-skills.sh --sync [--push] (미러 갱신 루프, #2604)
 claude/plugin/restore.sh --sync / --all-accounts             (단독 실행: 양방향 sync, 계정별)
@@ -34,7 +34,7 @@ claude-accounts link/unlink ── tools/custom/lib/claude_accounts_skills.sh �
 
 | 명령 | 역할 | 바꾸는 것 |
 |------|------|-----------|
-| `skills-sync --restore` | 소비자 — 이 PC 의 설치를 marketplace 에서 채우고 갱신 | 플러그인 저장소. 미러는 바꾸지 않고, 밀렸으면 요약 끝에 한 줄로 알린다 |
+| `skills-sync --restore` | 소비자 — 이 PC 의 전체 활성 계정 설치를 marketplace 에서 채우고 갱신 | 플러그인 저장소와 각 계정의 `enabledPlugins`. 미러는 바꾸지 않고, 밀렸으면 요약 끝에 한 줄로 알린다 |
 | `skills-sync upstream sync` | 생산자 — upstream 이 앞선 plugin 을 모노레포에 병합 (marketplace drift 해소 포함) | 모노레포 clone 의 로컬 커밋 |
 | `skills-sync upstream sync --push` | 위 + push, CI run 대기, 미러 버전 확인 | 모노레포 origin (미러 release 는 CI 가 한다) |
 

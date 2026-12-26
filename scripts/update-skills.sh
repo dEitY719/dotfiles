@@ -10,9 +10,10 @@
 #                                               (스킬 자체는 4·5단계 plugin store 에서 로드)
 #   4. claude/plugin/update-plugins.sh        — Claude Code plugin store 갱신
 #                                               (marketplace update + plugin update)
-#   5. claude/plugin/restore.sh --check       — 읽기 전용 설치 drift 경고
+#   5. claude/plugin/restore.sh --all-accounts --check — 읽기 전용 설치·비활성 drift 경고 (전체 활성 계정)
 #   6. scripts/setup-skills-ssot.sh           — OpenCode/Codex/agy 합성 + Hermes external_dirs (#1829)
-#   --restore 시 4a. restore.sh               — 명시적으로 누락 항목 add/install, update 전에 실행
+#   --restore 시 4a. restore.sh --all-accounts — 전체 활성 계정(CLAUDE_ENABLED_ACCOUNTS)에 누락 항목
+#                                               add/install + 비활성 항목 enable, update 전에 실행 (#2514)
 #   5단계 뒤: 어느 manifest 에도 없는 workspace marketplace repo 경고 + skills-register 안내 (#2443)
 #            (plugin 이름 충돌이면 ignore overlay 안내만; restore 영구 실패는 재실행 대신 조치 명령, #2453)
 #   1단계 전: internal PC 의 claude/plugin/company/ 를 origin/main 으로 갱신 (#2446)
@@ -54,7 +55,7 @@
 # upstream root-synced <sha> = 2b --root-synced <sha> 로 확인 지점을 기록한다.
 #
 # 소비자 / 생산자 (#2604):
-#   skills-sync --restore       소비자 — 이 PC 의 설치를 marketplace 에서 채우고 갱신한다. 미러는 건드리지 않는다.
+#   skills-sync --restore       소비자 — 이 PC 의 전체 활성 계정 설치를 marketplace 에서 채우고 갱신한다. 미러는 건드리지 않는다.
 #                               요약 맨 아래에 미러가 밀린 plugin 을 한 줄로 알린다 (읽기 전용).
 #   skills-sync upstream sync   생산자 — upstream 이 앞선 plugin 을 모노레포에 병합하고 marketplace drift 를
 #                               맞춘다 (= 2b --sync). 로컬 전용 변경이 있는 plugin 은 skip 하고 표시한다.
@@ -77,7 +78,7 @@ US_STEPS="clone pull subtree-pull setup restore-plugins update-plugins restore-c
 _us_help() {
     ux_section "자주 쓰는 작업"
     ux_bullet "skills-sync                        전체 동기화 (clone, pull, 플러그인 갱신, 점검)"
-    ux_bullet "skills-sync --restore              이 PC 에 없는 plugin 설치 포함"
+    ux_bullet "skills-sync --restore              이 PC 에 없는 plugin 설치 포함 (전체 활성 계정)"
     ux_bullet "skills-sync upstream               모노레포 plugin 이 upstream 과 얼마나 다른지 확인"
     ux_bullet "skills-sync upstream pull          뒤처진 모든 plugin 병합 (push 는 직접)"
     ux_bullet "skills-sync upstream pull <repo>   그 plugin 만 병합"
@@ -87,7 +88,7 @@ _us_help() {
         "clone -> pull -> claude/setup.sh -> update-plugins -> restore --check -> setup-skills-ssot.sh"
     ux_section "동기화"
     ux_bullet "-v, --verbose: stream full sub-script output (SKILLS_SYNC_VERBOSE=1 is the same)"
-    ux_bullet "--restore: restore missing plugins before update (default is read-only drift check only)"
+    ux_bullet "--restore: before update, install missing plugins and enable disabled manifest plugins in every enabled account (CLAUDE_ENABLED_ACCOUNTS; default is read-only drift check only)"
     ux_bullet "--dry-run: preview clone/pull/update/check; with --restore, preview installation too; skip synthesis"
     ux_bullet "--only <step>: run just that one step — ${US_STEPS// /, }"
     ux_bullet "--jobs <N>: repos / marketplaces synced in parallel by pull and update-plugins (default 4, DOTFILES_SKILLS_JOBS)"
@@ -328,7 +329,7 @@ _us_items() {
 # A missing/changed Summary or per-item format just drops the digest/detail.
 # shellcheck disable=SC2317  # reached only via the STEP_*_FN callbacks
 _us_digest() {
-    local n up odd merged pending commits
+    local n up en odd merged pending commits
     # Strip SGR (\e[..m) and charset selects (\e(B — part of `tput sgr0` on
     # xterm-like TERMs, which ux_lib emits even when output is redirected).
     _US_CLEAN=$(sed -e 's/\x1b\[[0-9;]*m//g' -e 's/\x1b[()][0-9A-Za-z]//g' "$STEP_OUT")
@@ -405,16 +406,23 @@ _us_digest() {
         up=$(_us_count "Marketplaces added")
         if [ -n "$n" ]; then
             STEP_DIGEST="신규 설치 $n"
+            en=$(_us_count Enabled)
         else
             n=$(_us_count "Plugins \\(would install\\)")
             up=$(_us_count "Marketplaces \\(would add\\)")
+            en=$(_us_count "Enabled \\(would enable\\)")
             if [ -n "$n" ]; then STEP_DIGEST="설치 예정 $n"; fi
         fi
         if [ -n "$up" ] && [ "$up" != 0 ]; then STEP_DIGEST="${STEP_DIGEST:+$STEP_DIGEST / }마켓플레이스 $up"; fi
-        if [ -n "$n" ] && [ "$n" != 0 ]; then
-            # A real install needs a new session to load it (dry-run installs nothing).
+        if [ "${en:-0}" != 0 ]; then
+            case "$STEP_DIGEST" in 신규*) STEP_DIGEST="$STEP_DIGEST / 활성화 $en" ;; *) STEP_DIGEST="$STEP_DIGEST / 활성화 예정 $en" ;; esac
+        fi
+        if [ "${n:-0}" != 0 ] || [ "${en:-0}" != 0 ]; then
+            # A real install/enable needs a new session to load it (dry-run changes nothing).
             case "$STEP_DIGEST" in 신규*) STEP_DIGEST="$STEP_DIGEST (새 Claude Code 세션 시작 필요)" ;; esac
-            STEP_DETAIL=$(sed -En 's/^[[:space:]]*(✅|OK:)?[[:space:]]*install: ([^[:space:]]+)$/\2/p' <<<"$_US_CLEAN")
+            # " (<account>)" follows the item when several accounts are targeted (#2514).
+            STEP_DETAIL=$(sed -En -e 's/^[[:space:]]*(✅|OK:)?[[:space:]]*install: ([^[:space:]]+( \([^)]*\))?)$/\2/p' \
+                -e 's/^[[:space:]]*(✅|OK:)?[[:space:]]*enable: ([^[:space:]]+( \([^)]*\))?)$/활성화: \2/p' <<<"$_US_CLEAN")
         fi
         # Skips exit 0 with no WARN: prefix, so name them in the digest.
         if grep -q 'claude CLI 없음' <<<"$_US_CLEAN"; then STEP_DIGEST="claude CLI 없음 — 건너뜀"; fi
@@ -499,7 +507,7 @@ _us_retryable_missing() {
     if [ -n "$US_RESTORE_REPORT" ]; then
         perm=$(awk -F'\t' '$1 == "permanent" { print $2 }' "$US_RESTORE_REPORT" 2>/dev/null || true)
     fi
-    sed -En 's/^WARN: .* not installed: (.+)$/\1/p' "$1" | grep -Fxv -- "${perm:-@none@}" || true
+    sed -En 's/^WARN: .* not installed: ([^[:space:]]+)( \([^)]*\))?$/\1/p' "$1" | grep -Fxv -- "${perm:-@none@}" || true
 }
 
 # STEP_HINT_FN: per-step fix hint on failure.
@@ -669,8 +677,9 @@ fi
 # 뒤 첫 비0 종료 코드로 끝낸다.
 final_rc=$subtree_rc
 if _us_want restore-plugins; then
-    restore_args=(--skip-without-claude)
-    [ "$dry_run" = 1 ] && restore_args=(--dry-run)
+    # Every enabled account: the store is shared but enabledPlugins is not (#2514).
+    restore_args=(--all-accounts --skip-without-claude)
+    [ "$dry_run" = 1 ] && restore_args=(--all-accounts --dry-run)
     US_RESTORE_REPORT=$(mktemp "${TMPDIR:-/tmp}/skills-sync-restore.XXXXXX") || US_RESTORE_REPORT=""
     # shellcheck disable=SC2064  # expand the path now: the trap must remove this file
     if [ -n "$US_RESTORE_REPORT" ]; then trap "rm -f '$US_RESTORE_REPORT'" EXIT; fi
@@ -690,7 +699,7 @@ _us_restore_check() {
     local out rc
     if ! out=$(mktemp "${TMPDIR:-/tmp}/skills-sync-check.XXXXXX"); then
         # No scratch file: stream as before and keep the generic restore hint.
-        "${DOTFILES_ROOT}/claude/plugin/restore.sh" --check
+        "${DOTFILES_ROOT}/claude/plugin/restore.sh" --all-accounts --check
         rc=$?
         if [ "$rc" -eq 1 ]; then
             ux_warning "누락 항목을 설치하려면 skills-sync --restore 를 실행하세요"
@@ -698,7 +707,7 @@ _us_restore_check() {
         fi
         return "$rc"
     fi
-    "${DOTFILES_ROOT}/claude/plugin/restore.sh" --check >"$out" 2>&1
+    "${DOTFILES_ROOT}/claude/plugin/restore.sh" --all-accounts --check >"$out" 2>&1
     rc=$?
     cat "$out"
     if [ "$rc" -eq 1 ]; then
