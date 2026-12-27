@@ -207,7 +207,8 @@ _claude_ensure_settings_copy() {
                 _cesc_src="$_cesc_hooktmp"
                 ux_info "  preserved hooks recorded by claude-accounts sync (#2630)"
             else
-                ux_warning "  sync 훅 보존 실패 — 복구: claude-accounts sync --apply"
+                cp "$_cesc_cur" "$_cesc_cur.bak-sync"
+                ux_warning "  sync 훅 보존 실패 — 이전 파일: $_cesc_cur.bak-sync, 복구: claude-accounts sync --apply"
             fi
         fi
     fi

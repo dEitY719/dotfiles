@@ -366,6 +366,17 @@ _settings_copy() {
     [ "$(jq -r '.model' "$HOME/linked-local.json")" = "opus" ]
 }
 
+@test "bash: _claude_ensure_settings_copy backs up a file whose synced hooks it cannot read (#2630)" {
+    mkdir -p "$HOME/.claude-personal"
+    printf '{"hooks": {"Stop": "bad"}}\n' > "$HOME/.claude-personal/settings.json"
+    printf '{"hooks": [["Stop", "", "ext.sh"]]}\n' > "$HOME/.claude-personal/.claude-accounts-sync.json"
+
+    _settings_copy
+    assert_output --partial "rc=0"
+    assert_output --partial "settings.json.bak-sync"
+    [ "$(jq -r '.hooks.Stop' "$HOME/.claude-personal/settings.json.bak-sync")" = "bad" ]
+}
+
 @test "bash: _claude_ensure_settings_copy keeps the old settings.json when the copy fails (#2630)" {
     mkdir -p "$HOME/.claude-personal"
     ln -s "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
