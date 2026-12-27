@@ -596,6 +596,16 @@ old_sync() {
     refute_output --partial "gh_issue_flow_stop_guard"
 }
 
+@test "setup keeps a recorded prompt hook despite another broken manifest (#2630)" {
+    printf '{"hooks": {"Stop": [{"hooks": [{"type": "prompt", "prompt": "p"}]}]}}\n' >"$SRC/settings.json"
+    printf '{"hooks": [["Stop", "", ""]]}\n' >"$P/$MF"
+    printf '{broken' >"$K/$MF"
+    run_in_bash "_claude_ensure_settings_copy '$DOTFILES_ROOT/claude/settings.json' '$SRC/settings.json'"
+    assert_success
+    run jq -e '[.hooks.Stop[].hooks[] | select(.type == "prompt")] | length == 1' "$SRC/settings.json"
+    assert_success
+}
+
 @test "--help documents sync and unsync" {
     ca --help
     assert_success
