@@ -150,6 +150,14 @@ def test_prompt_hooks_are_told_apart_by_their_text(tmp_path: Path) -> None:
     assert json.loads((tmp_path / "dst.json").read_text()) == prompt("mine")
 
 
+def test_a_retired_dotfiles_hook_in_a_stale_src_is_not_external(tmp_path: Path) -> None:
+    seed(tmp_path, None)
+    retired = {"type": "command", "command": "${HOME}/dotfiles/claude/hooks/plugin-sync.sh"}
+    (tmp_path / "src.json").write_text(json.dumps({"hooks": {"Stop": [{"hooks": [retired]}]}}))
+    assert run_mf("merge", tmp_path) == (0, "0 0")
+    assert not (tmp_path / "dst.json").exists()
+
+
 def manifest_cli(op: str, mf: Path, stdin: str = "") -> tuple[int, str]:
     proc = subprocess.run(
         [sys.executable, "-E", "-s", "-m", "dotfiles_tools.claude_accounts.manifest", op, str(mf)],

@@ -139,7 +139,7 @@ ssot_hooks=$(jq -S -c '.hooks // {}' "$SSOT" 2>/dev/null) || exit 0
 # file on top of the SSOT, so they are left out of the comparison (#2630). Same
 # reading rule as _claude_sync_recorded_hooks: ~/.claude is sync's source and has
 # no manifest of its own, so every account's record counts there.
-_live_dir="${LIVE%/*}"
+_live_dir=$(dirname "$LIVE")
 if [ "$_live_dir" = "$HOME/.claude" ]; then
 	set -- "$HOME"/.claude-*/.claude-accounts-sync.json
 else
@@ -150,7 +150,7 @@ _synced=$(for _f in "$@"; do jq -c '.hooks // [] | .[]' "$_f" 2>/dev/null; done 
 # Prints two lines: the live hooks to compare, then the recorded ones the heal
 # below must put back on top of the SSOT.
 _live_split=$(jq -S -c --argjson rec "${_synced:-[]}" --argjson ssot "$ssot_hooks" '
-	($rec - [$ssot | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[]? | [$e, $m, (.command // .prompt // .url // "")]]) as $skip
+	($rec - [$ssot | to_entries[] | .key as $e | .value[]? | (.matcher // "") as $m | .hooks[]? | [$e, $m, (.command // .prompt // .url // "")]]) as $skip
 	| def pick($synced): with_entries(.key as $e
 		| .value |= map((.matcher // "") as $m
 			| .hooks = [(.hooks // [])[] | select([$e, $m, (.command // .prompt // .url // "")] as $k | any($skip[]; . == $k) == $synced)]

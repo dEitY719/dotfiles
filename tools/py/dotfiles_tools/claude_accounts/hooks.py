@@ -80,7 +80,7 @@ def _entries(group: Group) -> list[dict[str, Any]]:
 def _key(event: str, group: Group, hook: dict[str, Any]) -> Key:
     # prompt/agent and http hooks have no command: without their own text they
     # would all share one identity, and unsync would take the user's too.
-    text = hook.get("command") or hook.get("prompt") or hook.get("url") or ""
+    text = next((hook[k] for k in ("command", "prompt", "url") if hook.get(k) is not None), "")
     return (event, str(group.get("matcher") or ""), str(text))
 
 
@@ -97,11 +97,16 @@ def _keys(settings: dict[str, Any]) -> set[Key]:
 
 
 def external(src: dict[str, Any], ssot: dict[str, Any]) -> list[tuple[str, Group, list[dict[str, Any]]]]:
-    """Groups of <src> reduced to the hooks the SSOT does not carry."""
+    """Groups of <src> reduced to the hooks the SSOT does not carry.
+
+    A dotfiles hook the SSOT retired can linger in a stale <src>. It is not an
+    external one: recording it would make setup keep it for good.
+    """
     known = _keys(ssot)
     out = []
     for event, group in _walk(src):
-        hooks = [h for h in _entries(group) if _key(event, group, h) not in known]
+        keyed = [(h, _key(event, group, h)) for h in _entries(group)]
+        hooks = [h for h, k in keyed if k not in known and "/dotfiles/claude/hooks/" not in k[2]]
         if hooks:
             out.append((event, group, hooks))
     return out
