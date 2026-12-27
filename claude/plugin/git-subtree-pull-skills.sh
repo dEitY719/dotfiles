@@ -494,7 +494,7 @@ _verify() {
 			| ([$lat[] | select(.status != "completed")] | length) as $pend
 			| ($bad // ($done | max_by(.id))) as $c
 			| "\($all | length)|\(if $pend > 0 and $bad == null then "" else ($c.id // "") end)|\(if $bad == null and $c != null then "success" else ($c.conclusion // "") end)|\($pend)"')"; then
-		ux_warning "CI run 조회 실패: gh api repos/$repo/actions/runs?head_sha=$sha"
+		ux_warning "CI run 조회 실패: GH_HOST=$host gh api 'repos/$repo/actions/runs?head_sha=$sha'"
 		CI_PENDING=true rc=1
 	else
 		# "|" not a tab: IFS whitespace would fold the empty id of a pending run.
