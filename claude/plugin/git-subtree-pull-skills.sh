@@ -558,7 +558,7 @@ fi
 # the push policy (every push URL, as written and as insteadOf rewrites it) and an
 # origin branch that is not ahead, so the merges end in a fast-forward push.
 _push_preflight() {
-	local url behind
+	local url behind err
 	while IFS= read -r url; do
 		[ -n "$url" ] || continue
 		if ! command -v _gh_push_github_com_forbidden >/dev/null 2>&1 || _gh_push_github_com_forbidden "$url"; then
@@ -571,8 +571,11 @@ _push_preflight() {
 	)
 	# Asked before the first merge: a missing login would otherwise look like a slow CI run.
 	_origin_repo || return 1
-	if ! GH_HOST="$ORIGIN_HOST" gh api "repos/$ORIGIN_REPO" >/dev/null 2>&1; then
-		ux_error "--push 중단: gh 로 $ORIGIN_REPO 조회 실패 (병합 전) — gh 설치·로그인 확인: gh auth status --hostname $ORIGIN_HOST"
+	if ! err="$(GH_HOST="$ORIGIN_HOST" gh api "repos/$ORIGIN_REPO" 2>&1 >/dev/null)"; then
+		err="${err%%$'\n'*}"
+		ux_error "--push 중단: gh 로 $ORIGIN_REPO 조회 실패 (병합 전): ${err:-gh 오류 출력 없음}"
+		ux_bullet "재현:       GH_HOST=$ORIGIN_HOST gh api repos/$ORIGIN_REPO --jq .full_name"
+		ux_bullet "로그인 확인: gh auth status --hostname $ORIGIN_HOST"
 		return 1
 	fi
 	if ! _fetch_origin ||

@@ -1117,6 +1117,25 @@ EOF
     _sync --push
     assert_failure 1
     assert_output --partial "gh auth status"
+    assert_output --partial "gh 오류 출력 없음"
+    assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
+}
+
+@test "#2627: --push preflight shows gh's own error and the command that reproduces it" {
+    _sync_setup
+    cat >"$TEST_TEMP_HOME/bin/gh" <<'EOF'
+#!/bin/sh
+echo '{"message": "response body"}'
+echo 'gh: Not Found (HTTP 404)' >&2
+echo 'second stderr line' >&2
+exit 1
+EOF
+    _sync --push
+    assert_failure 1
+    assert_output --partial "gh: Not Found (HTTP 404)"
+    refute_output --partial "response body"
+    refute_output --partial "second stderr line"
+    assert_output --regexp "GH_HOST=[^ ]+ gh api repos/[^ ]+/[^ ]+ --jq .full_name"
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$START"
 }
 
