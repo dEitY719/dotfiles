@@ -919,6 +919,11 @@ _verify() {
     _verify --plugin a-skills
     assert_failure 1
     assert_output --partial "mirror a-skills 아직 1.1.0 (모노레포 1.2.0)"
+    # (f) a failed lookup prints a command that can be pasted as is (#2627).
+    rm "$GHD/runs.json"
+    _verify
+    assert_failure 1
+    assert_output --partial "GH_HOST=github.com gh api 'repos/o/skills/actions/runs?head_sha=$head'"
     assert_equal "$(git -C "$MONO" rev-parse HEAD)" "$head"
     assert_equal "$(git -C "$MONO" status --porcelain --untracked-files=no)" ""
 }
@@ -1126,6 +1131,7 @@ EOF
     cat >"$TEST_TEMP_HOME/bin/gh" <<'EOF'
 #!/bin/sh
 echo '{"message": "response body"}'
+echo >&2
 echo 'gh: Not Found (HTTP 404)' >&2
 echo 'second stderr line' >&2
 exit 1

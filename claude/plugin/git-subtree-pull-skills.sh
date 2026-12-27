@@ -572,10 +572,10 @@ _push_preflight() {
 	# Asked before the first merge: a missing login would otherwise look like a slow CI run.
 	_origin_repo || return 1
 	if ! err="$(GH_HOST="$ORIGIN_HOST" gh api "repos/$ORIGIN_REPO" 2>&1 >/dev/null)"; then
-		err="${err%%$'\n'*}"
+		err="$(grep -m1 '[^[:space:]]' <<<"$err")"
 		ux_error "--push 중단: gh 로 $ORIGIN_REPO 조회 실패 (병합 전): ${err:-gh 오류 출력 없음}"
-		ux_bullet "재현:       GH_HOST=$ORIGIN_HOST gh api repos/$ORIGIN_REPO --jq .full_name"
-		ux_bullet "로그인 확인: gh auth status --hostname $ORIGIN_HOST"
+		ux_bullet "재현:       GH_HOST=$ORIGIN_HOST gh api repos/$ORIGIN_REPO --jq .full_name" >&2
+		ux_bullet "로그인 확인: gh auth status --hostname $ORIGIN_HOST" >&2
 		return 1
 	fi
 	if ! _fetch_origin ||
