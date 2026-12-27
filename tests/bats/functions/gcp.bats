@@ -1536,6 +1536,7 @@ FIXTURE
     "
     assert_success
     assert_output --partial "Dep-missing (skipped): 1"
+    assert_output --partial "resolve them manually"
     assert_output --partial "del.txt"
     refute_output --partial "CONFLICT"
 }
@@ -2977,6 +2978,7 @@ FIXTURE
     "
     assert_output --partial "Deferred-cached (skipped): 1"
     assert_output --partial "still deferred from previous attempt"
+    assert_output --partial "resolve them manually"
     refute_output --partial "Deferred "
 }
 

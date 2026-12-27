@@ -5,8 +5,8 @@
 #
 # Source-only, no interactive guard: loaded by tools/custom/gcp_scan.sh (the
 # `gcp scan` executable, #2155) and by tests/bats/functions/gcp.bats through it.
-# Function definitions only; gcp_scan.sh sources init.sh first, so ux_* always
-# exists. Split out of functions/gcp_scan.sh, whose FILE RULE still holds here:
+# Function definitions only; gcp_scan.sh sources init.sh (which loads ux_lib)
+# first, so ux_* calls carry no fallback. Split out of functions/gcp_scan.sh, whose FILE RULE still holds here:
 # every cp/rm/mv call site keeps its `command ` prefix (#1663).
 
 _gcp_scan_run() {
