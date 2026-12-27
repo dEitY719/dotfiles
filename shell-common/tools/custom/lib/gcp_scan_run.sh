@@ -457,50 +457,10 @@ EOF
     final_selected_list="$real_final_list"
     count=$((count - noop_count))
 
-    # Early return: all commits are duplicates (already applied)
-    if [ $count -eq 0 ]; then
-        ux_section "Analysis Result"
-        ux_bullet "Missing commits: $total_count"
-        ux_bullet "Duplicates (already applied): $duplicate_count"
-        if [ "$known_resolved_count" -gt 0 ]; then
-            ux_bullet "${UX_MUTED-}Known-resolved (skipped): $known_resolved_count${UX_RESET-}"
-        fi
-        if [ "$path_excluded_count" -gt 0 ]; then
-            ux_bullet "${UX_MUTED-}Path-excluded (skipped): $path_excluded_count${UX_RESET-}"
-        fi
-        if [ "$deferred_cached_count" -gt 0 ]; then
-            ux_bullet "${UX_MUTED-}Deferred-cached (skipped): $deferred_cached_count${UX_RESET-}"
-        fi
-        if [ "$dep_missing_count" -gt 0 ]; then
-            ux_bullet "${UX_MUTED-}Dep-missing (skipped): $dep_missing_count${UX_RESET-}"
-        fi
-        if [ "$conflict_count" -gt 0 ]; then
-            ux_bullet "${UX_MUTED-}Content-conflict (skipped): $conflict_count${UX_RESET-}"
-        fi
-        if [ "$noop_count" -gt 0 ]; then
-            ux_bullet "${UX_MUTED-}Already in HEAD (no-op): $noop_count${UX_RESET-}"
-        fi
-        # These three were skipped as unpickable, not because base has them.
-        local _manual_count=$((dep_missing_count + conflict_count + deferred_cached_count))
-        if [ "$_manual_count" -gt 0 ]; then
-            ux_warning "Nothing to cherry-pick, but $_manual_count skipped commit(s) are not in '$base' — resolve them manually."
-        else
-            ux_success "All matching commits are already applied to '$base'. Nothing to do."
-        fi
-        return 0
-    fi
-
-    # Calculate the (informational) range from non-duplicate commits only.
-    local first_sha
-    first_sha=$(echo "$final_selected_list" | head -n 1)
-    local last_sha
-    last_sha=$(echo "$final_selected_list" | tail -n 1)
-    local range_str="${first_sha}^..${last_sha}"
-
     # Display Summary
     ux_section "Analysis Result"
     ux_bullet "Missing commits: $total_count"
-    if [ $duplicate_count -gt 0 ]; then
+    if [ $count -eq 0 ] || [ $duplicate_count -gt 0 ]; then
         ux_bullet "Duplicates (already applied): $duplicate_count"
     fi
     if [ "$known_resolved_count" -gt 0 ]; then
@@ -521,6 +481,25 @@ EOF
     if [ "$noop_count" -gt 0 ]; then
         ux_bullet "${UX_MUTED-}Already in HEAD (no-op): $noop_count${UX_RESET-}"
     fi
+
+    # Early return: nothing left to pick
+    if [ $count -eq 0 ]; then
+        # These three were skipped as unpickable, not because base has them.
+        local _manual_count=$((dep_missing_count + conflict_count + deferred_cached_count))
+        if [ "$_manual_count" -gt 0 ]; then
+            ux_warning "Nothing to cherry-pick, but $_manual_count skipped commit(s) are not in '$base' — resolve them manually."
+        else
+            ux_success "All matching commits are already applied to '$base'. Nothing to do."
+        fi
+        return 0
+    fi
+
+    # Calculate the (informational) range from non-duplicate commits only.
+    local first_sha
+    first_sha=$(echo "$final_selected_list" | head -n 1)
+    local last_sha
+    last_sha=$(echo "$final_selected_list" | tail -n 1)
+    local range_str="${first_sha}^..${last_sha}"
     ux_bullet "Suggested Range: $range_str"
 
     # Display Commits
