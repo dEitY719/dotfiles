@@ -67,6 +67,8 @@ setup_isolated_home() {
     # short-circuit plugin-sync hook tests. Suites that need it set do so
     # themselves.
     unset DOTFILES_PLUGIN_SYNC_DISABLED
+    # A real API key would read as "logged in" in the account auth tests.
+    unset ANTHROPIC_API_KEY
     # Clear inherited setup mode and host; tests can set them for each case.
     unset DOTFILES_SETUP_MODE DOTFILES_GHES_HOST
     # A test may exercise the Codex guard explicitly; the invoking agent must

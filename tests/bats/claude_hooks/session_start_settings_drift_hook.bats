@@ -155,6 +155,18 @@ _live_with_synced_hook() {
     assert_output --partial 'hook drift'
 }
 
+@test "settings-drift: a recorded prompt hook is not drift, even beside a broken manifest" {
+    LIVE_DIR="$HOME/.claude"
+    export CLAUDE_CONFIG_DIR="$LIVE_DIR"
+    mkdir -p "$LIVE_DIR" "$HOME/.claude-work" "$HOME/.claude-zz"
+    jq '.hooks.PreToolUse = [{hooks: [{type: "prompt", prompt: "p"}]}]' "$SSOT" >"$LIVE_DIR/settings.json"
+    printf '{"hooks": [["PreToolUse", "", ""]]}' >"$HOME/.claude-work/.claude-accounts-sync.json"
+    printf '{broken' >"$HOME/.claude-zz/.claude-accounts-sync.json"
+    _run_hook
+    assert_success
+    [ -z "$output" ]
+}
+
 @test "settings-drift: live settings.json absent → silent, exit 0" {
     _run_hook
     assert_success

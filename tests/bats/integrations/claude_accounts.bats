@@ -670,7 +670,7 @@ _internal_apikeyhelper_home() {
     echo "internal" > "$HOME/.dotfiles-setup-mode"
     mkdir -p "$HOME/.claude"
     printf '{"apiKeyHelper":"/opt/gw/api-key-helper"}\n' > "$HOME/.claude/settings.local.json"
-    run_in_bash 'unset ANTHROPIC_API_KEY; _claude_account_logged_in "$HOME/.claude"'
+    run_in_bash '_claude_account_logged_in "$HOME/.claude"'
     assert_failure
 }
 
@@ -685,7 +685,7 @@ _internal_apikeyhelper_home() {
     echo "internal" > "$HOME/.dotfiles-setup-mode"
     mkdir -p "$HOME/.claude"
     printf '{"apiKeyHelper":""}\n' > "$HOME/.claude/settings.json"
-    run_in_bash 'unset ANTHROPIC_API_KEY; _claude_account_logged_in "$HOME/.claude"'
+    run_in_bash '_claude_account_logged_in "$HOME/.claude"'
     assert_failure
 }
 

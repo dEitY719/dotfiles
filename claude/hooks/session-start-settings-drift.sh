@@ -141,16 +141,18 @@ ssot_hooks=$(jq -S -c '.hooks // {}' "$SSOT" 2>/dev/null) || exit 0
 # no manifest of its own, so every account's record counts there.
 _live_dir="${LIVE%/*}"
 if [ "$_live_dir" = "$HOME/.claude" ]; then
-	_synced=$(cat "$HOME"/.claude-*/.claude-accounts-sync.json 2>/dev/null | jq -cs '[.[] | .hooks // [] | .[]]' 2>/dev/null)
+	set -- "$HOME"/.claude-*/.claude-accounts-sync.json
 else
-	_synced=$(cat "$_live_dir/.claude-accounts-sync.json" 2>/dev/null | jq -cs '[.[] | .hooks // [] | .[]]' 2>/dev/null)
+	set -- "$_live_dir/.claude-accounts-sync.json"
 fi
+# One jq per file: one unreadable manifest must not drop the others' records.
+_synced=$(for _f in "$@"; do jq -c '.hooks // [] | .[]' "$_f" 2>/dev/null; done | jq -cs . 2>/dev/null)
 live_hooks=$(jq -S -c --argjson rec "${_synced:-[]}" --argjson ssot "$ssot_hooks" '
-	($rec - [$ssot | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[]? | [$e, $m, .command]]) as $skip
+	($rec - [$ssot | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[]? | [$e, $m, (.command // "")]]) as $skip
 	| (.hooks // {})
 	| if $skip == [] then . else with_entries(.key as $e
 		| .value |= map((.matcher // "") as $m
-			| .hooks = [(.hooks // [])[] | select([$e, $m, .command] as $k | any($skip[]; . == $k) | not)]
+			| .hooks = [(.hooks // [])[] | select([$e, $m, (.command // "")] as $k | any($skip[]; . == $k) | not)]
 			| select(.hooks != []))
 		| select(.value != [])) end' "$LIVE" 2>/dev/null) || exit 0
 ssot_statusline=$(jq -S -c '.statusLine // null' "$SSOT" 2>/dev/null) || exit 0

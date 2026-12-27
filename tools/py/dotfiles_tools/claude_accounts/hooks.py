@@ -56,7 +56,10 @@ def _load(path: str) -> dict[str, Any]:
     if not os.path.exists(path):
         return {}
     with open(path, encoding="utf-8") as f:
-        data = json.load(f)
+        try:
+            data = json.load(f)
+        except ValueError as e:
+            raise ValueError(f"{path}: {e}") from e
     if not isinstance(data, dict):
         raise ValueError(f"{path}: not a JSON object")
     return data
@@ -224,7 +227,8 @@ def main(argv: list[str]) -> int:
             have = _keys(dst)
             count = merge(dst, ext)
             dst_changed = count + pruned > 0
-            pruned += len(stale & dropped)
+            # Leaving settings.local.json without being added to <dst> counts too.
+            pruned += len(stale & (dropped | have))
             moved = remove(local, stale)
             recorded = (recorded - stale) | (ext_keys - have)
         final = recorded - dropped

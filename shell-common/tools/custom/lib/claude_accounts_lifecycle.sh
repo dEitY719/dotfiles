@@ -191,10 +191,10 @@ _claude_ensure_settings_copy() {
             --slurpfile cur "$_cesc_cur" \
             --argjson rec "${_cesc_rec:-[]}" \
             '($rec - [($ssot[0].hooks // {}) | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m
-                 | .hooks[] | [$e, $m, .command]]) as $keep
+                 | .hooks[] | [$e, $m, (.command // "")]]) as $keep
              | ($cur[0].hooks // {}) | with_entries(.key as $e
                  | .value |= map((.matcher // "") as $m
-                     | .hooks = [(.hooks // [])[] | select([$e, $m, .command] as $k | any($keep[]; . == $k))]
+                     | .hooks = [(.hooks // [])[] | select([$e, $m, (.command // "")] as $k | any($keep[]; . == $k))]
                      | select(.hooks != []))
                  | select(.value != []))' \
             2>/dev/null)
@@ -283,10 +283,14 @@ _claude_ensure_settings_copy() {
 # session-start-settings-drift.sh 가 같은 규칙으로 읽는다.
 _claude_sync_recorded_hooks() {
     if [ "$1" = "$HOME/.claude" ]; then
-        cat "$HOME"/.claude-*/.claude-accounts-sync.json 2>/dev/null
+        set -- "$HOME"/.claude-*/.claude-accounts-sync.json
     else
-        cat "$1/.claude-accounts-sync.json" 2>/dev/null
-    fi | jq -cs '[.[] | .hooks // [] | .[]]' 2>/dev/null
+        set -- "$1/.claude-accounts-sync.json"
+    fi
+    # 파일마다 jq 1회: 깨진 manifest 하나가 다른 계정의 기록까지 비우면 안 된다.
+    for _csrh_f in "$@"; do
+        jq -c '.hooks // [] | .[]' "$_csrh_f" 2>/dev/null
+    done | jq -cs . 2>/dev/null
 }
 
 # _claude_skills_map_project <settings.json> — SSOT 복사가 지운 skillOverrides 를
