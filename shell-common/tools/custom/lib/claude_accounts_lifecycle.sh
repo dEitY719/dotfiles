@@ -184,23 +184,24 @@ _claude_ensure_settings_copy() {
     fi
 
     # sync 가 기록한 훅 보존 (#2630) — SSOT 에 이미 있는 훅은 SSOT 쪽을 쓴다.
-    if command -v jq >/dev/null 2>&1 && [ -f "$_cesc_cur" ]; then
-        _cesc_rec=$(_claude_sync_recorded_hooks "$(dirname "$_cesc_tgt")")
+    _cesc_rec=
+    ! command -v jq >/dev/null 2>&1 || _cesc_rec=$(_claude_sync_recorded_hooks "$(dirname "$_cesc_tgt")")
+    if [ -f "$_cesc_cur" ] && [ -n "$_cesc_rec" ] && [ "$_cesc_rec" != '[]' ]; then
         _cesc_hooks=$(jq -cn \
             --slurpfile ssot "$_cesc_src" \
             --slurpfile cur "$_cesc_cur" \
-            --argjson rec "${_cesc_rec:-[]}" \
-            '($rec - [($ssot[0].hooks // {}) | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m
-                 | .hooks[] | [$e, $m, (.command // "")]]) as $keep
+            --argjson rec "$_cesc_rec" \
+            '($rec - [($ssot[0].hooks // {}) | to_entries[] | .key as $e | .value[]? | (.matcher // "") as $m
+                 | .hooks[]? | [$e, $m, (.command // .prompt // .url // "")]]) as $keep
              | ($cur[0].hooks // {}) | with_entries(.key as $e
                  | .value |= map((.matcher // "") as $m
-                     | .hooks = [(.hooks // [])[] | select([$e, $m, (.command // "")] as $k | any($keep[]; . == $k))]
+                     | .hooks = [(.hooks // [])[] | select([$e, $m, (.command // .prompt // .url // "")] as $k | any($keep[]; . == $k))]
                      | select(.hooks != []))
                  | select(.value != []))' \
             2>/dev/null)
-        if [ -n "$_cesc_hooks" ] && [ "$_cesc_hooks" != '{}' ]; then
+        if [ "$_cesc_hooks" != '{}' ]; then
             _cesc_hooktmp=$(mktemp "${TMPDIR:-/tmp}/claude_hooks.XXXXXX" 2>/dev/null) || _cesc_hooktmp=
-            if [ -n "$_cesc_hooktmp" ] && jq --argjson h "$_cesc_hooks" \
+            if [ -n "$_cesc_hooks" ] && [ -n "$_cesc_hooktmp" ] && jq --argjson h "$_cesc_hooks" \
                 '.hooks = reduce ($h | to_entries[]) as $g (.hooks // {}; .[$g.key] += $g.value)' \
                 "$_cesc_src" > "$_cesc_hooktmp" 2>/dev/null; then
                 _cesc_src="$_cesc_hooktmp"
@@ -236,15 +237,14 @@ _claude_ensure_settings_copy() {
         :
     elif [ -f "$_cesc_cur" ] && cmp -s "$_cesc_src" "$_cesc_cur"; then
         ux_info "  ✓ settings.json up to date (real file): $_cesc_tgt"
-    # 병합이 모두 끝난 뒤 cp 직전에만 지운다 — 앞에서 실패하면 링크가 남는다 (#2630).
-    elif [ -L "$_cesc_tgt" ] && ! rm "$_cesc_tgt"; then
-        ux_error "  settings.json symlink 제거 실패: $_cesc_tgt"
-        _cesc_ret=1
-    elif ! cp "$_cesc_src" "$_cesc_tgt"; then
+    # 같은 디렉터리의 mktemp(600) + mv: 기존 파일이나 symlink 를 한 번에 바꾼다.
+    # 어느 단계가 실패해도 계정에 settings.json 이 남는다 (#2630).
+    elif ! { _cesc_new=$(mktemp "$_cesc_tgt.XXXXXX") && cp "$_cesc_src" "$_cesc_new" \
+        && mv -f "$_cesc_new" "$_cesc_tgt"; }; then
+        [ -z "$_cesc_new" ] || rm -f "$_cesc_new"
         ux_error "  settings.json copy failed: $_cesc_src → $_cesc_tgt"
         _cesc_ret=1
     else
-        chmod 600 "$_cesc_tgt"
         ux_success "  installed settings.json (real file): $_cesc_tgt"
         # symlink 제거라 잃을 데이터가 없다 — 백업 없음 (#940, #997).
         [ -n "$_cesc_cur" ] || ux_info "  legacy settings.json symlink → real file (#940): $_cesc_tgt"

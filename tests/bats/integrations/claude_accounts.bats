@@ -355,6 +355,28 @@ _settings_copy() {
     [ "$(jq -r '.model' "$HOME/.claude-personal/settings.local.json")" = "opus" ]
 }
 
+@test "bash: _claude_ensure_settings_copy leaves a symlinked settings.local.json model alone (#2630)" {
+    mkdir -p "$HOME/.claude-personal"
+    printf '{"model":"opus"}\n' > "$HOME/linked-local.json"
+    ln -s "$HOME/linked-local.json" "$HOME/.claude-personal/settings.local.json"
+
+    _settings_copy
+    assert_output --partial "rc=0 migrations=0"
+    [ "$(jq 'has("model")' "$HOME/.claude-personal/settings.json")" = "false" ]
+    [ "$(jq -r '.model' "$HOME/linked-local.json")" = "opus" ]
+}
+
+@test "bash: _claude_ensure_settings_copy keeps the old settings.json when the copy fails (#2630)" {
+    mkdir -p "$HOME/.claude-personal"
+    ln -s "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
+
+    run_in_bash "cp() { return 1; }; _claude_ensure_settings_copy '${DOTFILES_ROOT}/claude/settings.json' '$HOME/.claude-personal/settings.json'"
+    assert_failure
+    [ -e "$HOME/.claude-personal/settings.json" ]
+    run find "$HOME/.claude-personal" -name 'settings.json.*'
+    assert_output ""
+}
+
 @test "bash: _claude_ensure_settings_copy takes no model or plugin through a settings.json symlink (#2630)" {
     mkdir -p "$HOME/.claude-personal"
     printf '{"model":"opus","enabledPlugins":{"stale@mp":true}}\n' > "$HOME/old-ssot.json"

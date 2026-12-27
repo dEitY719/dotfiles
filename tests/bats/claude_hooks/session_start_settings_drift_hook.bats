@@ -155,12 +155,29 @@ _live_with_synced_hook() {
     assert_output --partial 'hook drift'
 }
 
+@test "settings-drift: internal heal keeps recorded synced hooks (#2630)" {
+    echo internal >"$HOME/.dotfiles-setup-mode"
+    LIVE_DIR="$HOME/.claude"
+    export CLAUDE_CONFIG_DIR="$LIVE_DIR"
+    mkdir -p "$LIVE_DIR" "$HOME/.claude-work"
+    printf '{"hooks": {"Stop": [{"hooks": [{"type": "command", "command": "synced.sh"}, {"type": "command", "command": "stray.sh"}]}]}}' >"$LIVE_DIR/settings.json"
+    printf '{"hooks": [["Stop", "", "synced.sh"]]}' >"$HOME/.claude-work/.claude-accounts-sync.json"
+    _run_hook
+    assert_success
+    assert_output --partial 'auto-corrected'
+    run jq -r '[.hooks[][].hooks[].command] | (index("synced.sh") != null), (index("stray.sh") == null)' "$LIVE_DIR/settings.json"
+    assert_output "true
+true"
+    run jq -S --slurpfile s "$SSOT" '.hooks as $h | $s[0].hooks | to_entries | all(.key as $k | .value - $h[$k] == [])' "$LIVE_DIR/settings.json"
+    assert_output true
+}
+
 @test "settings-drift: a recorded prompt hook is not drift, even beside a broken manifest" {
     LIVE_DIR="$HOME/.claude"
     export CLAUDE_CONFIG_DIR="$LIVE_DIR"
     mkdir -p "$LIVE_DIR" "$HOME/.claude-work" "$HOME/.claude-zz"
     jq '.hooks.PreToolUse = [{hooks: [{type: "prompt", prompt: "p"}]}]' "$SSOT" >"$LIVE_DIR/settings.json"
-    printf '{"hooks": [["PreToolUse", "", ""]]}' >"$HOME/.claude-work/.claude-accounts-sync.json"
+    printf '{"hooks": [["PreToolUse", "", "p"]]}' >"$HOME/.claude-work/.claude-accounts-sync.json"
     printf '{broken' >"$HOME/.claude-zz/.claude-accounts-sync.json"
     _run_hook
     assert_success

@@ -111,6 +111,45 @@ def test_hook_already_in_dst_is_not_recorded(tmp_path: Path) -> None:
     assert commands(tmp_path) == ["guard.sh"]
 
 
+def seed_old_sync(tmp: Path, *recorded: list[str]) -> None:
+    """A sync from before #2630: hooks recorded, but written to settings.local.json."""
+    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}
+    (tmp / "settings.local.json").write_text(json.dumps({"env": {"A": "1"}, "hooks": {"PreToolUse": [guard]}}))
+    (tmp / "mf.json").write_text(json.dumps({"hooks": list(recorded)}))
+
+
+def test_old_sync_hook_the_user_also_has_in_dst_is_left_to_the_user(tmp_path: Path) -> None:
+    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}
+    seed(tmp_path, {"hooks": {"PreToolUse": [guard]}})
+    seed_old_sync(tmp_path, ["PreToolUse", "Bash", "guard.sh"])
+    assert run_mf("plan", tmp_path) == (0, "1 1")
+    assert run_mf("merge", tmp_path) == (0, "1 1")
+    assert json.loads((tmp_path / "settings.local.json").read_text()) == {"env": {"A": "1"}}
+    assert run_mf("plan", tmp_path) == (0, "0 0")
+    assert run_mf("remove", tmp_path) == (0, "1 0")
+    assert commands(tmp_path) == ["guard.sh"]
+
+
+def test_remove_before_any_new_merge_only_cleans_settings_local(tmp_path: Path) -> None:
+    guard = {"matcher": "Bash", "hooks": [{"type": "command", "command": "guard.sh"}]}
+    seed(tmp_path, {"hooks": {"PreToolUse": [guard]}})
+    seed_old_sync(tmp_path, ["PreToolUse", "Bash", "guard.sh"])
+    assert run_mf("remove", tmp_path) == (0, "1 0")
+    assert commands(tmp_path) == ["guard.sh"]
+    assert "hooks" not in json.loads((tmp_path / "settings.local.json").read_text())
+
+
+def test_prompt_hooks_are_told_apart_by_their_text(tmp_path: Path) -> None:
+    def prompt(text: str) -> dict[str, object]:
+        return {"hooks": {"Stop": [{"hooks": [{"type": "prompt", "prompt": text}]}]}}
+
+    seed(tmp_path, prompt("mine"))
+    (tmp_path / "src.json").write_text(json.dumps(prompt("ext")))
+    assert run_mf("merge", tmp_path) == (0, "1 0")
+    assert run_mf("remove", tmp_path) == (0, "1 0")
+    assert json.loads((tmp_path / "dst.json").read_text()) == prompt("mine")
+
+
 def manifest_cli(op: str, mf: Path, stdin: str = "") -> tuple[int, str]:
     proc = subprocess.run(
         [sys.executable, "-E", "-s", "-m", "dotfiles_tools.claude_accounts.manifest", op, str(mf)],

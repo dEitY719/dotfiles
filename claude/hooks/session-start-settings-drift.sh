@@ -147,14 +147,19 @@ else
 fi
 # One jq per file: one unreadable manifest must not drop the others' records.
 _synced=$(for _f in "$@"; do jq -c '.hooks // [] | .[]' "$_f" 2>/dev/null; done | jq -cs . 2>/dev/null)
-live_hooks=$(jq -S -c --argjson rec "${_synced:-[]}" --argjson ssot "$ssot_hooks" '
-	($rec - [$ssot | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[]? | [$e, $m, (.command // "")]]) as $skip
-	| (.hooks // {})
-	| if $skip == [] then . else with_entries(.key as $e
+# Prints two lines: the live hooks to compare, then the recorded ones the heal
+# below must put back on top of the SSOT.
+_live_split=$(jq -S -c --argjson rec "${_synced:-[]}" --argjson ssot "$ssot_hooks" '
+	($rec - [$ssot | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[]? | [$e, $m, (.command // .prompt // .url // "")]]) as $skip
+	| def pick($synced): with_entries(.key as $e
 		| .value |= map((.matcher // "") as $m
-			| .hooks = [(.hooks // [])[] | select([$e, $m, (.command // "")] as $k | any($skip[]; . == $k) | not)]
+			| .hooks = [(.hooks // [])[] | select([$e, $m, (.command // .prompt // .url // "")] as $k | any($skip[]; . == $k) == $synced)]
 			| select(.hooks != []))
-		| select(.value != [])) end' "$LIVE" 2>/dev/null) || exit 0
+		| select(.value != []));
+	(.hooks // {})
+	| if $skip == [] then ., {} else pick(false), pick(true) end' "$LIVE" 2>/dev/null) || exit 0
+live_hooks=$(printf '%s\n' "$_live_split" | sed -n 1p)
+synced_hooks=$(printf '%s\n' "$_live_split" | sed -n 2p)
 ssot_statusline=$(jq -S -c '.statusLine // null' "$SSOT" 2>/dev/null) || exit 0
 live_statusline=$(jq -S -c '.statusLine // null' "$LIVE" 2>/dev/null) || exit 0
 # `.env.CLAUDE_CODE_PLUGIN_DIRS` (#2502): retired — the SSOT no longer ships
@@ -198,7 +203,7 @@ if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ]; then
 	# --argjson variable names, not shell variables.
 	# shellcheck disable=SC2016
 	if [ "$_drift_hooks" -eq 1 ]; then
-		_prog='.hooks = $ssot_hooks'
+		_prog='.hooks = reduce ($synced_hooks | to_entries[]) as $g ($ssot_hooks; .[$g.key] += $g.value)'
 		_healed_keys=".hooks"
 	fi
 	if [ "$_drift_statusline" -eq 1 ] && [ "$ssot_statusline" != "null" ]; then
@@ -224,6 +229,7 @@ if [ "$_mode" = "internal" ] && [ ! -L "$LIVE" ]; then
 			chmod 0600 "$_backup" 2>/dev/null &&
 			_tmp=$(mktemp "${LIVE}.XXXXXX" 2>/dev/null) &&
 			jq --argjson ssot_hooks "$ssot_hooks" \
+				--argjson synced_hooks "$synced_hooks" \
 				--argjson ssot_statusline "$ssot_statusline" \
 				--arg retired_re "$_retired_re" \
 				"$_prog" "$LIVE" >"$_tmp" 2>/dev/null &&
