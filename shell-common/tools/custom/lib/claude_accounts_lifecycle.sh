@@ -206,9 +206,12 @@ _claude_ensure_settings_copy() {
                 "$_cesc_src" > "$_cesc_hooktmp" 2>/dev/null; then
                 _cesc_src="$_cesc_hooktmp"
                 ux_info "  preserved hooks recorded by claude-accounts sync (#2630)"
+            # .bak-sync 는 다음 sync 가 덮어쓰므로 다른 이름을 쓴다.
+            elif cp -p "$_cesc_cur" "$_cesc_cur.bak-setup"; then
+                ux_warning "  sync 훅 보존 실패 — 이전 파일: $_cesc_cur.bak-setup, 복구: claude-accounts sync --apply"
             else
-                cp "$_cesc_cur" "$_cesc_cur.bak-sync"
-                ux_warning "  sync 훅 보존 실패 — 이전 파일: $_cesc_cur.bak-sync, 복구: claude-accounts sync --apply"
+                ux_error "  sync 훅 보존·백업 실패 — settings.json 갱신 중단: $_cesc_tgt"
+                _cesc_ret=1
             fi
         fi
     fi
