@@ -373,8 +373,8 @@ _settings_copy() {
 
     _settings_copy
     assert_output --partial "rc=0"
-    assert_output --partial "settings.json.bak-sync"
-    [ "$(jq -r '.hooks.Stop' "$HOME/.claude-personal/settings.json.bak-sync")" = "bad" ]
+    assert_output --partial "settings.json.bak-setup"
+    [ "$(jq -r '.hooks.Stop' "$HOME/.claude-personal/settings.json.bak-setup")" = "bad" ]
 }
 
 @test "bash: _claude_ensure_settings_copy keeps the old settings.json when the copy fails (#2630)" {
