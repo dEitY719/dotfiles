@@ -2603,7 +2603,7 @@ FIXTURE
     # Keyed on git's own spelling of a range — `A..B`, whatever holds it —
     # rather than on one variable name, which a reimplementation could rename
     # past (codex FOLLOW-UP). Only lines that actually RUN cherry-pick count:
-    # the ux_info/echo lines legitimately PRINT a range as a manual hint.
+    # the ux_* lines legitimately PRINT a range as a manual hint.
     local src="${DOTFILES_ROOT}/shell-common/tools/custom/lib/gcp_scan_run.sh"
     [ -f "$src" ] || fail "guard cannot run — source not found: $src"
     local exec_cp='(^|[;&|]|[[:space:]](then|do|if)[[:space:]]|![[:space:]]*)[[:space:]]*git cherry-pick'
@@ -2617,7 +2617,16 @@ FIXTURE
     # call.
     local src="${DOTFILES_ROOT}/shell-common/tools/custom/lib/gcp_scan_run.sh"
     [ -f "$src" ] || fail "guard cannot run — source not found: $src"
-    run bash -c "grep 'range_str' '${src}' | grep -vE 'local range_str=|ux_bullet|ux_info|echo '"
+    run bash -c "grep 'range_str' '${src}' | grep -vE 'local range_str=|ux_bullet|ux_info'"
+    assert_failure 1
+}
+
+@test "scan #2336: status output goes through ux_lib, never raw echo/printf" {
+    # A captured value (`x=$(echo ... | wc -l)`) is data, not output, so only a
+    # line that STARTS with echo/printf counts.
+    local src="${DOTFILES_ROOT}/shell-common/tools/custom/lib/gcp_scan_run.sh"
+    [ -f "$src" ] || fail "guard cannot run — source not found: $src"
+    run grep -nE '^[[:space:]]*(echo|printf)[[:space:]]' "$src"
     assert_failure 1
 }
 
