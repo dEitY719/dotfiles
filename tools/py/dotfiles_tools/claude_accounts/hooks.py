@@ -24,7 +24,7 @@ external hook, in settings.local.json only: that is where a sync from before
 --match keeps only hooks with a command word whose basename matches the glob
 (`gsd-*` for node "/x/hooks/gsd-check.js").
 
-A hook is identified by (event, matcher, command); "" and a missing matcher
+A hook is identified by (event, matcher, command, else prompt or url); "" and a missing matcher
 are the same. Only .hooks is touched: every other key, statusLine and
 enabledPlugins included, is kept as is. <dst> is written only when it changes,
 atomically through a temp file in its own directory, after a copy to
@@ -78,7 +78,10 @@ def _entries(group: Group) -> list[dict[str, Any]]:
 
 
 def _key(event: str, group: Group, hook: dict[str, Any]) -> Key:
-    return (event, str(group.get("matcher") or ""), str(hook.get("command", "")))
+    # prompt/agent and http hooks have no command: without their own text they
+    # would all share one identity, and unsync would take the user's too.
+    text = hook.get("command") or hook.get("prompt") or hook.get("url") or ""
+    return (event, str(group.get("matcher") or ""), str(text))
 
 
 def _walk(settings: dict[str, Any]) -> Iterator[tuple[str, Group]]:
@@ -229,14 +232,17 @@ def main(argv: list[str]) -> int:
             dst_changed = count + pruned > 0
             # Leaving settings.local.json without being added to <dst> counts too.
             pruned += len(stale & (dropped | have))
-            moved = remove(local, stale)
-            recorded = (recorded - stale) | (ext_keys - have)
+            # What this run records must leave settings.local.json too: a copy left
+            # there (unrecorded, pre-#2530) would read as stale on the next run.
+            added = ext_keys - have
+            moved = remove(local, stale | added)
+            recorded = (recorded - stale) | added
         final = recorded - dropped
         if op != "plan" and (dst_changed or moved):
             # The record is a superset of <dst> while it is written: a hook in
             # <dst> but not recorded could never be unsynced, the reverse is a no-op.
             if mf_path:
-                manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in final | dropped | stale)})
+                manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in final | (dropped - stale))})
             # settings.local.json first: a crash in between leaves a recorded hook
             # missing from <dst>, which the next merge adds again.
             if moved:

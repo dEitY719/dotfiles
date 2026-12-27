@@ -545,6 +545,21 @@ old_sync() {
     assert_output "Stop||mine.sh"
 }
 
+@test "hooks a pre-manifest sync left in settings.local.json stay owned after two syncs (#2630)" {
+    old_sync "$P"
+    rm -f "$P/$MF"
+    ca sync --apply --only hooks
+    assert_success
+    run hook_cmds "$P/settings.local.json"
+    assert_output "Stop||local-mine.sh"
+    ca sync --apply --only hooks
+    assert_success
+    ca unsync --only hooks
+    assert_success
+    run hook_cmds "$P/settings.json"
+    assert_output "Stop||mine.sh"
+}
+
 @test "a hook the user already had in settings.json is not claimed by the move (#2630)" {
     old_sync "$P"
     add_hook "$P/settings.json" SessionStart "$EXT_SESSION"
@@ -598,7 +613,7 @@ old_sync() {
 
 @test "setup keeps a recorded prompt hook despite another broken manifest (#2630)" {
     printf '{"hooks": {"Stop": [{"hooks": [{"type": "prompt", "prompt": "p"}]}]}}\n' >"$SRC/settings.json"
-    printf '{"hooks": [["Stop", "", ""]]}\n' >"$P/$MF"
+    printf '{"hooks": [["Stop", "", "p"]]}\n' >"$P/$MF"
     printf '{broken' >"$K/$MF"
     run_in_bash "_claude_ensure_settings_copy '$DOTFILES_ROOT/claude/settings.json' '$SRC/settings.json'"
     assert_success
