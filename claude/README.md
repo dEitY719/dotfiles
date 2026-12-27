@@ -32,8 +32,9 @@ JSON
 ```
 
 Then replace the placeholder URL with the internal gateway URL and
-`your-dt-api-key` with the real token issued by the internal LLM gateway team. Claude Code merges `~/.claude/settings.local.json` with
-`~/.claude/settings.json` on every launch.
+`your-dt-api-key` with the real token issued by the internal LLM gateway team. Claude Code itself does not
+read `~/.claude/settings.local.json` (only a project's `<repo>/.claude/settings.local.json`);
+the `claude-yolo` wrapper exports its `env` block, so start Claude with `claude-yolo` (#2493).
 
 `claude/setup.sh` prints the same snippet at the end of Internal-mode setup
 so you don't have to come back to this README.
@@ -48,7 +49,8 @@ jq -e .env.ANTHROPIC_AUTH_TOKEN ~/.claude/settings.local.json
 
 Edit `claude/settings.json` to change behavior across all PCs:
 
-- **Model** — `"model": "haiku" | "sonnet" | "opus"`
+- **Model** — not here: pick it with `/model`. It is stored in the account dir's
+  `settings.json` and `./setup.sh` preserves it (#2493).
 - **Status line** — `statusLine.command` points at the dotfiles SSOT script
   (`${HOME}/dotfiles/claude/statusline-command.sh`); works across multi-account
   `CLAUDE_CONFIG_DIR` targets without per-account symlinks (issue #296).
@@ -56,8 +58,8 @@ Edit `claude/settings.json` to change behavior across all PCs:
   and `gh-pr:create` flows.
 - **Plugins** — `enabledPlugins` controls which Claude plugins load.
 - **Sandboxing / permissions** — add Claude Code permission rules here if you
-  want them shipped across all your PCs; per-PC overrides go in the local
-  override file.
+  want them shipped across all your PCs; per-project overrides go in
+  `<repo>/.claude/settings.local.json`.
 
 ## Important Notes
 

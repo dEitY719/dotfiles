@@ -234,20 +234,20 @@ clskip() {
 alias claude-skip='claude --dangerously-skip-permissions'
 
 # _claude_yolo_export_settings_env — propagate settings.local.json `env` block
-# to the shell process so `claude` inherits it via the normal env path. Some
-# Claude Code releases do not apply the settings.local.json env block to the
-# spawned child, so the gateway URL / auth headers configured there silently
-# never reach the request layer (symptom: `Failed to connect to
+# to the shell process so `claude` inherits it via the normal env path. Claude
+# Code does not read settings.local.json in the account config dir (#2493), so
+# without this the gateway URL / auth headers configured there silently never
+# reach the request layer (symptom: `Failed to connect to
 # api.anthropic.com` on a corporate-internal PC even with a fully-correct
-# settings.local.json). This helper is the belt-and-suspenders fix: jq-read
+# settings.local.json). This helper is the only path for that block: jq-read
 # the env block and `export` each key. Idempotent, silent, no-op when jq or
 # the file is missing.
 #
 # Parameters:
 #   $1: Claude config dir (e.g. ~/.claude or ~/.claude-work)
 #
-# Why eval is safe here: settings.local.json is gitignored and user-owned;
-# its contents are already trusted by Claude Code itself. `@sh` quoting on
+# Why eval is safe here: settings.local.json is gitignored and user-owned,
+# so its contents are trusted. `@sh` quoting on
 # the value handles embedded newlines and shell metacharacters.
 _claude_yolo_export_settings_env() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
@@ -355,8 +355,8 @@ claude_yolo() {
     # AND a populated .claude.json AND a mismatch are all present.
     _claude_validate_login "$_cy_config_dir" "$_cy_account"
 
-    # Apply settings.local.json env block at the shell level too (some Claude Code
-    # releases don't propagate it). The subshell keeps those exports (e.g.
+    # Apply settings.local.json env block at the shell level (Claude Code does not
+    # read that file in the account dir, #2493). The subshell keeps those exports (e.g.
     # NODE_TLS_REJECT_UNAUTHORIZED=0) out of the caller's persistent shell env.
     (
         _claude_yolo_export_settings_env "$_cy_config_dir"

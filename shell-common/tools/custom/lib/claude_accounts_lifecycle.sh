@@ -91,8 +91,10 @@ _claude_link_lib() {
 # tracked 파일이 오염된다 (#924 의 재발 경로). internal 모드가 #687 에서
 # 실파일로 전환한 것과 같은 원리를 다중 계정 모드에도 적용:
 #   - 기존 symlink (canonical / worktree-tainted 불문) 는 제거 후 SSOT 복사
-#   - 기존 실파일의 개인 `model` 키는 settings.local.json 으로 1회 이주
+#   - 기존 실파일의 개인 `model` 키는 SSOT 복사 뒤에도 그대로 유지
 #     (jq 없으면 경고 후 SSOT 가 덮어씀)
+#   - 예전 setup 이 settings.local.json 으로 옮긴 `model` 은 settings.json 으로 1회
+#     되돌린다 — Claude Code 는 계정 dir 의 settings.local.json 을 읽지 않는다 (#2493)
 #   - dangling settings.local.json symlink (teardown 된 worktree 잔재) 제거
 _claude_ensure_settings_copy() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
@@ -101,6 +103,10 @@ _claude_ensure_settings_copy() {
     _cesc_local="$(dirname "$_cesc_tgt")/settings.local.json"
     _cesc_srctmp=
     _cesc_merged=
+    _cesc_model=
+    _cesc_local_model=
+    _cesc_modeltmp=
+    _cesc_ret=0
     # Resolved before the sanitize step below can swap _cesc_src for a temp file.
     # Missing or malformed: /dev/null, so the #1070 merge still runs.
     _cesc_manifest="$(dirname "$_cesc_src")/plugin/plugins.local.json"
@@ -109,7 +115,7 @@ _claude_ensure_settings_copy() {
     # 방어: SSOT (claude/settings.json) 에 model 키가 새어들면 — 배포 지연 틈에
     # 남은 pre-#940 write-through symlink 로 /model 이 추적 파일을 오염시킨
     # 경우 — 모든 계정 복사본이 그 키를 물려받고, live 복사본이 SSOT 와 바이트
-    # 동일해져 아래 cmp 게이트의 model 이주가 영구 skip 된다(자가치유 불능).
+    # 동일해져 SSOT 오염과 개인 선택을 구분할 수 없다(자가치유 불능).
     # 복사 source 를 sanitize 해 오염 전파를 끊고 추적 파일 청소를 안내한다.
     # 추적 SSOT 자체는 건드리지 않는다 — setup 이 tracked 파일에 쓰는 것이 바로
     # #924 안티패턴. 영구 커밋 가드는 golden rule 6 이 담당.
@@ -125,8 +131,7 @@ _claude_ensure_settings_copy() {
         fi
     fi
 
-    # dangling settings.local.json 정리가 model 이주보다 먼저 — 깨진 링크를
-    # 통해 쓰면 소멸한 worktree 경로로 write 가 향해 실패한다 (#940).
+    # 소멸한 worktree 를 가리키는 dangling settings.local.json 정리 (#940).
     if [ -L "$_cesc_local" ] && [ ! -e "$_cesc_local" ]; then
         # Routine one-time cleanup, not a problem needing user action — info
         # severity keeps ⚠️ reserved for genuine warnings (issue #995).
@@ -139,45 +144,11 @@ _claude_ensure_settings_copy() {
         if rm "$_cesc_tgt"; then
             ux_info "  legacy settings.json symlink → real file (#940): $_cesc_tgt"
             # 백업 불필요 사유를 한 줄 보강 (#997): symlink 제거이므로 잃을
-            # 데이터가 없다(실체는 dotfiles SSOT 에 보존). /model 이 남긴 개인
-            # 키는 아래 elif 실파일 분기에서 settings.local.json 으로 이주된다.
+            # 데이터가 없다(실체는 dotfiles SSOT 에 보존).
             ux_info "    (symlink 였으므로 백업 불필요 — SSOT 보존)"
         fi
-    elif [ -f "$_cesc_tgt" ] && ! cmp -s "$_cesc_src" "$_cesc_tgt"; then
-        # /model 이 남긴 개인 model 키 보존 — SSOT 복사로 사라지기 전에
-        # settings.local.json 으로 이주. local 에 이미 model 이 있으면 그대로.
-        if command -v jq >/dev/null 2>&1; then
-            _cesc_model=$(jq -r '.model // empty' "$_cesc_tgt" 2>/dev/null)
-            if [ -n "$_cesc_model" ]; then
-                if [ ! -f "$_cesc_local" ]; then
-                    printf '{ "model": "%s" }\n' "$_cesc_model" > "$_cesc_local"
-                    chmod 600 "$_cesc_local"
-                    ux_info "  migrated model '$_cesc_model' → $_cesc_local"
-                    # 변경 요약 집계 (#1101). setup.sh 최상위 셸에서 sourced 되어
-                    # SETUP_MIGRATIONS 를 공유하지만, interactive 소싱 등 변수가
-                    # 미정의인 컨텍스트도 있으므로 ${VAR:-0} 로 set -u 안전 처리.
-                    SETUP_MIGRATIONS=$((${SETUP_MIGRATIONS:-0} + 1))
-                elif [ -z "$(jq -r '.model // empty' "$_cesc_local" 2>/dev/null)" ]; then
-                    # mktemp: 명시 템플릿 + TMPDIR 폴백 — BSD/macOS 이식성과
-                    # 공유 /tmp 의 예측 가능한 이름 회피 (PR #943 리뷰).
-                    # 실패 시 soft-fail — sourced 함수이므로 exit 금지.
-                    _cesc_tmp=$(mktemp "${TMPDIR:-/tmp}/claude_settings.XXXXXX") || _cesc_tmp=
-                    if [ -z "$_cesc_tmp" ]; then
-                        ux_warning "  mktemp failed — model migration skipped, keeping $_cesc_local as-is"
-                    elif jq --arg m "$_cesc_model" '.model = $m' "$_cesc_local" > "$_cesc_tmp"; then
-                        mv "$_cesc_tmp" "$_cesc_local"
-                        ux_info "  migrated model '$_cesc_model' → $_cesc_local"
-                        # 변경 요약 집계 (#1101) — set -u 안전. 위 분기와 동일.
-                        SETUP_MIGRATIONS=$((${SETUP_MIGRATIONS:-0} + 1))
-                    else
-                        rm -f "$_cesc_tmp"
-                        ux_warning "  model migration failed — keeping $_cesc_local as-is"
-                    fi
-                fi
-            fi
-        else
-            ux_warning "  jq 없음 — $_cesc_tgt 의 로컬 변경(model 등)은 SSOT 로 덮어씀"
-        fi
+    elif [ -f "$_cesc_tgt" ] && ! cmp -s "$_cesc_src" "$_cesc_tgt" && ! command -v jq >/dev/null 2>&1; then
+        ux_warning "  jq 없음 — $_cesc_tgt 의 로컬 변경(model 등)은 SSOT 로 덮어씀"
     fi
 
     # 로컬 전용 enabledPlugins 보존 (#1070) — `claude plugin install/enable`
@@ -214,10 +185,30 @@ _claude_ensure_settings_copy() {
         fi
     fi
 
+    # 개인 model 보존 (#2493) — live 값이 우선, 없으면 settings.local.json 의 값.
+    if command -v jq >/dev/null 2>&1; then
+        [ ! -f "$_cesc_tgt" ] || _cesc_model=$(jq -r '.model // empty' "$_cesc_tgt" 2>/dev/null)
+        if [ -f "$_cesc_local" ] && [ ! -L "$_cesc_local" ]; then
+            _cesc_local_model=$(jq -r '.model // empty' "$_cesc_local" 2>/dev/null)
+            _cesc_model="${_cesc_model:-$_cesc_local_model}"
+        fi
+    fi
+    if [ -n "$_cesc_model" ]; then
+        _cesc_modeltmp=$(mktemp "${TMPDIR:-/tmp}/claude_model.XXXXXX" 2>/dev/null) || _cesc_modeltmp=
+        if [ -n "$_cesc_modeltmp" ] \
+            && jq -e --arg m "$_cesc_model" '.model = $m' "$_cesc_src" > "$_cesc_modeltmp" 2>/dev/null; then
+            _cesc_src="$_cesc_modeltmp"
+        else
+            ux_error "  model '$_cesc_model' 병합 실패 — settings.json 갱신 중단: $_cesc_tgt"
+            _cesc_ret=1
+        fi
+    fi
+
     # 단일 cleanup/return — sanitize 임시파일 정리를 세 경로에 중복하지 않고
     # 함수 말미에서 한 번만 수행 (PR #1000 gemini-code-assist 제안).
-    _cesc_ret=0
-    if [ -f "$_cesc_tgt" ] && cmp -s "$_cesc_src" "$_cesc_tgt"; then
+    if [ "$_cesc_ret" -ne 0 ]; then
+        :
+    elif [ -f "$_cesc_tgt" ] && cmp -s "$_cesc_src" "$_cesc_tgt"; then
         ux_info "  ✓ settings.json up to date (real file): $_cesc_tgt"
     elif ! cp "$_cesc_src" "$_cesc_tgt"; then
         ux_error "  settings.json copy failed: $_cesc_src → $_cesc_tgt"
@@ -228,8 +219,27 @@ _claude_ensure_settings_copy() {
     fi
     [ "$_cesc_ret" -ne 0 ] || _claude_skills_map_project "$_cesc_tgt"
 
+    # model 이 settings.json 에 기록된 뒤에만 local 에서 지운다 — 남겨 두면 이후
+    # /model default 로 지운 값을 다음 setup 이 되살린다 (#2493).
+    if [ "$_cesc_ret" -eq 0 ] && [ -n "$_cesc_local_model" ]; then
+        # 같은 디렉터리의 mktemp(600) + mv 로 원자적 교체.
+        _cesc_tmp=$(mktemp "$_cesc_local.XXXXXX" 2>/dev/null) || _cesc_tmp=
+        if [ -n "$_cesc_tmp" ] && jq 'del(.model)' "$_cesc_local" > "$_cesc_tmp" 2>/dev/null \
+            && mv "$_cesc_tmp" "$_cesc_local"; then
+            ux_info "  settings.local.json 의 model '$_cesc_local_model' 제거 — settings.json 의 model '$_cesc_model' 사용 (#2493)"
+            # 변경 요약 집계 (#1101). setup.sh 최상위 셸에서 sourced 되어
+            # SETUP_MIGRATIONS 를 공유하지만, interactive 소싱 등 변수가
+            # 미정의인 컨텍스트도 있으므로 ${VAR:-0} 로 set -u 안전 처리.
+            SETUP_MIGRATIONS=$((${SETUP_MIGRATIONS:-0} + 1))
+        else
+            [ -n "$_cesc_tmp" ] && rm -f "$_cesc_tmp"
+            ux_warning "  model 제거 실패 — $_cesc_local 유지"
+        fi
+    fi
+
     [ -n "$_cesc_srctmp" ] && rm -f "$_cesc_srctmp"
     [ -n "$_cesc_merged" ] && rm -f "$_cesc_merged"
+    [ -n "$_cesc_modeltmp" ] && rm -f "$_cesc_modeltmp"
     return $_cesc_ret
 }
 
@@ -305,7 +315,7 @@ _claude_link_src() {
 
 # _claude_link_apply <mode> <cdir> — _claude_link_table 의 <mode> 행을 <cdir>
 # 에 멱등 적용한다. heredoc 입력이라 루프가 현재 셸에서 돌아 SETUP_MIGRATIONS
-# (#940 model 이주)·CLAUDE_WS_SKILLS_PRUNED 증가가 호출자에게 남는다 (#997).
+# (#2493 model 이주)·CLAUDE_WS_SKILLS_PRUNED 증가가 호출자에게 남는다 (#997).
 # 테이블은 fd 3 으로 읽는다 — 행 처리 중 stdin 을 읽는 명령이 행을 삼키지 않게.
 # dir 행: 외부에서 추가된 symlink(`claude-accounts link`, graphify 등)는 유지하고
 # 예전 flat 합성이 남긴 워크스페이스 스킬 링크만 지운다 (#1652).
