@@ -4,6 +4,8 @@
 # .claude/settings.local.json. Junk accretes from per-session auto-approvals
 # that are one-time (e.g., __NEW_LINE__ tokens), structurally broken
 # (multi-line command artifacts), or should never be pre-approved (--no-verify).
+# Auto-detect covers the git root only: Claude Code never reads the account-dir
+# ~/.claude/settings.local.json (#2493), so there is no junk to clean there.
 #
 # Usage: claude-allow-clean [--dry-run] [path/to/settings.local.json]
 #
@@ -22,17 +24,12 @@ _claude_allow_clean_usage() {
 	ux_bullet_sub "--dry-run, -n  preview removals without modifying"
 	ux_bullet_sub "path           override auto-detected file"
 	ux_bullet "auto-detects <git-root>/.claude/settings.local.json"
-	ux_bullet "global fallback: ~/.claude/settings.local.json"
 }
 
 _claude_allow_clean_find_file() {
 	_cac_root=$(git rev-parse --show-toplevel 2>/dev/null)
 	if [ -n "$_cac_root" ] && [ -f "$_cac_root/.claude/settings.local.json" ]; then
 		printf '%s/.claude/settings.local.json\n' "$_cac_root"
-		return 0
-	fi
-	if [ -f "${HOME}/.claude/settings.local.json" ]; then
-		printf '%s/.claude/settings.local.json\n' "$HOME"
 		return 0
 	fi
 	return 1
@@ -99,7 +96,7 @@ claude_allow_clean() {
 	if [ -z "$_cac_target" ]; then
 		_cac_target=$(_claude_allow_clean_find_file) || {
 			ux_error "No .claude/settings.local.json found"
-			ux_info "Run from a git repo or ensure ~/.claude/settings.local.json exists"
+			ux_info "Run inside a git repo that has the file, or pass its path"
 			return 1
 		}
 	fi
