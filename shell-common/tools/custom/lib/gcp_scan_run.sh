@@ -5,7 +5,7 @@
 #
 # Source-only, no interactive guard: loaded by tools/custom/gcp_scan.sh (the
 # `gcp scan` executable, #2155) and by tests/bats/functions/gcp.bats through it.
-# Function definitions only. Split out of functions/gcp_scan.sh, whose FILE RULE
+# Function definitions only; gcp_scan.sh sources init.sh first, so ux_* always exists. Split out of functions/gcp_scan.sh, whose FILE RULE
 # still holds here: every cp/rm/mv call site keeps its `command ` prefix (#1663).
 
 _gcp_scan_run() {
@@ -29,17 +29,10 @@ _gcp_scan_run() {
 
     # Check for incomplete cherry-pick
     if git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
-        if type ux_error >/dev/null 2>&1; then
-            ux_error "Cherry-pick currently in progress!"
-            ux_error "Please resolve it first:"
-            ux_error "  git cherry-pick --continue  (or)"
-            ux_error "  git cherry-pick --abort"
-        else
-            echo "Error: Cherry-pick currently in progress!" >&2
-            echo "Please resolve it first:" >&2
-            echo "  git cherry-pick --continue  (or)" >&2
-            echo "  git cherry-pick --abort" >&2
-        fi
+        ux_error "Cherry-pick currently in progress!"
+        ux_error "Please resolve it first:"
+        ux_error "  git cherry-pick --continue  (or)"
+        ux_error "  git cherry-pick --abort"
         return 1
     fi
 
@@ -59,11 +52,7 @@ _gcp_scan_run() {
             stop_on_conflict=1
             ;;
         -*)
-            if type ux_error >/dev/null 2>&1; then
-                ux_error "Unknown option: $1"
-            else
-                echo "Error: Unknown option: $1" >&2
-            fi
+            ux_error "Unknown option: $1"
             return 1
             ;;
         *)
@@ -118,27 +107,15 @@ _gcp_scan_run() {
     fi
 
     # Use ux_header if available
-    if type ux_header >/dev/null 2>&1; then
-        ux_header "Scanning for missing commits from '$source' in '$base'..."
-    else
-        echo "=== Scanning for missing commits from '$source' in '$base'... ==="
-    fi
+    ux_header "Scanning for missing commits from '$source' in '$base'..."
 
     # Verify branches exist
     if ! git rev-parse --verify "$base" >/dev/null 2>&1; then
-        if type ux_error >/dev/null 2>&1; then
-            ux_error "Base branch '$base' does not exist."
-        else
-            echo "Error: Base branch '$base' does not exist." >&2
-        fi
+        ux_error "Base branch '$base' does not exist."
         return 1
     fi
     if ! git rev-parse --verify "$source" >/dev/null 2>&1; then
-        if type ux_error >/dev/null 2>&1; then
-            ux_error "Source branch '$source' does not exist."
-        else
-            echo "Error: Source branch '$source' does not exist." >&2
-        fi
+        ux_error "Source branch '$source' does not exist."
         return 1
     fi
 
@@ -147,11 +124,7 @@ _gcp_scan_run() {
     missing_list=$(git cherry "$base" "$source" | grep "^+" | awk '{print $2}')
 
     if [ -z "$missing_list" ]; then
-        if type ux_success >/dev/null 2>&1; then
-            ux_success "No missing commits found! '$base' is up to date with '$source'."
-        else
-            echo "✓ No missing commits found! '$base' is up to date with '$source'."
-        fi
+        ux_success "No missing commits found! '$base' is up to date with '$source'."
         return 0
     fi
 
@@ -361,11 +334,7 @@ EOF
                 deferred_cached_count=$((deferred_cached_count + 1))
                 local _dc_short
                 _dc_short=$(git rev-parse --short "$sha" 2>/dev/null)
-                if type ux_warning >/dev/null 2>&1; then
-                    ux_warning "Skipping ${_dc_short} — still deferred from previous attempt (last attempt: ${_dc_ts}); resolve manually or re-run after HEAD changes."
-                else
-                    echo "⚠ Skipping ${_dc_short} — still deferred from previous attempt (last attempt: ${_dc_ts}); resolve manually or re-run after HEAD changes." >&2
-                fi
+                ux_warning "Skipping ${_dc_short} — still deferred from previous attempt (last attempt: ${_dc_ts}); resolve manually or re-run after HEAD changes."
             else
                 if [ -z "$dc_survivor_list" ]; then
                     dc_survivor_list="$sha"
@@ -413,13 +382,8 @@ ${sha}"
 $_dep_out
 EOF
             _c_short=$(git rev-parse --short "$sha" 2>/dev/null)
-            if type ux_warning >/dev/null 2>&1; then
-                ux_warning "Skipping ${_c_short} — depends on ${_dep_sha} (creates/deletes ${_dep_file}) not yet in ${base}."
-                ux_info "Cherry-pick that commit first to include the dependency."
-            else
-                echo "⚠ Skipping ${_c_short} — depends on ${_dep_sha} (creates/deletes ${_dep_file}) not yet in ${base}." >&2
-                echo "ℹ Cherry-pick that commit first to include the dependency." >&2
-            fi
+            ux_warning "Skipping ${_c_short} — depends on ${_dep_sha} (creates/deletes ${_dep_file}) not yet in ${base}."
+            ux_info "Cherry-pick that commit first to include the dependency."
         fi
     done <<EOF
 $final_selected_list
@@ -458,13 +422,8 @@ ${sha}"
             conflict_count=$((conflict_count + 1))
             local _cf_short
             _cf_short=$(git rev-parse --short "$sha" 2>/dev/null)
-            if type ux_warning >/dev/null 2>&1; then
-                ux_warning "Skipping ${_cf_short} — predicted content conflict in ${_cf_out} (same region changed in ${base})."
-                ux_info "Cherry-pick it manually and resolve, or rebase the change onto the latest ${base}."
-            else
-                echo "⚠ Skipping ${_cf_short} — predicted content conflict in ${_cf_out} (same region changed in ${base})." >&2
-                echo "ℹ Cherry-pick it manually and resolve, or rebase the change onto the latest ${base}." >&2
-            fi
+            ux_warning "Skipping ${_cf_short} — predicted content conflict in ${_cf_out} (same region changed in ${base})."
+            ux_info "Cherry-pick it manually and resolve, or rebase the change onto the latest ${base}."
         fi
     done <<EOF
 $final_selected_list
@@ -500,56 +459,28 @@ EOF
 
     # Early return: all commits are duplicates (already applied)
     if [ $count -eq 0 ]; then
-        if type ux_section >/dev/null 2>&1; then
-            ux_section "Analysis Result"
-            ux_bullet "Missing commits: $total_count"
-            ux_bullet "Duplicates (already applied): $duplicate_count"
-            if [ "$known_resolved_count" -gt 0 ]; then
-                printf "%s  ◆ Known-resolved (skipped): %d%s\n" "${UX_MUTED-}" "$known_resolved_count" "${UX_RESET-}"
-            fi
-            if [ "$path_excluded_count" -gt 0 ]; then
-                printf "%s  ◆ Path-excluded (skipped): %d%s\n" "${UX_MUTED-}" "$path_excluded_count" "${UX_RESET-}"
-            fi
-            if [ "$deferred_cached_count" -gt 0 ]; then
-                printf "%s  ◆ Deferred-cached (skipped): %d%s\n" "${UX_MUTED-}" "$deferred_cached_count" "${UX_RESET-}"
-            fi
-            if [ "$dep_missing_count" -gt 0 ]; then
-                printf "%s  ◆ Dep-missing (skipped): %d%s\n" "${UX_MUTED-}" "$dep_missing_count" "${UX_RESET-}"
-            fi
-            if [ "$conflict_count" -gt 0 ]; then
-                printf "%s  ◆ Content-conflict (skipped): %d%s\n" "${UX_MUTED-}" "$conflict_count" "${UX_RESET-}"
-            fi
-            if [ "$noop_count" -gt 0 ]; then
-                printf "%s  ◆ Already in HEAD (no-op): %d%s\n" "${UX_MUTED-}" "$noop_count" "${UX_RESET-}"
-            fi
-        else
-            echo "=== Analysis Result ==="
-            echo "  Missing commits: $total_count"
-            echo "  Duplicates (already applied): $duplicate_count"
-            if [ "$known_resolved_count" -gt 0 ]; then
-                echo "  Known-resolved (skipped): $known_resolved_count"
-            fi
-            if [ "$path_excluded_count" -gt 0 ]; then
-                echo "  Path-excluded (skipped): $path_excluded_count"
-            fi
-            if [ "$deferred_cached_count" -gt 0 ]; then
-                echo "  Deferred-cached (skipped): $deferred_cached_count"
-            fi
-            if [ "$dep_missing_count" -gt 0 ]; then
-                echo "  Dep-missing (skipped): $dep_missing_count"
-            fi
-            if [ "$conflict_count" -gt 0 ]; then
-                echo "  Content-conflict (skipped): $conflict_count"
-            fi
-            if [ "$noop_count" -gt 0 ]; then
-                echo "  Already in HEAD (no-op): $noop_count"
-            fi
+        ux_section "Analysis Result"
+        ux_bullet "Missing commits: $total_count"
+        ux_bullet "Duplicates (already applied): $duplicate_count"
+        if [ "$known_resolved_count" -gt 0 ]; then
+            ux_bullet "${UX_MUTED-}Known-resolved (skipped): $known_resolved_count${UX_RESET-}"
         fi
-        if type ux_success >/dev/null 2>&1; then
-            ux_success "All matching commits are already applied to '$base'. Nothing to do."
-        else
-            echo "✓ All matching commits are already applied to '$base'. Nothing to do."
+        if [ "$path_excluded_count" -gt 0 ]; then
+            ux_bullet "${UX_MUTED-}Path-excluded (skipped): $path_excluded_count${UX_RESET-}"
         fi
+        if [ "$deferred_cached_count" -gt 0 ]; then
+            ux_bullet "${UX_MUTED-}Deferred-cached (skipped): $deferred_cached_count${UX_RESET-}"
+        fi
+        if [ "$dep_missing_count" -gt 0 ]; then
+            ux_bullet "${UX_MUTED-}Dep-missing (skipped): $dep_missing_count${UX_RESET-}"
+        fi
+        if [ "$conflict_count" -gt 0 ]; then
+            ux_bullet "${UX_MUTED-}Content-conflict (skipped): $conflict_count${UX_RESET-}"
+        fi
+        if [ "$noop_count" -gt 0 ]; then
+            ux_bullet "${UX_MUTED-}Already in HEAD (no-op): $noop_count${UX_RESET-}"
+        fi
+        ux_success "All matching commits are already applied to '$base'. Nothing to do."
         return 0
     fi
 
@@ -561,69 +492,34 @@ EOF
     local range_str="${first_sha}^..${last_sha}"
 
     # Display Summary
-    if type ux_section >/dev/null 2>&1; then
-        ux_section "Analysis Result"
-        ux_bullet "Missing commits: $total_count"
-        if [ $duplicate_count -gt 0 ]; then
-            ux_bullet "Duplicates (already applied): $duplicate_count"
-        fi
-        if [ "$known_resolved_count" -gt 0 ]; then
-            printf "%s  ◆ Known-resolved (skipped): %d%s\n" "${UX_MUTED-}" "$known_resolved_count" "${UX_RESET-}"
-        fi
-        if [ "$path_excluded_count" -gt 0 ]; then
-            printf "%s  ◆ Path-excluded (skipped): %d%s\n" "${UX_MUTED-}" "$path_excluded_count" "${UX_RESET-}"
-        fi
-        if [ "$deferred_cached_count" -gt 0 ]; then
-            printf "%s  ◆ Deferred-cached (skipped): %d%s\n" "${UX_MUTED-}" "$deferred_cached_count" "${UX_RESET-}"
-        fi
-        if [ "$dep_missing_count" -gt 0 ]; then
-            printf "%s  ◆ Dep-missing (skipped): %d%s\n" "${UX_MUTED-}" "$dep_missing_count" "${UX_RESET-}"
-        fi
-        if [ "$conflict_count" -gt 0 ]; then
-            printf "%s  ◆ Content-conflict (skipped): %d%s\n" "${UX_MUTED-}" "$conflict_count" "${UX_RESET-}"
-        fi
-        if [ "$noop_count" -gt 0 ]; then
-            printf "%s  ◆ Already in HEAD (no-op): %d%s\n" "${UX_MUTED-}" "$noop_count" "${UX_RESET-}"
-        fi
-        ux_bullet "Suggested Range: $range_str"
-    else
-        echo "=== Analysis Result ==="
-        echo "  Missing commits: $total_count"
-        if [ $duplicate_count -gt 0 ]; then
-            echo "  Duplicates (already applied): $duplicate_count"
-        fi
-        if [ "$known_resolved_count" -gt 0 ]; then
-            echo "  Known-resolved (skipped): $known_resolved_count"
-        fi
-        if [ "$path_excluded_count" -gt 0 ]; then
-            echo "  Path-excluded (skipped): $path_excluded_count"
-        fi
-        if [ "$deferred_cached_count" -gt 0 ]; then
-            echo "  Deferred-cached (skipped): $deferred_cached_count"
-        fi
-        if [ "$dep_missing_count" -gt 0 ]; then
-            echo "  Dep-missing (skipped): $dep_missing_count"
-        fi
-        if [ "$conflict_count" -gt 0 ]; then
-            echo "  Content-conflict (skipped): $conflict_count"
-        fi
-        if [ "$noop_count" -gt 0 ]; then
-            echo "  Already in HEAD (no-op): $noop_count"
-        fi
-        echo "  Suggested Range: $range_str"
+    ux_section "Analysis Result"
+    ux_bullet "Missing commits: $total_count"
+    if [ $duplicate_count -gt 0 ]; then
+        ux_bullet "Duplicates (already applied): $duplicate_count"
     fi
+    if [ "$known_resolved_count" -gt 0 ]; then
+        ux_bullet "${UX_MUTED-}Known-resolved (skipped): $known_resolved_count${UX_RESET-}"
+    fi
+    if [ "$path_excluded_count" -gt 0 ]; then
+        ux_bullet "${UX_MUTED-}Path-excluded (skipped): $path_excluded_count${UX_RESET-}"
+    fi
+    if [ "$deferred_cached_count" -gt 0 ]; then
+        ux_bullet "${UX_MUTED-}Deferred-cached (skipped): $deferred_cached_count${UX_RESET-}"
+    fi
+    if [ "$dep_missing_count" -gt 0 ]; then
+        ux_bullet "${UX_MUTED-}Dep-missing (skipped): $dep_missing_count${UX_RESET-}"
+    fi
+    if [ "$conflict_count" -gt 0 ]; then
+        ux_bullet "${UX_MUTED-}Content-conflict (skipped): $conflict_count${UX_RESET-}"
+    fi
+    if [ "$noop_count" -gt 0 ]; then
+        ux_bullet "${UX_MUTED-}Already in HEAD (no-op): $noop_count${UX_RESET-}"
+    fi
+    ux_bullet "Suggested Range: $range_str"
 
     # Display Commits
-    if type ux_section >/dev/null 2>&1; then
-        ux_section "Commit List"
-    else
-        echo "=== Commit List ==="
-    fi
-    if type ux_info >/dev/null 2>&1; then
-        ux_info "Commits to cherry-pick:"
-    else
-        echo "Commits to cherry-pick:"
-    fi
+    ux_section "Commit List"
+    ux_info "Commits to cherry-pick:"
 
     local line_num=0
     while IFS= read -r sha; do
@@ -633,11 +529,7 @@ EOF
         local line
         line=$(git log --no-walk --format="%C(auto)%h %C(green)%ad %C(blue)%an%C(auto)%d %s" --date=short "$sha")
 
-        if type ux_numbered >/dev/null 2>&1; then
-            ux_numbered "$line_num" "$line"
-        else
-            printf " %d. %s\n" "$line_num" "$line"
-        fi
+        ux_numbered "$line_num" "$line"
     done <<EOF
 $final_selected_list
 EOF
@@ -657,13 +549,8 @@ EOF
     # "any untracked file present after a rollback came from the failed
     # cherry-pick" because this gate already proved none pre-existed.
     if [ -n "$(git status --porcelain)" ]; then
-        if type ux_error >/dev/null 2>&1; then
-            ux_error "Working tree is dirty — cherry-pick execution refuses to start."
-            ux_error "Run 'git stash push -u' first, then re-run this scan."
-        else
-            echo "Error: Working tree is dirty — cherry-pick execution refuses to start." >&2
-            echo "Run 'git stash push -u' first, then re-run this scan." >&2
-        fi
+        ux_error "Working tree is dirty — cherry-pick execution refuses to start."
+        ux_error "Run 'git stash push -u' first, then re-run this scan."
         if [ $_xtrace_set -eq 1 ]; then
             set -x
         fi
@@ -671,13 +558,8 @@ EOF
     fi
 
     # Interactive Confirmation
-    if ! type ux_confirm >/dev/null 2>&1; then
-        return 0
-    fi
     if ! ux_confirm "Do you want to cherry-pick these $count commits?" "n"; then
-        if type ux_info >/dev/null 2>&1; then
-            ux_info "Cancelled. You can use the range above manually: git cherry-pick $range_str"
-        fi
+        ux_info "Cancelled. You can use the range above manually: git cherry-pick $range_str"
         # Restore tracing if it was enabled
         if [ $_xtrace_set -eq 1 ]; then
             set -x
@@ -793,11 +675,7 @@ $sha
         local dup_base_sha
         dup_base_sha=$(_gcp_scan_dup_base_sha "$sha" "$duplicate_map")
         if [ -n "$dup_base_sha" ]; then
-            if type ux_info >/dev/null 2>&1; then
-                ux_info "Skipping ${sha} — already applied as ${dup_base_sha} (duplicate subject)"
-            else
-                echo "ℹ Skipping ${sha} — already applied as ${dup_base_sha} (duplicate subject)"
-            fi
+            ux_info "Skipping ${sha} — already applied as ${dup_base_sha} (duplicate subject)"
             dup_skipped=$((dup_skipped + 1))
             continue
         fi
@@ -817,18 +695,14 @@ $sha
             continue
         fi
 
-        if type ux_info >/dev/null 2>&1; then
-            ux_info "Cherry-picking $sha..."
-        fi
+        ux_info "Cherry-picking $sha..."
         if _gcp_scan_cherry_pick_quiet "$sha"; then
             picked=$((picked + 1))
         else
             # Defensive: a commit that becomes empty against HEAD (no conflict)
             # still needs an explicit --skip in some git versions.
             while _gcp_scan_is_empty_cherry_pick; do
-                if type ux_warning >/dev/null 2>&1; then
-                    ux_warning "Empty commit at $sha; skipping..."
-                fi
+                ux_warning "Empty commit at $sha; skipping..."
                 if git cherry-pick --skip; then
                     empty_skipped=$((empty_skipped + 1))
                     break
@@ -887,11 +761,7 @@ $sha
             deferred_list="${deferred_list}${sha}
 "
             deferred_count=$((deferred_count + 1))
-            if type ux_warning >/dev/null 2>&1; then
-                ux_warning "Deferred ${_short_sha} — unpredicted conflict in ${_conflict_files}; rolled back, continuing with the rest."
-            else
-                echo "⚠ Deferred ${_short_sha} — unpredicted conflict in ${_conflict_files}; rolled back, continuing with the rest." >&2
-            fi
+            ux_warning "Deferred ${_short_sha} — unpredicted conflict in ${_conflict_files}; rolled back, continuing with the rest."
             continue
         fi
     done <<EOF
@@ -903,84 +773,45 @@ EOF
     # commits hit a real, unpredicted conflict and were rolled back rather
     # than applied (issue #1647, defect D; was hardcoded "0 conflicts"
     # regardless of outcome).
-    if type ux_success >/dev/null 2>&1; then
-        ux_success "$picked applied, $dup_skipped skipped (dup), $deferred_count deferred (conflict)"
-        if [ "$kr_skipped" -gt 0 ]; then
-            ux_info "($kr_skipped commit(s) skipped — known-resolved)"
-        fi
-        if [ "$pe_skipped" -gt 0 ]; then
-            ux_info "($pe_skipped commit(s) skipped — path-excluded)"
-        fi
-        if [ "$dc_skipped" -gt 0 ]; then
-            ux_info "($dc_skipped commit(s) skipped — still deferred from previous attempt)"
-        fi
-        if [ "$dep_skipped" -gt 0 ]; then
-            ux_info "($dep_skipped commit(s) skipped — file dependency missing in $base)"
-        fi
-        if [ "$conflict_skipped" -gt 0 ]; then
-            ux_info "($conflict_skipped commit(s) skipped — predicted content conflict with $base)"
-        fi
-        if [ "$noop_skipped" -gt 0 ]; then
-            ux_info "($noop_skipped commit(s) skipped — already in HEAD, no-op pre-flight)"
-        fi
-        if [ "$empty_skipped" -gt 0 ]; then
-            ux_info "($empty_skipped empty commit(s) also skipped)"
-        fi
-    else
-        echo "✓ $picked applied, $dup_skipped skipped (dup), $deferred_count deferred (conflict)"
-        if [ "$kr_skipped" -gt 0 ]; then
-            echo "  ($kr_skipped commit(s) skipped — known-resolved)"
-        fi
-        if [ "$pe_skipped" -gt 0 ]; then
-            echo "  ($pe_skipped commit(s) skipped — path-excluded)"
-        fi
-        if [ "$dc_skipped" -gt 0 ]; then
-            echo "  ($dc_skipped commit(s) skipped — still deferred from previous attempt)"
-        fi
-        if [ "$dep_skipped" -gt 0 ]; then
-            echo "  ($dep_skipped commit(s) skipped — file dependency missing in $base)"
-        fi
-        if [ "$conflict_skipped" -gt 0 ]; then
-            echo "  ($conflict_skipped commit(s) skipped — predicted content conflict with $base)"
-        fi
-        if [ "$noop_skipped" -gt 0 ]; then
-            echo "  ($noop_skipped commit(s) skipped — already in HEAD, no-op pre-flight)"
-        fi
-        if [ "$empty_skipped" -gt 0 ]; then
-            echo "  ($empty_skipped empty commit(s) also skipped)"
-        fi
+    ux_success "$picked applied, $dup_skipped skipped (dup), $deferred_count deferred (conflict)"
+    if [ "$kr_skipped" -gt 0 ]; then
+        ux_info "($kr_skipped commit(s) skipped — known-resolved)"
+    fi
+    if [ "$pe_skipped" -gt 0 ]; then
+        ux_info "($pe_skipped commit(s) skipped — path-excluded)"
+    fi
+    if [ "$dc_skipped" -gt 0 ]; then
+        ux_info "($dc_skipped commit(s) skipped — still deferred from previous attempt)"
+    fi
+    if [ "$dep_skipped" -gt 0 ]; then
+        ux_info "($dep_skipped commit(s) skipped — file dependency missing in $base)"
+    fi
+    if [ "$conflict_skipped" -gt 0 ]; then
+        ux_info "($conflict_skipped commit(s) skipped — predicted content conflict with $base)"
+    fi
+    if [ "$noop_skipped" -gt 0 ]; then
+        ux_info "($noop_skipped commit(s) skipped — already in HEAD, no-op pre-flight)"
+    fi
+    if [ "$empty_skipped" -gt 0 ]; then
+        ux_info "($empty_skipped empty commit(s) also skipped)"
     fi
 
     # "Needs manual resolution" (issue #1647, defect D): name every deferred
     # commit with a copy-pasteable retry line, plus how to permanently silence
     # a false positive (the known-resolved skip list).
     if [ "$deferred_count" -gt 0 ]; then
-        if type ux_section >/dev/null 2>&1; then
-            ux_section "Needs manual resolution"
-        else
-            echo "=== Needs manual resolution ==="
-        fi
+        ux_section "Needs manual resolution"
         while IFS= read -r _def_sha; do
             [ -z "$_def_sha" ] && continue
             local _def_line
             _def_line=$(git log --no-walk --format='%h %s' "$_def_sha" 2>/dev/null)
-            if type ux_bullet >/dev/null 2>&1; then
-                ux_bullet "${_def_line}"
-                ux_bullet "  git cherry-pick ${_def_sha}"
-            else
-                echo "  ${_def_line}"
-                echo "  git cherry-pick ${_def_sha}"
-            fi
+            ux_bullet "${_def_line}"
+            ux_bullet "  git cherry-pick ${_def_sha}"
         done <<EOF
 $deferred_list
 EOF
-        if type ux_info >/dev/null 2>&1; then
-            ux_info "Resolve each manually, or — if HEAD is already a superset of the change — register it in git/config/gcp-scan-skip.conf."
-            ux_info "Also review the commits that DID apply after the ones above: static prediction can't see cross-file dependencies, so an already-applied commit may silently assume content a deferred commit was supposed to add (issue #1647, codex review PR #1649)."
-        else
-            echo "ℹ Resolve each manually, or — if HEAD is already a superset of the change — register it in git/config/gcp-scan-skip.conf." >&2
-            echo "ℹ Also review the commits that DID apply after the ones above: static prediction can't see cross-file dependencies, so an already-applied commit may silently assume content a deferred commit was supposed to add (issue #1647, codex review PR #1649)." >&2
-        fi
+        ux_info "Resolve each manually, or — if HEAD is already a superset of the change — register it in git/config/gcp-scan-skip.conf."
+        ux_info "Also review the commits that DID apply after the ones above: static prediction can't see cross-file dependencies, so an already-applied commit may silently assume content a deferred commit was supposed to add (issue #1647, codex review PR #1649)."
     fi
 
     # Restore tracing if it was enabled
