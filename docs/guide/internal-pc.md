@@ -4,7 +4,7 @@
 
 ## 왜 단일 계정인가
 
-사내 PC는 한 명의 사번 (`x-user-id: <EMPLOYEE_ID>`) 으로만 식별되므로 `~/.claude-personal` / `~/.claude-work` 같은 분리가 의미 없다. 분리를 시도하면 두 계정이 같은 `settings.local.json`을 가리켜 사내 게이트웨이 설정이 personal 계정으로 새는 부작용이 생긴다.
+사내 PC는 한 명의 사번 (`x-user-id: <EMPLOYEE_ID>`) 으로만 식별되므로 `~/.claude-personal` / `~/.claude-work` 같은 분리가 의미 없다. 사내 게이트웨이 설정도 `~/.claude/settings.local.json` 한 곳에만 두면 된다.
 
 ## 무엇이 다른가
 
@@ -13,7 +13,7 @@
 | Config dir | `~/.claude/` 직접 사용 | `~/.claude-personal/`, `~/.claude-work/` |
 | `claude-accounts` 호출 | **스킵** | `setup` + `migrate` 사용 |
 | `claude-yolo` 동작 | `~/.dotfiles-setup-mode == internal` 감지 시 `~/.claude/` 강제 | `_claude_resolve_account` 로 분기 |
-| `settings.local.json` 위치 | `claude/settings.local.json` (gitignored) | 동일, 두 계정이 SSOT 공유 |
+| `settings.local.json` 위치 | `~/.claude/settings.local.json` (저장소 밖, 직접 만드는 실파일) | 계정마다 `~/.claude-<account>/settings.local.json` (필요할 때만) |
 
 ## Claude Code 인증 (gateway-cli)
 
@@ -46,10 +46,11 @@ Claude Code 는 계정 dir 의 이 파일을 읽지 않고, `claude-yolo` 래퍼
 
 ## 사내 게이트웨이 env 블록 추가
 
-`./setup.sh` 실행 후 다음 파일을 편집한다 (gitignored, 푸시되지 않음):
+`./setup.sh` 실행 후 다음 파일을 직접 만든다. 저장소 밖의 실파일이며, setup 은 이 파일을 만들거나 링크하지 않는다:
 
 ```bash
-$EDITOR claude/settings.local.json
+$EDITOR ~/.claude/settings.local.json
+chmod 600 ~/.claude/settings.local.json
 ```
 
 블록 형식:
@@ -83,13 +84,13 @@ env block exports to shell process" 등.
 
 ## 보안 경고
 
-1. **`claude/settings.local.json`은 절대 커밋되지 않는다** — `.gitignore`로 untracked. 의심되면:
+1. **토큰은 저장소 밖 `~/.claude/settings.local.json` 에만 둔다** — 저장소 안 `claude/settings.local.json` 은 래퍼도 Claude Code 도 읽지 않는다. 실수로 만들어도 커밋되지 않도록 `.gitignore` 에 남겨 둔다. 확인:
    ```bash
    git check-ignore -v claude/settings.local.json
-   # 출력 예: .gitignore:36:claude/settings.local.json    claude/settings.local.json
+   # 출력 예: .gitignore:43:claude/settings.local.json    claude/settings.local.json
    ```
 2. **`NODE_TLS_REJECT_UNAUTHORIZED=0`은 사내 자체 서명 인증서 통과용** — 외부 PC에는 절대 활성화 금지 (MITM 노출).
-3. **사번 헤더는 PII** — `x-user-id` 는 `~/.claude/settings.local.json` 에 직접 적는다 (out-of-repo, gitignored). 공유 SSOT `claude/settings.json` 에는 절대 넣지 않는다 (#584).
+3. **사번 헤더는 PII** — `x-user-id` 는 `~/.claude/settings.local.json` 에 직접 적는다 (out-of-repo). 공유 SSOT `claude/settings.json` 에는 절대 넣지 않는다 (#584).
 
 ## 잘못 migrate된 사내 PC 복구
 
@@ -116,9 +117,9 @@ rollback 동작:
 # Setup mode 확인
 cat ~/.dotfiles-setup-mode    # internal
 
-# 심볼릭 확인
+# env 블록 파일 확인 — 심볼릭이 아닌 실파일 (setup 은 만들지 않는다)
 ls -la ~/.claude/settings.local.json
-# → ~/.claude/settings.local.json -> /home/<user>/dotfiles/claude/settings.local.json
+# → -rw------- ... /home/<user>/.claude/settings.local.json
 
 # env 적용 확인 — 정상이면 사내 게이트웨이로 바로 연결됨.
 # 만약 `Failed to connect to api.anthropic.com` 가 뜬다면:
@@ -138,6 +139,6 @@ claude-yolo
 - `shell-common/setup.sh` — 환경 분기 SSOT, `~/.dotfiles-setup-mode` 작성
 - `claude/setup.sh` — internal 모드일 때 single-account 분기 (`dotfiles_ensure_link --unmount-legacy`, #2138)
 - `shell-common/tools/integrations/claude.sh` — `claude_yolo` F-2 분기; `shell-common/tools/custom/lib/claude_accounts_{auth,lifecycle}.sh` — `_dotfiles_setup_mode` 소비, `claude_accounts_rollback` (#2146)
-- `.gitignore` — `claude/settings.local.json` untracked 강제
+- `.gitignore` — 저장소 안에 잘못 만든 `claude/settings.local.json` 의 커밋 방지
 
 Issue/PR: #571 (분기 + 롤백 도입), #568 (멀티-계정 dispatcher 도입)

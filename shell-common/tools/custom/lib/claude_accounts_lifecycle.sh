@@ -95,6 +95,8 @@ _claude_link_lib() {
 #     (jq 없으면 경고 후 SSOT 가 덮어씀)
 #   - 예전 setup 이 settings.local.json 으로 옮긴 `model` 은 settings.json 으로 1회
 #     되돌린다 — Claude Code 는 계정 dir 의 settings.local.json 을 읽지 않는다 (#2493)
+#     (settings.local.json 이 symlink 면 옮기지 않는다 — 링크 너머 파일은 고치지 않음)
+#   - `claude-accounts sync` 가 기록한 훅은 SSOT 복사 뒤에도 유지 (#2630)
 #   - dangling settings.local.json symlink (teardown 된 worktree 잔재) 제거
 _claude_ensure_settings_copy() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
@@ -106,7 +108,11 @@ _claude_ensure_settings_copy() {
     _cesc_model=
     _cesc_local_model=
     _cesc_modeltmp=
+    _cesc_hooktmp=
     _cesc_ret=0
+    # symlink 너머의 값(SSOT 등)은 이 계정의 것이 아니므로 보존 대상이 아니다.
+    _cesc_cur="$_cesc_tgt"
+    [ ! -L "$_cesc_tgt" ] || _cesc_cur=
     # Resolved before the sanitize step below can swap _cesc_src for a temp file.
     # Missing or malformed: /dev/null, so the #1070 merge still runs.
     _cesc_manifest="$(dirname "$_cesc_src")/plugin/plugins.local.json"
@@ -139,15 +145,7 @@ _claude_ensure_settings_copy() {
             && ux_info "  removed dangling settings.local.json symlink: $_cesc_local"
     fi
 
-    if [ -L "$_cesc_tgt" ]; then
-        # Intended idempotent migration (#940) — info severity, not ⚠️ (#995).
-        if rm "$_cesc_tgt"; then
-            ux_info "  legacy settings.json symlink → real file (#940): $_cesc_tgt"
-            # 백업 불필요 사유를 한 줄 보강 (#997): symlink 제거이므로 잃을
-            # 데이터가 없다(실체는 dotfiles SSOT 에 보존).
-            ux_info "    (symlink 였으므로 백업 불필요 — SSOT 보존)"
-        fi
-    elif [ -f "$_cesc_tgt" ] && ! cmp -s "$_cesc_src" "$_cesc_tgt" && ! command -v jq >/dev/null 2>&1; then
+    if [ -f "$_cesc_cur" ] && ! cmp -s "$_cesc_src" "$_cesc_cur" && ! command -v jq >/dev/null 2>&1; then
         ux_warning "  jq 없음 — $_cesc_tgt 의 로컬 변경(model 등)은 SSOT 로 덮어씀"
     fi
 
@@ -159,10 +157,10 @@ _claude_ensure_settings_copy() {
     # 항목이 없으면 무동작 — 흔한 경우의 완전 멱등성(아래 cmp 게이트)을 유지.
     # 예외 (#2594): 이 PC 의 plugin/plugins.local.json 에 있는 플러그인은 계정의
     # true 가 SSOT 의 false 를 이긴다 — 아니면 restore.sh 가 매번 다시 켠다.
-    if command -v jq >/dev/null 2>&1 && [ -f "$_cesc_tgt" ]; then
+    if command -v jq >/dev/null 2>&1 && [ -f "$_cesc_cur" ]; then
         _cesc_keep=$(jq -cn \
             --slurpfile ssot "$_cesc_src" \
-            --slurpfile cur "$_cesc_tgt" \
+            --slurpfile cur "$_cesc_cur" \
             --slurpfile manifest "$_cesc_manifest" \
             '($ssot[0].enabledPlugins // {}) as $s | ($manifest[0].plugins // []) as $m
              | ($cur[0].enabledPlugins // {}) | with_entries(select(.key as $k
@@ -172,7 +170,7 @@ _claude_ensure_settings_copy() {
             _cesc_merged=$(mktemp "${TMPDIR:-/tmp}/claude_ep_merge.XXXXXX" 2>/dev/null) || _cesc_merged=
             if [ -n "$_cesc_merged" ] && jq -n \
                 --slurpfile ssot "$_cesc_src" \
-                --slurpfile cur "$_cesc_tgt" \
+                --slurpfile cur "$_cesc_cur" \
                 --argjson keep "$_cesc_keep" \
                 '$ssot[0] | .enabledPlugins = (($cur[0].enabledPlugins // {}) + ($ssot[0].enabledPlugins // {}) + $keep)' \
                 > "$_cesc_merged" 2>/dev/null; then
@@ -185,9 +183,37 @@ _claude_ensure_settings_copy() {
         fi
     fi
 
+    # sync 가 기록한 훅 보존 (#2630) — SSOT 에 이미 있는 훅은 SSOT 쪽을 쓴다.
+    if command -v jq >/dev/null 2>&1 && [ -f "$_cesc_cur" ]; then
+        _cesc_rec=$(_claude_sync_recorded_hooks "$(dirname "$_cesc_tgt")")
+        _cesc_hooks=$(jq -cn \
+            --slurpfile ssot "$_cesc_src" \
+            --slurpfile cur "$_cesc_cur" \
+            --argjson rec "${_cesc_rec:-[]}" \
+            '($rec - [($ssot[0].hooks // {}) | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m
+                 | .hooks[] | [$e, $m, .command]]) as $keep
+             | ($cur[0].hooks // {}) | with_entries(.key as $e
+                 | .value |= map((.matcher // "") as $m
+                     | .hooks = [(.hooks // [])[] | select([$e, $m, .command] as $k | any($keep[]; . == $k))]
+                     | select(.hooks != []))
+                 | select(.value != []))' \
+            2>/dev/null)
+        if [ -n "$_cesc_hooks" ] && [ "$_cesc_hooks" != '{}' ]; then
+            _cesc_hooktmp=$(mktemp "${TMPDIR:-/tmp}/claude_hooks.XXXXXX" 2>/dev/null) || _cesc_hooktmp=
+            if [ -n "$_cesc_hooktmp" ] && jq --argjson h "$_cesc_hooks" \
+                '.hooks = reduce ($h | to_entries[]) as $g (.hooks // {}; .[$g.key] += $g.value)' \
+                "$_cesc_src" > "$_cesc_hooktmp" 2>/dev/null; then
+                _cesc_src="$_cesc_hooktmp"
+                ux_info "  preserved hooks recorded by claude-accounts sync (#2630)"
+            else
+                ux_warning "  sync 훅 보존 실패 — 복구: claude-accounts sync --apply"
+            fi
+        fi
+    fi
+
     # 개인 model 보존 (#2493) — live 값이 우선, 없으면 settings.local.json 의 값.
     if command -v jq >/dev/null 2>&1; then
-        [ ! -f "$_cesc_tgt" ] || _cesc_model=$(jq -r '.model // empty' "$_cesc_tgt" 2>/dev/null)
+        [ ! -f "$_cesc_cur" ] || _cesc_model=$(jq -r '.model // empty' "$_cesc_cur" 2>/dev/null)
         if [ -f "$_cesc_local" ] && [ ! -L "$_cesc_local" ]; then
             _cesc_local_model=$(jq -r '.model // empty' "$_cesc_local" 2>/dev/null)
             _cesc_model="${_cesc_model:-$_cesc_local_model}"
@@ -208,14 +234,20 @@ _claude_ensure_settings_copy() {
     # 함수 말미에서 한 번만 수행 (PR #1000 gemini-code-assist 제안).
     if [ "$_cesc_ret" -ne 0 ]; then
         :
-    elif [ -f "$_cesc_tgt" ] && cmp -s "$_cesc_src" "$_cesc_tgt"; then
+    elif [ -f "$_cesc_cur" ] && cmp -s "$_cesc_src" "$_cesc_cur"; then
         ux_info "  ✓ settings.json up to date (real file): $_cesc_tgt"
+    # 병합이 모두 끝난 뒤 cp 직전에만 지운다 — 앞에서 실패하면 링크가 남는다 (#2630).
+    elif [ -L "$_cesc_tgt" ] && ! rm "$_cesc_tgt"; then
+        ux_error "  settings.json symlink 제거 실패: $_cesc_tgt"
+        _cesc_ret=1
     elif ! cp "$_cesc_src" "$_cesc_tgt"; then
         ux_error "  settings.json copy failed: $_cesc_src → $_cesc_tgt"
         _cesc_ret=1
     else
         chmod 600 "$_cesc_tgt"
         ux_success "  installed settings.json (real file): $_cesc_tgt"
+        # symlink 제거라 잃을 데이터가 없다 — 백업 없음 (#940, #997).
+        [ -n "$_cesc_cur" ] || ux_info "  legacy settings.json symlink → real file (#940): $_cesc_tgt"
     fi
     [ "$_cesc_ret" -ne 0 ] || _claude_skills_map_project "$_cesc_tgt"
 
@@ -240,7 +272,21 @@ _claude_ensure_settings_copy() {
     [ -n "$_cesc_srctmp" ] && rm -f "$_cesc_srctmp"
     [ -n "$_cesc_merged" ] && rm -f "$_cesc_merged"
     [ -n "$_cesc_modeltmp" ] && rm -f "$_cesc_modeltmp"
+    [ -n "$_cesc_hooktmp" ] && rm -f "$_cesc_hooktmp"
     return $_cesc_ret
+}
+
+# _claude_sync_recorded_hooks <config-dir> — claude-accounts sync 가 기록한 훅
+# [[event, matcher, command], ...] (manifest.py). ~/.claude 는 sync 의 원본이라
+# manifest 가 없으므로 모든 계정의 기록을 합친다: setup 이 원본 훅을 지우면 다음
+# sync --apply 가 그 훅을 모든 계정에서 prune 하기 때문이다 (#2630).
+# session-start-settings-drift.sh 가 같은 규칙으로 읽는다.
+_claude_sync_recorded_hooks() {
+    if [ "$1" = "$HOME/.claude" ]; then
+        cat "$HOME"/.claude-*/.claude-accounts-sync.json 2>/dev/null
+    else
+        cat "$1/.claude-accounts-sync.json" 2>/dev/null
+    fi | jq -cs '[.[] | .hooks // [] | .[]]' 2>/dev/null
 }
 
 # _claude_skills_map_project <settings.json> — SSOT 복사가 지운 skillOverrides 를

@@ -118,6 +118,43 @@ JSON
     [ -z "$output" ]
 }
 
+# Live = SSOT + one hook claude-accounts sync recorded in the manifest (#2630).
+_live_with_synced_hook() {
+    jq '.hooks.PreToolUse = [{matcher: "Bash", hooks: [{type: "command", command: "ext.sh"}]}]' \
+        "$SSOT" >"$LIVE_DIR/settings.json"
+}
+
+@test "settings-drift: a hook claude-accounts sync recorded is not drift" {
+    _live_with_synced_hook
+    printf '{"hooks": [["PreToolUse", "Bash", "ext.sh"]]}' >"$LIVE_DIR/.claude-accounts-sync.json"
+    _run_hook
+    assert_success
+    [ -z "$output" ]
+}
+
+@test "settings-drift: ~/.claude accepts hooks any account recorded" {
+    LIVE_DIR="$HOME/.claude"
+    export CLAUDE_CONFIG_DIR="$LIVE_DIR"
+    mkdir -p "$LIVE_DIR" "$HOME/.claude-work"
+    _live_with_synced_hook
+    printf '{"hooks": [["PreToolUse", "Bash", "ext.sh"]]}' >"$HOME/.claude-work/.claude-accounts-sync.json"
+    _run_hook
+    assert_success
+    [ -z "$output" ]
+}
+
+@test "settings-drift: an unrecorded extra hook, or a recorded one next to a missing SSOT hook, is drift" {
+    _live_with_synced_hook
+    _run_hook
+    assert_output --partial 'hook drift'
+    printf '{"hooks": [["PreToolUse", "Bash", "ext.sh"], ["SessionStart", "", "b.sh"]]}' \
+        >"$LIVE_DIR/.claude-accounts-sync.json"
+    jq '.hooks.SessionStart[0].hooks |= .[:1]' "$LIVE_DIR/settings.json" >"$LIVE_DIR/new.json"
+    mv "$LIVE_DIR/new.json" "$LIVE_DIR/settings.json"
+    _run_hook
+    assert_output --partial 'hook drift'
+}
+
 @test "settings-drift: live settings.json absent → silent, exit 0" {
     _run_hook
     assert_success

@@ -3,7 +3,9 @@
 External installers (GSD and the like) run without CLAUDE_CONFIG_DIR and add
 their hooks to ~/.claude/settings.json only. The hooks found there but not in
 the dotfiles SSOT (claude/settings.json) are "external"; this module merges
-them into, or removes them from, one account's settings.local.json.
+them into, or removes them from, one account's settings.json. Claude Code does
+not read settings.local.json in the account dir, so hooks an older sync put in
+the one next to <dst> are moved to <dst> or removed with it (#2630).
 
 Usage: python3 -E -s -m dotfiles_tools.claude_accounts.hooks <op> <src> <ssot> <dst>
            [--manifest <file>] [--match <glob>]
@@ -14,9 +16,11 @@ Usage: python3 -E -s -m dotfiles_tools.claude_accounts.hooks <op> <src> <ssot> <
 
 --manifest (#2530) records the hooks merge added (manifest.py). remove then
 drops only recorded hooks, and merge/plan also prune recorded hooks that left
-<src>. A hook already in <dst> is never recorded: sync did not add it. Without
-the manifest's "hooks" key (nothing recorded yet) remove falls back to every
-external hook, as before #2530. Output becomes "<count> <pruned>".
+<src>. A hook already in <dst> is never recorded: sync did not add it. A hook
+the SSOT carries is never dropped from <dst>, recorded or not. Without the
+manifest's "hooks" key (nothing recorded yet) remove falls back to every
+external hook, in settings.local.json only: that is where a sync from before
+#2530 wrote. Output becomes "<count> <pruned>".
 --match keeps only hooks with a command word whose basename matches the glob
 (`gsd-*` for node "/x/hooks/gsd-check.js").
 
@@ -140,7 +144,7 @@ def remove(dst: dict[str, Any], drop: set[Key]) -> int:
 def _write(path: str, data: dict[str, Any]) -> None:
     if os.path.exists(path):
         shutil.copy2(path, path + ".bak-sync")
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".settings.local.")
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".settings.")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, ensure_ascii=False)
@@ -184,14 +188,19 @@ def main(argv: list[str]) -> int:
     if os.path.islink(dst_path):
         print(f"refusing to write a symlink: {dst_path}", file=sys.stderr)
         return 2
+    local_path = os.path.join(os.path.dirname(dst_path), "settings.local.json")
     try:
+        ssot = _load(ssot_path)
+        ssot_keys = _keys(ssot)
         ext = [
             (e, g, kept)
-            for e, g, hooks in external(_load(src_path), _load(ssot_path))
+            for e, g, hooks in external(_load(src_path), ssot)
             if (kept := [h for h in hooks if matches(_key(e, g, h), pattern)])
         ]
         ext_keys = {_key(e, g, h) for e, g, hooks in ext for h in hooks}
         dst = _load(dst_path)
+        # sync never wrote through a symlink, so a linked file holds none of its hooks.
+        local = {} if os.path.islink(local_path) or not mf_path else _load(local_path)
         mf = manifest.load(mf_path) if mf_path else {}
         raw = mf.get("hooks")
         legacy = not isinstance(raw, list)
@@ -199,24 +208,37 @@ def main(argv: list[str]) -> int:
         if isinstance(raw, list):
             recorded = {(str(k[0]), str(k[1]), str(k[2])) for k in raw if isinstance(k, list) and len(k) == 3}
         scoped = {k for k in recorded if matches(k, pattern)}
+        # Recorded for settings.local.json: the same hook in <dst> is the user's own.
+        stale = scoped & _keys(local)
         pruned = 0
         if op == "remove":
             # Nothing recorded yet: the pre-#2530 source-derived set.
             dropped = ext_keys if legacy else scoped
-            count = remove(dst, dropped)
+            count = remove(dst, dropped - stale - ssot_keys) if not (legacy and mf_path) else 0
+            dst_changed = count > 0
+            moved = remove(local, dropped)
+            count += moved
         else:
             dropped = scoped - ext_keys
-            pruned = remove(dst, dropped) if dropped else 0
+            pruned = remove(dst, dropped - stale - ssot_keys)
             have = _keys(dst)
             count = merge(dst, ext)
-            recorded |= ext_keys - have
+            dst_changed = count + pruned > 0
+            pruned += len(stale & dropped)
+            moved = remove(local, stale)
+            recorded = (recorded - stale) | (ext_keys - have)
         final = recorded - dropped
-        if op != "plan" and (count or pruned):
+        if op != "plan" and (dst_changed or moved):
             # The record is a superset of <dst> while it is written: a hook in
             # <dst> but not recorded could never be unsynced, the reverse is a no-op.
             if mf_path:
-                manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in final | dropped)})
-            _write(dst_path, dst)
+                manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in final | dropped | stale)})
+            # settings.local.json first: a crash in between leaves a recorded hook
+            # missing from <dst>, which the next merge adds again.
+            if moved:
+                _write(local_path, local)
+            if dst_changed:
+                _write(dst_path, dst)
         if op != "plan" and mf_path and (final or not legacy or count or pruned):
             manifest.save(mf_path, {**mf, "hooks": sorted(list(k) for k in final)})
     except (OSError, ValueError) as e:

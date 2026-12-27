@@ -36,8 +36,8 @@ data = {"hooks": {
 json.dump(data, open(sys.argv[2], "w"), indent=2)
 PY
 
-    # personal already has local settings; work has none (and no skills/ or agents/).
-    cat >"$P/settings.local.json" <<'JSON'
+    # personal already has a settings.json; work has none (and no skills/ or agents/).
+    cat >"$P/settings.json" <<'JSON'
 {
   "model": "opus",
   "env": {"A": "1"},
@@ -47,7 +47,7 @@ PY
   "hooks": {"Stop": [{"hooks": [{"type": "command", "command": "mine.sh"}]}]}
 }
 JSON
-    cp "$P/settings.local.json" "$HOME/personal.orig.json"
+    cp "$P/settings.json" "$HOME/personal.orig.json"
 }
 
 teardown() {
@@ -84,7 +84,7 @@ PY
     assert_output --partial "dry-run"
     assert_output --partial "personal: linked=2"
     [ "$(snap)" = "$before" ]
-    [ ! -e "$K/skills" ] && [ ! -e "$K/settings.local.json" ]
+    [ ! -e "$K/skills" ] && [ ! -e "$K/settings.json" ]
 }
 
 @test "sync --apply links skills + agents (creating dirs) and merges external hooks" {
@@ -96,7 +96,7 @@ PY
         [ "$(readlink "$a/skills/x")" = "$SRC/skills/x" ]
         [ "$(readlink "$a/agents/y.md")" = "$SRC/agents/y.md" ]
         [ ! -e "$a/agents/README.md" ]
-        run hook_cmds "$a/settings.local.json"
+        run hook_cmds "$a/settings.json"
         assert_line "PreToolUse|Write|Edit|$EXT_PRE"
         assert_line "SessionStart||$EXT_SESSION"
         refute_output --partial "post-bash-dispatch"
@@ -138,7 +138,7 @@ PY
 @test "other keys, statusLine, enabledPlugins and existing hooks are preserved" {
     ca sync --apply
     assert_success
-    run python3 - "$P/settings.local.json" <<'PY'
+    run python3 - "$P/settings.json" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["model"] == "opus" and d["env"] == {"A": "1"} and d["skillOverrides"] == {"s": "off"}
@@ -147,33 +147,33 @@ assert d["enabledPlugins"] == {"mine@m": True}
 assert d["hooks"]["Stop"] == [{"hooks": [{"type": "command", "command": "mine.sh"}]}]
 PY
     assert_success
-    # The account without a settings.local.json gets hooks only.
-    run python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' "$K/settings.local.json"
+    # The account without a settings.json gets hooks only.
+    run python3 -c 'import json,sys; print(sorted(json.load(open(sys.argv[1]))))' "$K/settings.json"
     assert_output "['hooks']"
 }
 
-@test "backup is written only when settings.local.json changes" {
+@test "backup is written only when settings.json changes" {
     ca sync --apply
     assert_success
-    cmp "$P/settings.local.json.bak-sync" "$HOME/personal.orig.json"
+    cmp "$P/settings.json.bak-sync" "$HOME/personal.orig.json"
     # No prior file in work: nothing to back up.
-    [ ! -e "$K/settings.local.json.bak-sync" ]
-    rm -f "$P/settings.local.json.bak-sync"
+    [ ! -e "$K/settings.json.bak-sync" ]
+    rm -f "$P/settings.json.bak-sync"
     ca sync --apply
     assert_success
-    [ ! -e "$P/settings.local.json.bak-sync" ]
+    [ ! -e "$P/settings.json.bak-sync" ]
 }
 
-@test "a symlinked settings.local.json is refused, not written" {
-    mv "$P/settings.local.json" "$HOME/real-local.json"
-    ln -s "$HOME/real-local.json" "$P/settings.local.json"
+@test "a symlinked settings.json is refused, not written" {
+    mv "$P/settings.json" "$HOME/real-local.json"
+    ln -s "$HOME/real-local.json" "$P/settings.json"
     ca sync --apply
     assert_success
     assert_output --partial "symlink"
-    [ -L "$P/settings.local.json" ]
+    [ -L "$P/settings.json" ]
     cmp "$HOME/real-local.json" "$HOME/personal.orig.json"
     # The other account is still synced.
-    run hook_cmds "$K/settings.local.json"
+    run hook_cmds "$K/settings.json"
     assert_line "SessionStart||$EXT_SESSION"
 }
 
@@ -181,8 +181,8 @@ PY
     ca sync --apply --only skills
     assert_success
     [ -L "$P/skills/x" ]
-    [ ! -e "$P/agents" ] && [ ! -e "$K/settings.local.json" ]
-    cmp "$P/settings.local.json" "$HOME/personal.orig.json"
+    [ ! -e "$P/agents" ] && [ ! -e "$K/settings.json" ]
+    cmp "$P/settings.json" "$HOME/personal.orig.json"
 }
 
 @test "--only rejects an unknown kind" {
@@ -224,9 +224,9 @@ PY
     assert_success
     [ ! -L "$P/skills/x" ] && [ ! -L "$P/agents/y.md" ] && [ ! -L "$K/skills/x" ]
     [ -d "$P/skills/realdir" ] && [ -L "$P/skills/other" ]
-    run hook_cmds "$P/settings.local.json"
+    run hook_cmds "$P/settings.json"
     assert_output "Stop||mine.sh"
-    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["model"], d["statusLine"]["command"])' "$P/settings.local.json"
+    run python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["model"], d["statusLine"]["command"])' "$P/settings.json"
     assert_output "opus my-hud"
 }
 
@@ -235,7 +235,7 @@ PY
     ca unsync --only agents
     assert_success
     [ ! -L "$P/agents/y.md" ] && [ -L "$P/skills/x" ]
-    run hook_cmds "$P/settings.local.json"
+    run hook_cmds "$P/settings.json"
     assert_line "SessionStart||$EXT_SESSION"
 }
 
@@ -375,17 +375,17 @@ PY
     ca sync
     assert_success
     assert_output --partial "pruned=1"
-    run hook_cmds "$P/settings.local.json"
+    run hook_cmds "$P/settings.json"
     assert_line "SessionStart||$EXT_SESSION"
     ca sync --apply
     assert_success
     local a
     for a in "$P" "$K"; do
-        run hook_cmds "$a/settings.local.json"
+        run hook_cmds "$a/settings.json"
         refute_output --partial "ext-session"
         assert_line "PreToolUse|Write|Edit|$EXT_PRE"
     done
-    run hook_cmds "$P/settings.local.json"
+    run hook_cmds "$P/settings.json"
     assert_line "Stop||mine.sh"
 }
 
@@ -405,17 +405,17 @@ PY
 @test "(b) a manual hook not in the manifest survives unsync even when ~/.claude has the same command" {
     ca sync --apply
     assert_success
-    add_hook "$P/settings.local.json" Notification "manual.sh"
+    add_hook "$P/settings.json" Notification "manual.sh"
     add_hook "$SRC/settings.json" Notification "manual.sh"
     ca sync --apply
     assert_success
     ca unsync
     assert_success
-    run hook_cmds "$P/settings.local.json"
+    run hook_cmds "$P/settings.json"
     assert_line "Notification||manual.sh"
     refute_output --partial "ext-session"
     # In work, sync added it, so unsync takes it back.
-    run hook_cmds "$K/settings.local.json"
+    run hook_cmds "$K/settings.json"
     refute_output --partial "manual.sh"
 }
 
@@ -434,7 +434,7 @@ PY
     for a in "$P" "$K"; do
         [ ! -L "$a/skills/gsd-plan" ] && [ ! -L "$a/agents/gsd-exec.md" ]
         [ -L "$a/skills/x" ] && [ -L "$a/agents/y.md" ]
-        run hook_cmds "$a/settings.local.json"
+        run hook_cmds "$a/settings.json"
         refute_output --partial "gsd-check-update"
         assert_line "SessionStart||$EXT_SESSION"
     done
@@ -443,7 +443,7 @@ PY
     assert_success
     assert_output --partial "personal: linked=2"
     [ -L "$P/skills/gsd-plan" ]
-    run hook_cmds "$P/settings.local.json"
+    run hook_cmds "$P/settings.json"
     assert_line "SessionStart||$gsd"
 }
 
@@ -486,7 +486,7 @@ PY
     rm -f "$SRC/settings.json"
     ca sync --apply
     assert_success
-    run hook_cmds "$P/settings.local.json"
+    run hook_cmds "$P/settings.json"
     assert_output "Stop||mine.sh"
 }
 
@@ -511,11 +511,89 @@ PY
     ca sync --apply
     assert_success
     rm -f "$P/$MF" "$K/$MF"
+    # That sync wrote settings.local.json; settings.json hooks are the user's own.
+    add_hook "$P/settings.local.json" SessionStart "$EXT_SESSION"
+    add_hook "$P/settings.local.json" Stop "local-mine.sh"
     ca unsync
     assert_success
     [ ! -L "$P/skills/x" ] && [ ! -L "$K/agents/y.md" ]
     run hook_cmds "$P/settings.local.json"
+    assert_output "Stop||local-mine.sh"
+    run hook_cmds "$P/settings.json"
+    assert_line "SessionStart||$EXT_SESSION"
+}
+
+# old_sync <account dir> — the state a pre-#2630 sync left: hooks recorded but
+# written to settings.local.json, which Claude Code does not read.
+old_sync() {
+    add_hook "$1/settings.local.json" SessionStart "$EXT_SESSION"
+    add_hook "$1/settings.local.json" Stop "local-mine.sh"
+    printf '{"hooks": [["SessionStart", "", "%s"]]}\n' "${EXT_SESSION//\"/\\\"}" >"$1/$MF"
+}
+
+@test "sync --apply moves hooks an older sync put in settings.local.json (#2630)" {
+    old_sync "$P"
+    ca sync --apply --only hooks
+    assert_success
+    run hook_cmds "$P/settings.json"
+    assert_line "SessionStart||$EXT_SESSION"
+    run hook_cmds "$P/settings.local.json"
+    assert_output "Stop||local-mine.sh"
+    ca unsync --only hooks
+    assert_success
+    run hook_cmds "$P/settings.json"
     assert_output "Stop||mine.sh"
+}
+
+@test "a hook the user already had in settings.json is not claimed by the move (#2630)" {
+    old_sync "$P"
+    add_hook "$P/settings.json" SessionStart "$EXT_SESSION"
+    ca sync --apply --only hooks
+    assert_success
+    ca unsync --only hooks
+    assert_success
+    run hook_cmds "$P/settings.json"
+    assert_line "SessionStart||$EXT_SESSION"
+    refute_output --partial "ext-guard"
+}
+
+@test "setup keeps synced hooks in the accounts and in ~/.claude (#2630)" {
+    ca sync --apply --only hooks
+    assert_success
+    add_hook "$P/settings.json" Notification "by-hand.sh"
+    local d copy="_claude_ensure_settings_copy '$DOTFILES_ROOT/claude/settings.json'"
+    for d in "$P" "$SRC"; do
+        run_in_bash "$copy '$d/settings.json'"
+        assert_success
+        run hook_cmds "$d/settings.json"
+        assert_line "PreToolUse|Write|Edit|$EXT_PRE"
+        assert_line "SessionStart||$EXT_SESSION"
+        assert_line --partial "post-bash-dispatch"
+        # Not recorded: setup still resets it to the SSOT.
+        refute_output --partial "by-hand.sh"
+        [ "$(grep -c ext-guard "$d/settings.json")" -eq 1 ]
+        run_in_bash "$copy '$d/settings.json'"
+        assert_output --partial "up to date"
+    done
+    # Nothing pending afterwards, and unsync still takes them back.
+    ca sync --only hooks
+    assert_output --partial "personal: linked=0 skipped=0 conflict=0 plugin-dup=0 hooks=0 pruned=0"
+    ca unsync --only hooks
+    run hook_cmds "$P/settings.json"
+    refute_output --partial "ext-"
+}
+
+@test "a recorded hook the SSOT adopted stays in settings.json when its record is dropped (#2630)" {
+    local cmd
+    cmd="$(jq -r '.hooks.Stop[0].hooks[0].command' "$DOTFILES_ROOT/claude/settings.json")"
+    cp "$DOTFILES_ROOT/claude/settings.json" "$P/settings.json"
+    jq -n --arg c "$cmd" '{hooks: [["Stop", "", $c]]}' >"$P/$MF"
+    ca sync --apply --only hooks
+    assert_success
+    run hook_cmds "$P/settings.json"
+    assert_line "Stop||$cmd"
+    run cat "$P/$MF"
+    refute_output --partial "gh_issue_flow_stop_guard"
 }
 
 @test "--help documents sync and unsync" {
@@ -539,7 +617,7 @@ PY
     [ "$(readlink "$K/skills/x")" = "$SRC/skills/x" ]
     [ "$(readlink "$K/agents/y.md")" = "$SRC/agents/y.md" ]
     [ ! -e "$K/skills/wsk" ]
-    run hook_cmds "$K/settings.local.json"
+    run hook_cmds "$K/settings.json"
     assert_line "PreToolUse|Write|Edit|$EXT_PRE"
     run env WORKSPACE_ROOT="$WS" CLAUDE_ENABLED_ACCOUNTS="personal work" zsh -f -c "$body" zsh --apply
     assert_success
@@ -588,8 +666,8 @@ seed_rules() {
     ca sync --apply --only rules
     assert_success
     [ -L "$P/rules/a.md" ]
-    [ ! -e "$P/skills" ] && [ ! -e "$P/agents" ] && [ ! -e "$K/settings.local.json" ]
-    cmp "$P/settings.local.json" "$HOME/personal.orig.json"
+    [ ! -e "$P/skills" ] && [ ! -e "$P/agents" ] && [ ! -e "$K/settings.json" ]
+    cmp "$P/settings.json" "$HOME/personal.orig.json"
 }
 
 @test "rules: a real file in the account rules/ is kept as a conflict" {

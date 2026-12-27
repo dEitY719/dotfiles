@@ -343,6 +343,30 @@ _settings_copy() {
     [ "$(jq -r '.model' "$HOME/.claude-personal/settings.local.json")" = "haiku" ]
 }
 
+@test "bash: _claude_ensure_settings_copy keeps a settings.json symlink when the model merge fails (#2630)" {
+    mkdir -p "$HOME/.claude-personal" "$HOME/ssot"
+    printf '{broken' > "$HOME/ssot/settings.json"
+    ln -s "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
+    printf '{"model":"opus"}\n' > "$HOME/.claude-personal/settings.local.json"
+
+    run_in_bash "_claude_ensure_settings_copy '$HOME/ssot/settings.json' '$HOME/.claude-personal/settings.json'"
+    assert_failure
+    [ -e "$HOME/.claude-personal/settings.json" ]
+    [ "$(jq -r '.model' "$HOME/.claude-personal/settings.local.json")" = "opus" ]
+}
+
+@test "bash: _claude_ensure_settings_copy takes no model or plugin through a settings.json symlink (#2630)" {
+    mkdir -p "$HOME/.claude-personal"
+    printf '{"model":"opus","enabledPlugins":{"stale@mp":true}}\n' > "$HOME/old-ssot.json"
+    ln -s "$HOME/old-ssot.json" "$HOME/.claude-personal/settings.json"
+
+    _settings_copy
+    assert_output --partial "rc=0"
+    [ ! -L "$HOME/.claude-personal/settings.json" ]
+    cmp -s "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
+    [ "$(jq -r '.model' "$HOME/old-ssot.json")" = "opus" ]
+}
+
 @test "bash: _claude_ensure_settings_copy removes a dangling settings.local.json symlink (#940)" {
     mkdir -p "$HOME/.claude-personal"
     ln -s "/tmp/torn-down-worktree-DOES-NOT-EXIST/claude/settings.local.json" \
@@ -641,12 +665,13 @@ _internal_apikeyhelper_home() {
     assert_success
 }
 
-@test "bash: #2116 internal + settings.local.json apiKeyHelper -> logged in" {
+# Claude Code does not read settings.local.json in the account dir (#2493, #2630).
+@test "bash: internal + apiKeyHelper only in settings.local.json -> NOT logged in" {
     echo "internal" > "$HOME/.dotfiles-setup-mode"
     mkdir -p "$HOME/.claude"
     printf '{"apiKeyHelper":"/opt/gw/api-key-helper"}\n' > "$HOME/.claude/settings.local.json"
-    run_in_bash '_claude_account_logged_in "$HOME/.claude"'
-    assert_success
+    run_in_bash 'unset ANTHROPIC_API_KEY; _claude_account_logged_in "$HOME/.claude"'
+    assert_failure
 }
 
 @test "bash: #2116 internal + ANTHROPIC_API_KEY -> logged in" {

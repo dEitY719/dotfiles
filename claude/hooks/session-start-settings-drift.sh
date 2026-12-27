@@ -135,7 +135,24 @@ fi
 # stays distinguishable from "SSOT defines it as {}" — the heal path needs that
 # distinction to avoid deleting a live value it has no replacement for.
 ssot_hooks=$(jq -S -c '.hooks // {}' "$SSOT" 2>/dev/null) || exit 0
-live_hooks=$(jq -S -c '.hooks // {}' "$LIVE" 2>/dev/null) || exit 0
+# Hooks `claude-accounts sync` recorded in its manifest are expected in the live
+# file on top of the SSOT, so they are left out of the comparison (#2630). Same
+# reading rule as _claude_sync_recorded_hooks: ~/.claude is sync's source and has
+# no manifest of its own, so every account's record counts there.
+_live_dir="${LIVE%/*}"
+if [ "$_live_dir" = "$HOME/.claude" ]; then
+	_synced=$(cat "$HOME"/.claude-*/.claude-accounts-sync.json 2>/dev/null | jq -cs '[.[] | .hooks // [] | .[]]' 2>/dev/null)
+else
+	_synced=$(cat "$_live_dir/.claude-accounts-sync.json" 2>/dev/null | jq -cs '[.[] | .hooks // [] | .[]]' 2>/dev/null)
+fi
+live_hooks=$(jq -S -c --argjson rec "${_synced:-[]}" --argjson ssot "$ssot_hooks" '
+	($rec - [$ssot | to_entries[] | .key as $e | .value[] | (.matcher // "") as $m | .hooks[]? | [$e, $m, .command]]) as $skip
+	| (.hooks // {})
+	| if $skip == [] then . else with_entries(.key as $e
+		| .value |= map((.matcher // "") as $m
+			| .hooks = [(.hooks // [])[] | select([$e, $m, .command] as $k | any($skip[]; . == $k) | not)]
+			| select(.hooks != []))
+		| select(.value != [])) end' "$LIVE" 2>/dev/null) || exit 0
 ssot_statusline=$(jq -S -c '.statusLine // null' "$SSOT" 2>/dev/null) || exit 0
 live_statusline=$(jq -S -c '.statusLine // null' "$LIVE" 2>/dev/null) || exit 0
 # `.env.CLAUDE_CODE_PLUGIN_DIRS` (#2502): retired — the SSOT no longer ships
