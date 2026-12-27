@@ -28,7 +28,7 @@ if ! command -v _claude_ws_roots >/dev/null 2>&1; then
 fi
 unset _casy_sc
 
-# _claude_sync_py <plan|merge|remove> <dst settings.local.json> <manifest> —
+# _claude_sync_py <plan|merge|remove> <dst settings.json> <manifest> —
 # prints "<count> <pruned>"; empty stdout means it could not answer
 # (shell-vs-python.md). --match "$_cs_match" when a name filter is set.
 _claude_sync_py() {
@@ -251,8 +251,10 @@ CUK_LINKS
     return 0
 }
 
-# _claude_sync_hooks <plan|merge|remove> <dst settings.local.json> — counts into
-# _cs_hooks. settings.json is never written: setup overwrites it from the SSOT.
+# _claude_sync_hooks <plan|merge|remove> <dst settings.json> — counts into
+# _cs_hooks. The account's settings.json is the only user-level file Claude Code
+# reads; _claude_ensure_settings_copy keeps the recorded hooks when setup
+# refreshes it from the SSOT (#2630).
 # A missing ~/.claude/settings.json reads as no external hooks, so recorded
 # hooks are still pruned or removed.
 _claude_sync_hooks() {
@@ -355,11 +357,11 @@ _claude_sync_run() {
         case "$3" in
             *" hooks "*)
                 if [ "$1" = unsync ]; then
-                    _claude_sync_hooks remove "$_cs_cdir/settings.local.json"
+                    _claude_sync_hooks remove "$_cs_cdir/settings.json"
                 elif [ "$2" = apply ]; then
-                    _claude_sync_hooks merge "$_cs_cdir/settings.local.json"
+                    _claude_sync_hooks merge "$_cs_cdir/settings.json"
                 else
-                    _claude_sync_hooks plan "$_cs_cdir/settings.local.json"
+                    _claude_sync_hooks plan "$_cs_cdir/settings.json"
                 fi
                 ;;
         esac

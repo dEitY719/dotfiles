@@ -896,7 +896,7 @@ _company_https() {
     mkdir -p "$CLAUDE_SHARED_PLUGINS_DIR" "$TEST_TEMP_HOME/.claude-work" "$TEST_TEMP_HOME/.claude-work1"
     _store understand-anything -- understand-anything@understand-anything
     cp "$STORE"/*.json "$CLAUDE_SHARED_PLUGINS_DIR/"
-    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/.claude-work/settings.local.json"
+    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/.claude-work/settings.json"
     cat >"$FAKEBIN/claude" <<'SH'
 #!/bin/bash
 printf '%s %s\n' "$CLAUDE_CONFIG_DIR" "$*" >>"$CLAUDE_CALLS"
@@ -952,24 +952,29 @@ SH
     [ ! -s "$CLAUDE_CALLS" ]
 }
 
-@test "restore clears a local disabled override after installing" {
-    _fake_claude
-    _store understand-anything --
-    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/.claude-personal/settings.local.json"
-    run "$PLUGDIR/restore.sh"
-    assert_success
-    jq -e '.enabledPlugins["understand-anything@understand-anything"] == true' "$TEST_TEMP_HOME/.claude-personal/settings.local.json"
-}
-
-@test "restore preserves a symlinked local settings override" {
+# Claude Code does not read settings.local.json in the account dir (#2493, #2630).
+@test "restore ignores enabledPlugins in the account settings.local.json" {
     _fake_claude
     _store understand-anything -- understand-anything@understand-anything
-    echo '{"enabledPlugins":{"understand-anything@understand-anything":false}}' >"$TEST_TEMP_HOME/local-settings.json"
-    ln -s "$TEST_TEMP_HOME/local-settings.json" "$TEST_TEMP_HOME/.claude-personal/settings.local.json"
+    local id='understand-anything@understand-anything' acct="$TEST_TEMP_HOME/.claude-personal"
+    printf '{"enabledPlugins":{"%s":true}}\n' "$id" >"$acct/settings.json"
+    printf '{"enabledPlugins":{"%s":false}}\n' "$id" >"$acct/settings.local.json"
+    cp "$acct/settings.local.json" "$TEST_TEMP_HOME/local.orig"
+    run "$PLUGDIR/restore.sh" --check
+    assert_success
+    refute_output --partial 'plugin disabled'
+
+    printf '{"enabledPlugins":{"%s":false}}\n' "$id" >"$acct/settings.json"
+    printf '{"enabledPlugins":{"%s":true}}\n' "$id" >"$acct/settings.local.json"
+    run "$PLUGDIR/restore.sh" --check
+    assert_failure 1
+    assert_output --partial "WARN: plugin disabled: $id"
+
+    cp "$TEST_TEMP_HOME/local.orig" "$acct/settings.local.json"
     run "$PLUGDIR/restore.sh"
     assert_success
-    [ -L "$TEST_TEMP_HOME/.claude-personal/settings.local.json" ]
-    jq -e '.enabledPlugins["understand-anything@understand-anything"] == true' "$TEST_TEMP_HOME/local-settings.json"
+    assert_output --partial 'Enabled: 1'
+    cmp "$acct/settings.local.json" "$TEST_TEMP_HOME/local.orig"
 }
 
 # setup.sh's settings copy, then restore.sh — the two skills-sync --restore steps

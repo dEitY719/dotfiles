@@ -4493,14 +4493,14 @@ _make_gh_flow_checkout() {
     _assert_logged "agent prompt iw-dotfiles-issue-11 /issue-af07 11"
 }
 
-@test "avatar_issue_watcher: settings.local.json disabling the plugin falls through to the flat copy" {
-    _make_gh_flow_checkout
+# Claude Code does not read settings.local.json in the account dir (#2493, #2630).
+@test "avatar_issue_watcher: settings.local.json does not disable an enabled plugin" {
     printf '{"enabledPlugins":{"gh-flow@test":true}}\n' >"${HOME}/.claude-personal/settings.json"
     printf '{"enabledPlugins":{"gh-flow@test":false}}\n' >"${HOME}/.claude-personal/settings.local.json"
     _write_skill "${HOME}/.claude-personal" issue-af07 "${_AF_FRONTMATTER}"
     _run_tick
     assert_success
-    _assert_logged "agent prompt iw-dotfiles-issue-11 /issue-af07 11"
+    _assert_logged "agent prompt iw-dotfiles-issue-11 /gh-flow:wave 11"
 }
 
 @test "avatar_issue_watcher: a disabled plugin with no flat copy dispatches nothing" {

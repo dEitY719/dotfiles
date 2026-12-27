@@ -1829,10 +1829,8 @@ _iw_resolve_flow_command() {
         "${_cfg}/plugins/installed_plugins.json" 2>/dev/null); do
         # Only an explicit `false` disables: a missing settings.json or entry
         # leaves an installed plugin enabled, which is claude's own default.
-        # settings.local.json overrides settings.json (claude merges them, local
-        # wins), so the last file that mentions the plugin decides.
-        _on=$(cat "${_cfg}/settings.json" "${_cfg}/settings.local.json" 2>/dev/null |
-            jq -rs --arg k "${_key}" 'map(select((.enabledPlugins // {}) | has($k)) | .enabledPlugins[$k]) | last' 2>/dev/null)
+        # Claude Code does not read settings.local.json in the account dir (#2630).
+        _on=$(jq -r --arg k "${_key}" '(.enabledPlugins // {})[$k]' "${_cfg}/settings.json" 2>/dev/null)
         if [ "${_on}" != "false" ]; then
             printf '/gh-flow:wave'
             return 0

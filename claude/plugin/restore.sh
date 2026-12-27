@@ -458,34 +458,17 @@ _load_store() {
 }
 
 # Load enabled state per account; malformed settings must not trigger mass writes.
+# Only settings.json counts: Claude Code does not read settings.local.json in
+# the account dir (#2630).
 _load_enabled() {
-	local f data='{}'
-	for f in "$CLAUDE_CONFIG_DIR/settings.json" "$CLAUDE_CONFIG_DIR/settings.local.json"; do
-		[ -e "$f" ] || continue
-		if ! jq -se 'length == 1 and (.[0] | type == "object" and ((.enabledPlugins // {}) | type == "object"))' "$f" >/dev/null 2>&1; then
-			ux_error "계정 설정 파일을 읽을 수 없음: $f"
-			return 1
-		fi
-		data=$(jq -cn --argjson a "$data" --slurpfile b "$f" '$a * ($b[0].enabledPlugins // {})')
-	done
-	ENABLED_PLS=$(jq -r 'to_entries[] | select(.value == true) | .key' <<<"$data")
-}
-
-# A local override wins over user settings. Update only an existing override.
-_enable_local_override() {
-	local f="$CLAUDE_CONFIG_DIR/settings.local.json" tmp
-	[ -f "$f" ] || return 0
-	# Atomic replacement must target the linked file, not replace the symlink.
-	if [ -L "$f" ]; then
-		f=$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$f") || return 1
+	local f="$CLAUDE_CONFIG_DIR/settings.json"
+	ENABLED_PLS=""
+	[ -e "$f" ] || return 0
+	if ! jq -se 'length == 1 and (.[0] | type == "object" and ((.enabledPlugins // {}) | type == "object"))' "$f" >/dev/null 2>&1; then
+		ux_error "계정 설정 파일을 읽을 수 없음: $f"
+		return 1
 	fi
-	jq -e --arg id "$1" '(.enabledPlugins // {}) | has($id)' "$f" >/dev/null || return 0
-	tmp=$(mktemp "${f}.XXXXXX") || return 1
-	if cp -p "$f" "$tmp" && jq --arg id "$1" '.enabledPlugins[$id] = true' "$f" >"$tmp" && mv "$tmp" "$f"; then
-		return 0
-	fi
-	rm -f -- "$tmp"
-	return 1
+	ENABLED_PLS=$(jq -r '(.enabledPlugins // {}) | to_entries[] | select(.value == true) | .key' "$f")
 }
 
 # _check_tombstoned <kind> <store-list> <expected-list> <untombstoned-list> —
@@ -610,7 +593,7 @@ EOF
 		if _in_list "$plugin" "$STORE_PLS"; then
 			PRESENT=$((PRESENT + 1))
 			if ! _in_list "$plugin" "$ENABLED_PLS"; then
-				if [ "$DRY_RUN" -eq 1 ] || { _claude_run out claude plugin enable "$plugin" --scope user && _enable_local_override "$plugin"; }; then
+				if [ "$DRY_RUN" -eq 1 ] || _claude_run out claude plugin enable "$plugin" --scope user; then
 					ux_success "  enable: ${plugin}${ACCT_TAG}"
 					PL_ENABLED=$((PL_ENABLED + 1))
 					ENABLED_PLS="${ENABLED_PLS}"$'\n'"${plugin}"
@@ -630,9 +613,6 @@ EOF
 			ux_success "  install: ${plugin}${ACCT_TAG}"
 			PL_INSTALLED=$((PL_INSTALLED + 1))
 			DRY_PLS="${DRY_PLS}${plugin}"$'\n'
-			if [ "$DRY_RUN" -eq 0 ] && ! _enable_local_override "$plugin"; then
-				_fail_transient "enable local override ${plugin}${ACCT_TAG} — 계속 진행" "$plugin"
-			fi
 		elif [ "$(_failure_kind "$out")" = permanent ]; then
 			repo=$(printf '%s' "$mp_json" | jq -r --arg k "${plugin##*@}" '.[$k] // empty')
 			if [ "$label" != "사내 전용" ]; then
