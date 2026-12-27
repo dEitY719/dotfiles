@@ -5,8 +5,9 @@
 #
 # Source-only, no interactive guard: loaded by tools/custom/gcp_scan.sh (the
 # `gcp scan` executable, #2155) and by tests/bats/functions/gcp.bats through it.
-# Function definitions only; gcp_scan.sh sources init.sh first, so ux_* always exists. Split out of functions/gcp_scan.sh, whose FILE RULE
-# still holds here: every cp/rm/mv call site keeps its `command ` prefix (#1663).
+# Function definitions only; gcp_scan.sh sources init.sh first, so ux_* always
+# exists. Split out of functions/gcp_scan.sh, whose FILE RULE still holds here:
+# every cp/rm/mv call site keeps its `command ` prefix (#1663).
 
 _gcp_scan_run() {
     # zsh compatibility: emulate POSIX sh to ensure consistent behavior
@@ -106,7 +107,6 @@ _gcp_scan_run() {
         return 0
     fi
 
-    # Use ux_header if available
     ux_header "Scanning for missing commits from '$source' in '$base'..."
 
     # Verify branches exist
@@ -480,7 +480,13 @@ EOF
         if [ "$noop_count" -gt 0 ]; then
             ux_bullet "${UX_MUTED-}Already in HEAD (no-op): $noop_count${UX_RESET-}"
         fi
-        ux_success "All matching commits are already applied to '$base'. Nothing to do."
+        # These three were skipped as unpickable, not because base has them.
+        local _manual_count=$((dep_missing_count + conflict_count + deferred_cached_count))
+        if [ "$_manual_count" -gt 0 ]; then
+            ux_warning "Nothing to cherry-pick, but $_manual_count skipped commit(s) are not in '$base' — resolve them manually."
+        else
+            ux_success "All matching commits are already applied to '$base'. Nothing to do."
+        fi
         return 0
     fi
 
@@ -548,7 +554,9 @@ EOF
     # execution loop's own untracked cleanup below safe — it can only assume
     # "any untracked file present after a rollback came from the failed
     # cherry-pick" because this gate already proved none pre-existed.
-    if [ -n "$(git status --porcelain)" ]; then
+    # --untracked-files is explicit: status.showUntrackedFiles=no would hide
+    # them from this gate and let that cleanup delete them.
+    if [ -n "$(git status --porcelain --untracked-files=normal)" ]; then
         ux_error "Working tree is dirty — cherry-pick execution refuses to start."
         ux_error "Run 'git stash push -u' first, then re-run this scan."
         if [ $_xtrace_set -eq 1 ]; then

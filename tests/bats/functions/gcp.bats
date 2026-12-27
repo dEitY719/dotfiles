@@ -2344,6 +2344,8 @@ FIXTURE
     # from a failed pick. `git status --porcelain` covers it.
     run_in_bash "
         $(_gcp1647_make_repo)
+        # This setting hides untracked files from a bare \`status --porcelain\`.
+        git config status.showUntrackedFiles no
         echo scratch > untracked.txt
         printf 'y\n' | _gcp_scan main source
         echo \"scan_rc=\$?\"
@@ -2622,12 +2624,33 @@ FIXTURE
 }
 
 @test "scan #2336: status output goes through ux_lib, never raw echo/printf" {
-    # A captured value (`x=$(echo ... | wc -l)`) is data, not output, so only a
-    # line that STARTS with echo/printf counts.
+    # A captured value (`x=$(echo ... | wc -l)`) is data, not output, so only
+    # echo/printf in statement position counts (`(` is deliberately not one).
     local src="${DOTFILES_ROOT}/shell-common/tools/custom/lib/gcp_scan_run.sh"
     [ -f "$src" ] || fail "guard cannot run — source not found: $src"
-    run grep -nE '^[[:space:]]*(echo|printf)[[:space:]]' "$src"
+    run grep -nE '(^|[;&|){]|[[:space:]](then|else|do))[[:space:]]*(echo|printf)[[:space:]]' "$src"
     assert_failure 1
+}
+
+@test "scan #2336: all-conflict scan does not claim the commits are already applied" {
+    run_in_bash '
+        repo="$(mktemp -d "${TMPDIR:-/tmp}/gcp_test.XXXXXX")"
+        trap "rm -rf $repo" EXIT
+        cd "$repo" || exit 1
+        export GIT_AUTHOR_NAME="Test" GIT_AUTHOR_EMAIL="t@t" \
+               GIT_COMMITTER_NAME="Test" GIT_COMMITTER_EMAIL="t@t"
+        git init -q -b main
+        echo init > a.txt && git add a.txt && git commit -qm "init"
+        git checkout -q -b source
+        echo theirs > a.txt && git commit -qam "feat: theirs"
+        git checkout -q main
+        echo ours > a.txt && git commit -qam "main: ours"
+        _gcp_scan main source
+    '
+    assert_success
+    assert_output --partial "Content-conflict (skipped): 1"
+    assert_output --partial "resolve them manually"
+    refute_output --partial "already applied to"
 }
 
 # ---------------------------------------------------------------------------
