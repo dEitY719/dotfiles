@@ -31,7 +31,8 @@ marketplace repo 로 분리됐다. 등록은 `claude/plugin/{marketplaces,plugin
 
 - `settings.json` — tracked SSOT 이지만 각 계정 dir 에는 **실파일 복사**(#940, symlink 아님 — `/model`
   write-through 오염 방지). 사내 PC(internal)는 `gateway-cli setup` 이 그 파일을 소유한다.
-- 개인 override 슬롯: 계정 dir 의 `settings.local.json`(gitignored, native merge, local 승).
+- 개인 `model` 은 계정 dir 의 `settings.json` 에 있고 setup 이 보존한다. 계정 dir 의 `settings.local.json` 은 Claude Code 가
+  읽지 않으며 `env` 만 `claude-yolo` 래퍼가 export 한다. 읽히는 것은 프로젝트 `<repo>/.claude/settings.local.json` 뿐이다 (#2493).
 - 계정 라우팅: 외부 PC = 멀티 계정 `~/.claude-<acct>/`, 사내 PC = 단일 `~/.claude/`
   (`~/.dotfiles-setup-mode` 가 `internal` 이면 `claude_yolo` 가 강제, #571).
 - symlink: `statusline-command.sh`, `docs/`, `plugins -> ~/.claude-shared/plugins`, `CLAUDE.md`(글로벌 지침),

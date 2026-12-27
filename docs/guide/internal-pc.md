@@ -41,8 +41,8 @@
    오염 없음. 재설치하거나 두 번째 사내 PC 를 셋업할 때도 같다.
 
 아래 "사내 게이트웨이 env 블록 추가" 는 별개 파일(`settings.local.json`) 경로다 —
-gateway-cli 가 쓴 `settings.json` 값을 개인적으로 덮을 때 쓰며 native merge 에서 local 이
-이긴다 (`claude/AGENTS.md`). gateway-cli 를 대체하는 절차가 아니다.
+Claude Code 는 계정 dir 의 이 파일을 읽지 않고, `claude-yolo` 래퍼만 `env` 블록을 export 한다
+(`claude/AGENTS.md`, #2493). gateway-cli 를 대체하는 절차가 아니다.
 
 ## 사내 게이트웨이 env 블록 추가
 
@@ -70,15 +70,13 @@ $EDITOR claude/settings.local.json
 
 ## env 블록은 어떻게 claude 프로세스에 도달하는가
 
-두 경로가 동시에 활성화돼 있다 — defense-in-depth:
+경로는 하나다. **`claude_yolo`** (shell-common/tools/integrations/claude.sh) 가
+`~/.claude/settings.local.json` 을 `jq` 로 파싱하여 셸 레벨에서 `export` 한 뒤
+`command claude` 를 실행한다. Claude Code 본체는 계정 dir 의 `settings.local.json` 을
+읽지 않으므로 (#2493, 프로젝트 `<repo>/.claude/settings.local.json` 만 읽는다) 래퍼 없이
+실행한 `claude` 에는 이 `env` 블록이 적용되지 않는다.
 
-1. **Claude Code 본체**가 `~/.claude/settings.local.json` 의 `env` 블록을 읽어 자기
-   서브프로세스에 주입. 정상 동작 시 이 경로만으로 충분.
-2. **`claude_yolo`** (shell-common/tools/integrations/claude.sh) 가 같은 파일을
-   `jq` 로 파싱하여 셸 레벨에서 `export` 한 뒤 `command claude` 실행. Claude Code
-   특정 버전이 (1) 경로를 무시하더라도 `claude-yolo` 는 게이트웨이로 정상 연결된다.
-
-(2) 경로는 `_claude_yolo_export_settings_env` 헬퍼가 담당하며, jq 미설치 / 파일
+이 경로는 `_claude_yolo_export_settings_env` 헬퍼가 담당하며, jq 미설치 / 파일
 부재 / env 블록 부재 / JSON 파싱 실패 모두 silent no-op (회귀 0). 단위
 테스트는 `tests/bats/integrations/claude_accounts.bats` 의 "settings.local.json
 env block exports to shell process" 등.

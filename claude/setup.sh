@@ -18,7 +18,7 @@
 # settings.json symlink 를 만들지 않으며, dotfiles SSOT 의 `.hooks`/
 # `.statusLine` 만 SessionStart 훅(claude/hooks/session-start-settings-drift.sh)
 # 이 사내 모드에서 live 파일에 자동 복구한다. ~/.claude/settings.local.json 은
-# #924 이후 개인 override 의 정식 슬롯이라 본 스크립트는 건드리지 않는다.
+# 개인 env 파일(claude-yolo 만 읽음, #2493)이라 internal 분기는 건드리지 않는다.
 #
 # These files/directories are version-controlled in dotfiles and should
 # be managed via symbolic links for consistency across machines.
@@ -576,7 +576,7 @@ _phase_migrate() {
 # 본 분기(이 스크립트)는 settings.json 을 아예 건드리지 않는다. dotfiles
 # SSOT 의 `.hooks`/`.statusLine` 만 SessionStart 훅(session-start-settings-
 # drift.sh)이 사내 모드에서 live 파일에 자동 복구한다. settings.local.json
-# 은 #924 이후 개인 override 의 정식 슬롯이라 본 분기도 건드리지 않는다.
+# 은 개인 env 파일(claude-yolo 만 읽음, #2493)이라 본 분기도 건드리지 않는다.
 # 단 예외 하나 — 그 드리프트 훅 자신의 `.hooks.SessionStart` 등록이 사라지면
 # `claude/tools/register-drift-hook.sh` 가 그 1건만 되살린다 (F-7b, #1364).
 _phase_provision_internal() {
@@ -726,7 +726,7 @@ _phase_verify() {
         # --- Verify Links (single-account) ---
         # settings.json (multi 전용 행) 은 검증 대상이 아니다 — gateway-cli
         # setup 이 실파일로 쓴다 (2026-08-18~, #687 머지 폐지). settings.local.json
-        # 은 개인 override 슬롯(#924)이라 테이블에 없다 (#584).
+        # 은 개인 env 파일(#2493)이라 테이블에 없다 (#584).
         ux_section "심볼릭 링크 확인 (internal/single-account)"
         # shellcheck disable=SC2088  # 표시용 라벨 — 확장하지 않는다
         _claude_link_verify internal "$HOME/.claude" "~/.claude"
@@ -829,7 +829,7 @@ main() {
     # 이번 실행에서 실제로 수행된 마이그레이션 건수 누적 (#997). 완료 직전
     # _print_change_summary 가 이 값을 변경 요약 라인에 집계한다. 마이그레이션
     # 함수들(statusLine / Stop hook / plugin 경로)은 모두 본 스크립트의 최상위
-    # 셸에서 호출돼 서브셸 없이 값이 전파된다. model 이주(#940)는 sourced
+    # 셸에서 호출돼 서브셸 없이 값이 전파된다. model 이주(#2493)는 sourced
     # claude.sh 의 _claude_ensure_settings_copy 에서 수행되지만 그 함수 역시
     # 계정 루프의 최상위 셸에서 직접 호출되므로 동일하게 이 값에 집계된다 (#1101).
     SETUP_MIGRATIONS=0

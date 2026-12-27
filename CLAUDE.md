@@ -63,16 +63,12 @@ Protected branches: `master`, `release/*` (`main` is NOT protected so `git sync`
 
 **Skills no longer live in this repo (#1680)** — they live in marketplace repos (`claude/plugin/{marketplaces,plugins}.json`), developed in the `dEitY719/skills` monorepo cloned at `~/para/project/skills` (#2533; default `WORKSPACE_ROOT` is its `plugins/`, else the pre-switch `~/para/project/skills`), read as `${WORKSPACE_ROOT}/<repo>/skills/<skill>/SKILL.md`. Enumeration SSOT: `shell-common/lib/skill_sources.sh`. `scripts/setup-skills-ssot.sh` symlink-composes them into Codex / OpenCode / Gemini / agy (own `~/.gemini/config/skills` root, #1731) / Hermes. Claude Code loads them **only as plugins**; `claude/setup.sh` must not flat-compose them into `~/.claude*/skills` (duplicates every skill as an un-namespaced command). Distribution and "skill not visible" diagnosis: `docs/.ssot/skills-distribution.md`.
 
-**Personal overrides (model, env vars)** — `claude/settings.local.json` is gitignored (#924). Create `settings.local.json` in your active Claude config directory for machine-specific settings:
+**Personal overrides (model, env vars)** — Claude Code reads only the project-level `<repo>/.claude/settings.local.json`; it does **not** read `settings.local.json` in the account config dir (`~/.claude/`, `~/.claude-<acct>/`) (#2493).
 
-- Single-account: `~/.claude/settings.local.json`
-- Multi-account: `~/.claude-personal/settings.local.json` (or whichever `$CLAUDE_CONFIG_DIR` is active)
+- **model**: pick it with `/model`. It is written to the account's **real-file** `settings.json` copy (never the repo, #940), and re-running `claude/setup.sh` preserves it while refreshing the rest from the SSOT.
+- **env**: put an `env` block in the account dir's `settings.local.json`. Only the `claude-yolo` wrapper exports it; a plain `claude` run does not see it.
 
-```json
-{ "model": "sonnet" }
-```
-
-Claude Code merges this with `settings.json` natively (local wins). Running `/model` writes into the per-account **real-file** `settings.json` copy — since #940 this no longer dirties the repo. Re-running `claude/setup.sh` refreshes the copy from the SSOT and auto-migrates any `/model`-written `model` key into `settings.local.json`. See `claude/docs/config-files.md` for the full merge/migration behavior.
+See `claude/docs/config-files.md` for the full preservation/migration behavior.
 
 ## Critical Rules
 

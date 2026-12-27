@@ -266,18 +266,81 @@ LOCAL
     cmp -s "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
 }
 
-@test "bash: _claude_ensure_settings_copy migrates a /model-written model key into settings.local.json (#940)" {
+# _settings_copy — run _claude_ensure_settings_copy for the personal account and
+# print the migration counter the setup summary uses.
+_settings_copy() {
+    run_in_bash "SETUP_MIGRATIONS=0; _claude_ensure_settings_copy '${DOTFILES_ROOT}/claude/settings.json' '$HOME/.claude-personal/settings.json'; echo \"rc=\$? migrations=\$SETUP_MIGRATIONS\""
+}
+
+@test "bash: _claude_ensure_settings_copy keeps the /model choice in the live settings.json (#2493)" {
     mkdir -p "$HOME/.claude-personal"
-    # Simulate the post-/model state: real file = SSOT + personal model key.
-    jq '.model = "opus"' "${DOTFILES_ROOT}/claude/settings.json" \
+    # Stale copy (SSOT key missing) + personal model key, next to a local-only plugin (#1070).
+    jq 'del(.hooks) | .model = "opus" | .enabledPlugins["mine@mp"] = true' "${DOTFILES_ROOT}/claude/settings.json" \
         > "$HOME/.claude-personal/settings.json"
 
-    run_in_bash "_claude_ensure_settings_copy '${DOTFILES_ROOT}/claude/settings.json' '$HOME/.claude-personal/settings.json'"
-    assert_success
+    _settings_copy
+    assert_output --partial "rc=0 migrations=0"
 
-    # SSOT wins in settings.json; the model preference survives in local.
-    cmp -s "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
-    [ "$(jq -r '.model' "$HOME/.claude-personal/settings.local.json")" = "opus" ]
+    # SSOT content is refreshed; the model stays where Claude Code reads it.
+    [ "$(jq -S 'del(.model, .enabledPlugins["mine@mp"])' "$HOME/.claude-personal/settings.json")" = \
+        "$(jq -S . "${DOTFILES_ROOT}/claude/settings.json")" ]
+    [ "$(jq -r '.model' "$HOME/.claude-personal/settings.json")" = "opus" ]
+    [ "$(jq -r '.enabledPlugins["mine@mp"]' "$HOME/.claude-personal/settings.json")" = "true" ]
+    [ ! -e "$HOME/.claude-personal/settings.local.json" ]
+
+    _settings_copy
+    assert_output --partial "up to date"
+}
+
+@test "bash: _claude_ensure_settings_copy moves a settings.local.json model into settings.json once (#2493)" {
+    mkdir -p "$HOME/.claude-personal"
+    _live="$HOME/.claude-personal/settings.json"
+    _local="$HOME/.claude-personal/settings.local.json"
+    for _case in missing symlink same; do
+        rm -f "$_live"
+        case "$_case" in
+        symlink) ln -s "${DOTFILES_ROOT}/claude/settings.json" "$_live" ;;
+        same) cp "${DOTFILES_ROOT}/claude/settings.json" "$_live" ;;
+        esac
+        printf '{"model":"opus","env":{"A":"b"}}\n' > "$_local"
+        chmod 600 "$_local"
+
+        _settings_copy
+        assert_output --partial "rc=0 migrations=1"
+        [ ! -L "$_live" ]
+        [ "$(jq -r '.model' "$_live")" = "opus" ]
+        [ "$(jq -c . "$_local")" = '{"env":{"A":"b"}}' ]
+        [ "$(stat -c %a "$_local")" = "600" ]
+    done
+
+    # A later `/model default` (key removed) is not undone by the next setup.
+    jq 'del(.model)' "$_live" > "$_live.new" && mv "$_live.new" "$_live"
+    _settings_copy
+    assert_output --partial "migrations=0"
+    [ "$(jq 'has("model")' "$_live")" = "false" ]
+}
+
+@test "bash: _claude_ensure_settings_copy lets the live model win over settings.local.json (#2493)" {
+    mkdir -p "$HOME/.claude-personal"
+    printf '{"model":"opus"}\n' > "$HOME/.claude-personal/settings.json"
+    printf '{"model":"haiku"}\n' > "$HOME/.claude-personal/settings.local.json"
+
+    _settings_copy
+    assert_output --partial "rc=0 migrations=1"
+    [ "$(jq -r '.model' "$HOME/.claude-personal/settings.json")" = "opus" ]
+    [ "$(jq -c . "$HOME/.claude-personal/settings.local.json")" = '{}' ]
+}
+
+@test "bash: _claude_ensure_settings_copy keeps both files when the model merge fails (#2493)" {
+    mkdir -p "$HOME/.claude-personal" "$HOME/ssot"
+    printf '{broken' > "$HOME/ssot/settings.json"
+    printf '{"model":"opus"}\n' > "$HOME/.claude-personal/settings.json"
+    printf '{"model":"haiku"}\n' > "$HOME/.claude-personal/settings.local.json"
+
+    run_in_bash "_claude_ensure_settings_copy '$HOME/ssot/settings.json' '$HOME/.claude-personal/settings.json'"
+    assert_failure
+    [ "$(jq -r '.model' "$HOME/.claude-personal/settings.json")" = "opus" ]
+    [ "$(jq -r '.model' "$HOME/.claude-personal/settings.local.json")" = "haiku" ]
 }
 
 @test "bash: _claude_ensure_settings_copy removes a dangling settings.local.json symlink (#940)" {

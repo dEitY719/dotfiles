@@ -118,10 +118,10 @@ _run_setup_with_extra_row() {
 }
 
 @test "#2141: SETUP_MIGRATIONS counted inside the table loop is not lost to a subshell" {
-    # A /model-written key in the live copy is migrated to settings.local.json
-    # by _claude_ensure_settings_copy, which runs inside _claude_link_apply.
+    # A model key in settings.local.json is moved to settings.json (#2493) by
+    # _claude_ensure_settings_copy, which runs inside _claude_link_apply.
     mkdir -p "$HOME/.claude-personal"
-    printf '{ "model": "opus" }\n' >"$HOME/.claude-personal/settings.json"
+    printf '{ "model": "opus" }\n' >"$HOME/.claude-personal/settings.local.json"
     run_in_bash "bash '${DOTFILES_ROOT}/claude/setup.sh'"
     assert_success
     assert_output --partial "요약: 마이그레이션 1건"

@@ -38,11 +38,11 @@ dotfiles 쪽에 남은 배선은 셋이다. (1) `statusline-command.sh` 가 cach
 기존 PC 에 남아 있는 `/etc/sudoers.d/claude-{skills,docs}-mount-*` 파일은 #575 이후로 사용처가 없다. `claude/setup.sh` 실행 시 잔존 파일이 감지되면 수동 삭제 명령을 안내한다.
 
 `settings.json` — **tracked SSOT** (#584). 모든 모드에서 config dir 의 `settings.json` 은 symlink 가 아닌 **실파일**이다. 다만 그 실파일을 *쓰는 주체*가 모드별로 다르다:
-- **외부/공용 PC (멀티 계정)** — dotfiles 소유. `_claude_ensure_settings_copy` 가 SSOT 를 그대로 복사 (#940). 재시드: `./setup.sh`.
+- **외부/공용 PC (멀티 계정)** — dotfiles 소유. `_claude_ensure_settings_copy` 가 SSOT 를 복사하되 계정의 `model`(#2493)과 로컬 전용 `enabledPlugins`(#1070)는 보존 (#940). 재시드: `./setup.sh`.
 - **사내 PC (2026-08-18~)** — **dotfiles 소유 아님**. 조직 LLM Gateway 전환 도구 `gateway-cli setup` 이 이 파일을 직접 쓴다 (`apiKeyHelper` / 자격증명 키 / `cleanupPeriodDays` / `env.*`). 종전의 "SSOT + 오버레이 jq deep-merge" (#687) 는 2026-08-18 폐지, 관련 스크립트는 #2097 에서 삭제 — 한 파일에 writer 가 둘이면 서로를 지우는 왕복이 되기 때문(실제로 gateway-cli 가 `.statusLine` 을 자기 바이너리로 덮어썼다). dotfiles 가 사내 live 파일에 남긴 지분은 둘뿐이다: 아래 `session-start-settings-drift.sh` 의 `.hooks`/`.statusLine` 자동 복구, 그리고 그 훅 **자신의 등록** 1건을 `claude/tools/register-drift-hook.sh` 가 되살리는 F-7b (#1364). 재시드는 `gateway-cli setup` / 점검은 `gateway-cli verify`.
 
-symlink 였던 구 레이아웃은 Claude Code `/model` 이 tracked SSOT 를 write-through 로 오염시켰음 (#924 → #940). 기존 실파일의 개인 `model` 키는 setup 재실행 시 `settings.local.json` 으로 자동 이주.
-`~/.claude/settings.local.json` — out-of-repo, gitignored, 개인 override 의 정식 슬롯 (#924). Claude Code 가 settings.json 과 native merge 하며 local 이 이긴다. 사내 PC 에서 gateway-cli 가 쓴 키를 개인적으로 덮고 싶을 때도 여기를 쓴다 (live `settings.json` 직접 편집 금지 — gateway-cli 재실행에 지워진다).
+symlink 였던 구 레이아웃은 Claude Code `/model` 이 tracked SSOT 를 write-through 로 오염시켰음 (#924 → #940). 개인 `model` 키는 계정 dir 의 `settings.json` 에 있고 setup 재실행 뒤에도 유지된다. 예전 setup 이 `settings.local.json` 으로 옮겨 둔 `model` 은 다음 setup 이 `settings.json` 으로 1회 되돌리고 `settings.local.json` 에서 지운다(`settings.json` 에 이미 `model` 이 있으면 그 값이 우선, #2493).
+`~/.claude/settings.local.json`(계정 dir) — out-of-repo 개인 파일. **Claude Code 는 이 파일을 읽지 않는다** (2.1.358 실측, #2493). 읽히는 것은 프로젝트의 `<repo>/.claude/settings.local.json` 뿐이다. 이 파일의 `env` 블록만 `claude-yolo` 래퍼(`_claude_yolo_export_settings_env`)가 셸 환경변수로 export 하므로, 래퍼 없이 실행한 `claude` 에는 적용되지 않는다. 사내 PC 의 live `settings.json` 은 직접 편집하지 않는다 (gateway-cli 재실행에 지워진다).
 
 `~/.dotfiles-setup-mode` 가 `internal` 이면 `claude_yolo` 가 멀티-계정 해석을 우회하고 `~/.claude/` 를 강제 사용 (F-2). 잘못 migrate된 사내 PC 복구: `claude-accounts rollback` (F-3). 자세한 내용은 `docs/guide/internal-pc.md`.
 
