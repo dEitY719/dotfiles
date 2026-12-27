@@ -40,8 +40,9 @@ _claude_allow_clean_write_filter() {
 	# $1 = output file path for the jq filter
 	#
 	# Keeps an entry only if ALL conditions hold:
-	#   1. Matches a known permission prefix (Bash/Read/Write/Edit/NotebookEdit/
-	#      Glob/Grep/WebFetch/WebSearch/Skill/mcp__/Agent) — anything else is structural junk.
+	#   1. Has the shape of a permission rule: Tool, Tool(...) or mcp__* —
+	#      anything else is structural junk. No tool-name list: a tool missing
+	#      from it would lose the user's approval.
 	#   2. No embedded newlines — multi-line heredoc git-commit commands that
 	#      got approved whole are artifacts that will never re-match.
 	#   3. Not a __NEW_LINE__ per-line token — auto-generated for multi-line
@@ -51,7 +52,7 @@ _claude_allow_clean_write_filter() {
 	#   6. Not a debug-trace invocation (GIT_TRACE=, PS4=).
 	cat >"$1" <<'JQEOF'
 .permissions.allow = ((.permissions.allow // []) | map(select(
-  test("^(Bash|Read|Write|Edit|NotebookEdit|Glob|Grep|WebFetch|WebSearch|Skill|mcp__|Agent)") and
+  test("^(mcp__|[A-Z][A-Za-z]*(\\(|$))") and
   (contains("\n") | not) and
   (startswith("Bash(__NEW_LINE_") | not) and
   . != "Bash(})" and
@@ -146,12 +147,16 @@ claude_allow_clean() {
 		return 0
 	fi
 
-	# Resolve a symlinked target so mv rewrites the file, not the link.
-	mv "$_cac_out" "$(readlink -f "$_cac_target")" || {
+	# Rewrite the file behind a symlink, not the link. The copy sits beside it so
+	# mv is an atomic rename, and cp -p keeps the file mode.
+	_cac_dest=$(readlink -f "$_cac_target")
+	_cac_new="$_cac_dest.cac.$$"
+	if ! { cp -p "$_cac_dest" "$_cac_new" && cat "$_cac_out" >"$_cac_new" && mv "$_cac_new" "$_cac_dest"; }; then
 		ux_error "Failed to write: $_cac_target"
-		rm -f "$_cac_out"
+		rm -f "$_cac_new" "$_cac_out"
 		return 1
-	}
+	fi
+	rm -f "$_cac_out"
 	ux_success "Cleaned $_cac_removed entries  ($_cac_before → $_cac_after)"
 	ux_info "$_cac_target"
 }

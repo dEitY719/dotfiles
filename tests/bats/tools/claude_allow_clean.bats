@@ -55,13 +55,16 @@ teardown() {
 }
 
 @test "claude-allow-clean keeps a symlinked target and valid tool rules" {
-    printf '%s\n' '{"permissions":{"allow":["Glob","Grep","NotebookEdit","Bash(})"]}}' >real.json
+    printf '%s\n' '{"permissions":{"allow":["Glob","PowerShell(ls)","LSP","mcp__x__y","} EOF","Bash(})"]}}' >real.json
+    chmod 640 real.json
     ln -s real.json link.json
     run bash "$TOOL" link.json
     assert_success
     [ -L link.json ]
     run jq -c '.permissions.allow' real.json
-    assert_output '["Glob","Grep","NotebookEdit"]'
+    assert_output '["Glob","PowerShell(ls)","LSP","mcp__x__y"]'
+    [ -n "$(find real.json -perm 640)" ]
+    [ "$(find . -name 'real.json*' | wc -l)" -eq 1 ]
 }
 
 @test "claude-allow-clean fails when the target cannot be written" {
