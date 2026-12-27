@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # tests/bats/tools/claude_allow_clean.bats
-# Target selection of claude-allow-clean (#2634).
+# Target selection and write-back of claude-allow-clean (#2634).
 
 load '../test_helper'
 
@@ -52,6 +52,35 @@ teardown() {
     assert_success
     run jq -c '.permissions.allow' "${HOME}/.claude/settings.local.json"
     assert_output '["Bash(ls:*)"]'
+}
+
+@test "claude-allow-clean keeps a symlinked target and valid tool rules" {
+    printf '%s\n' '{"permissions":{"allow":["Glob","Grep","NotebookEdit","Bash(})"]}}' >real.json
+    ln -s real.json link.json
+    run bash "$TOOL" link.json
+    assert_success
+    [ -L link.json ]
+    run jq -c '.permissions.allow' real.json
+    assert_output '["Glob","Grep","NotebookEdit"]'
+}
+
+@test "claude-allow-clean fails when the target cannot be written" {
+    [ "$(id -u)" -ne 0 ] || skip "root ignores directory permissions"
+    mkdir ro
+    printf '%s\n' "$JUNK" >ro/settings.json
+    chmod 555 ro
+    run bash "$TOOL" ro/settings.json
+    chmod 755 ro
+    assert_failure
+    assert_output --partial "Failed to write"
+    [ "$(cat ro/settings.json)" = "$JUNK" ]
+}
+
+@test "claude-allow-clean dry-run lists a multi-line entry on one line" {
+    printf '%s\n' '{"permissions":{"allow":["Bash(a\nb)"]}}' >multi.json
+    run bash "$TOOL" --dry-run multi.json
+    assert_success
+    assert_line 'Bash(a\nb)'
 }
 
 @test "claude-allow-clean help does not mention a global fallback" {

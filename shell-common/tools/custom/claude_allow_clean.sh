@@ -4,8 +4,9 @@
 # .claude/settings.local.json. Junk accretes from per-session auto-approvals
 # that are one-time (e.g., __NEW_LINE__ tokens), structurally broken
 # (multi-line command artifacts), or should never be pre-approved (--no-verify).
-# Auto-detect covers the git root only: Claude Code never reads the account-dir
-# ~/.claude/settings.local.json (#2493), so there is no junk to clean there.
+# Auto-detect covers the git root only: Claude Code does not read
+# settings.local.json as account config (#2493). Sessions started in a non-git
+# $HOME may use ~/.claude/settings.local.json as their project file; pass it explicitly.
 #
 # Usage: claude-allow-clean [--dry-run] [path/to/settings.local.json]
 #
@@ -39,8 +40,8 @@ _claude_allow_clean_write_filter() {
 	# $1 = output file path for the jq filter
 	#
 	# Keeps an entry only if ALL conditions hold:
-	#   1. Matches a known permission prefix (Bash/Read/Write/Edit/WebFetch/
-	#      WebSearch/Skill/mcp__/Agent) — anything else is structural junk.
+	#   1. Matches a known permission prefix (Bash/Read/Write/Edit/NotebookEdit/
+	#      Glob/Grep/WebFetch/WebSearch/Skill/mcp__/Agent) — anything else is structural junk.
 	#   2. No embedded newlines — multi-line heredoc git-commit commands that
 	#      got approved whole are artifacts that will never re-match.
 	#   3. Not a __NEW_LINE__ per-line token — auto-generated for multi-line
@@ -50,7 +51,7 @@ _claude_allow_clean_write_filter() {
 	#   6. Not a debug-trace invocation (GIT_TRACE=, PS4=).
 	cat >"$1" <<'JQEOF'
 .permissions.allow = ((.permissions.allow // []) | map(select(
-  test("^(Bash|Read|Write|Edit|WebFetch|WebSearch|Skill|mcp__|Agent)") and
+  test("^(Bash|Read|Write|Edit|NotebookEdit|Glob|Grep|WebFetch|WebSearch|Skill|mcp__|Agent)") and
   (contains("\n") | not) and
   (startswith("Bash(__NEW_LINE_") | not) and
   . != "Bash(})" and
@@ -136,15 +137,21 @@ claude_allow_clean() {
 		ux_info "Before: $_cac_before  After: $_cac_after  Remove: $_cac_removed"
 		_cac_tmp_b=$(mktemp "${TMPDIR:-/tmp}/cac_b.XXXXXX")
 		_cac_tmp_a=$(mktemp "${TMPDIR:-/tmp}/cac_a.XXXXXX")
-		jq -r '.permissions.allow[]' "$_cac_target" | sort >"$_cac_tmp_b"
-		jq -r '.permissions.allow[]' "$_cac_out" | sort >"$_cac_tmp_a"
+		# Escape newlines so a multi-line entry stays one line for comm.
+		jq -r '.permissions.allow[] | gsub("\n"; "\\n")' "$_cac_target" | sort >"$_cac_tmp_b"
+		jq -r '.permissions.allow[] | gsub("\n"; "\\n")' "$_cac_out" | sort >"$_cac_tmp_a"
 		ux_section "Entries to remove:"
 		comm -23 "$_cac_tmp_b" "$_cac_tmp_a"
 		rm -f "$_cac_tmp_b" "$_cac_tmp_a" "$_cac_out"
 		return 0
 	fi
 
-	mv "$_cac_out" "$_cac_target"
+	# Resolve a symlinked target so mv rewrites the file, not the link.
+	mv "$_cac_out" "$(readlink -f "$_cac_target")" || {
+		ux_error "Failed to write: $_cac_target"
+		rm -f "$_cac_out"
+		return 1
+	}
 	ux_success "Cleaned $_cac_removed entries  ($_cac_before → $_cac_after)"
 	ux_info "$_cac_target"
 }
