@@ -11,6 +11,7 @@ load '../test_helper'
 _REAL="${_BATS_REAL_DOTFILES_ROOT}"
 # Resolved before setup() narrows PATH to the sandbox bin.
 _JQ="$(command -v jq)"
+_SCRIPT="$(command -v script || true)"
 BASE_TOOLS="bash sh cat grep sed dirname date mkdir rm tail head tr wc cut sort tee chmod ln touch id uname readlink mktemp sleep env ls basename cmp diff cp find"
 
 _stub() { # _stub <path> [extra shell lines]
@@ -85,6 +86,12 @@ teardown() {
 
 _run_setup() {
     run "$_BASH" "$ROOT/setup.sh" "$@" </dev/null
+}
+
+# The same run on a pseudo-terminal, where a human could answer sudo (#2652).
+_run_setup_tty() {
+    [ -n "$_SCRIPT" ] || skip "script(1) not installed"
+    SHELL="$_BASH" run "$_SCRIPT" -qec "'$_BASH' '$ROOT/setup.sh'" /dev/null </dev/null
 }
 
 _BASH="$(command -v bash)"
@@ -369,4 +376,74 @@ _provisioned_pc() {
     assert_failure
     assert_output --partial "DOTFILES_SETUP_CHOICE"
     [ ! -s "$TRACE" ]
+}
+
+@test "#2652 AC-1: on a TTY missing apt packages install in one sudo call whose prompt is visible" {
+    _provisioned_pc
+    rm "$BIN/zsh" "$BIN/socat"
+    # Captured by step_run, stdout would be a file and the prompt unseen.
+    _tool sudo '[ -t 0 ] && [ -t 1 ] && echo "sudo-password-prompt"
+case "$*" in "apt-get install"*) ln -s /bin/true "$BIN/zsh"; ln -s /bin/true "$BIN/socat" ;; esac'
+    export BIN
+    _run_setup_tty
+    assert_success
+    assert_output --partial "sudo-password-prompt"
+    assert_output --partial "모두 정상"
+    run grep "tool:sudo" "$TRACE"
+    assert_output "tool:sudo apt-get update
+tool:sudo apt-get install -y zsh socat"
+    _order "tool:sudo apt-get install" "bash/setup.sh"
+}
+
+@test "#2652 AC-2: without a TTY sudo is never called and the commands are printed" {
+    _provisioned_pc
+    rm "$BIN/zsh"
+    export DOTFILES_SETUP_CHOICE=3
+    _run_setup
+    assert_success
+    assert_output --partial "zsh: sudo apt install -y zsh"
+    run grep -c "SUDO CALLED" "$TRACE"
+    assert_output "0"
+}
+
+@test "#2652 AC-2: on a TTY without apt-get sudo is never called" {
+    _provisioned_pc
+    rm "$BIN/zsh" "$BIN/apt-get"
+    export DOTFILES_SETUP_CHOICE=3
+    _run_setup_tty
+    assert_success
+    assert_output --partial "zsh: sudo apt install -y zsh"
+    run grep -c "SUDO CALLED" "$TRACE"
+    assert_output "0"
+}
+
+@test "#2652 AC-3: internal/external PC whose zsh install fails gets the command and still finishes" {
+    _provisioned_pc
+    rm "$BIN/zsh"
+    # The real script, with an interpreter that is missing like /bin/zsh is there.
+    mkdir -p "$ROOT/zsh/app"
+    cp "$_REAL/zsh/zshrc" "$ROOT/zsh/"
+    cp "$_REAL/zsh/app/p10k.zsh" "$ROOT/zsh/app/"
+    sed '1s|.*|#!/nonexistent/zsh|' "$_REAL/zsh/setup.sh" >"$ROOT/zsh/setup.sh"
+    local choice
+    for choice in 2 3; do
+        : >"$TRACE"
+        rm -f "$HOME/.zshrc"
+        export DOTFILES_SETUP_CHOICE="$choice"
+        _run_setup_tty
+        assert_success
+        assert_output --partial "zsh: sudo apt install -y zsh"
+        grep -q "SUDO CALLED" "$TRACE"
+        [ "$(readlink "$HOME/.zshrc")" = "$ROOT/zsh/zshrc" ]
+        grep -q "verify-config-files.sh" "$TRACE"
+    done
+}
+
+@test "#2652 AC-4: on a TTY with nothing missing sudo is never called" {
+    _provisioned_pc
+    _run_setup_tty
+    assert_success
+    assert_output --partial "모두 정상"
+    run grep -c "SUDO CALLED" "$TRACE"
+    assert_output "0"
 }

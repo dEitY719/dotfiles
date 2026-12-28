@@ -6,9 +6,10 @@
 # Claude Code install, prerequisite table, auth/key check, skills clone and
 # plugin restore. bash only (arrays), explicit source only, defines functions
 # and prints nothing at source time. Relies on setup.sh's $DOTFILES_DIR and on
-# ux_lib. Steps run with their output captured, so nothing here may prompt or
+# ux_lib. Steps run with their output captured, so no step here may prompt or
 # call sudo: what needs a human is collected in SETUP_FIXES and printed by
-# setup.sh's hint function.
+# setup.sh's hint function. The one sudo caller, _setup_install_apt_prereqs, is
+# not a step: setup.sh calls it directly, so the password prompt is visible.
 #
 # Gate level: public PCs stop on a missing item (critical); internal/external
 # PCs get a notice and carry on, because the install routes on those networks
@@ -20,7 +21,8 @@ SETUP_CLAUDE_STATE=present
 SETUP_FIXES=()
 
 # Prerequisite SSOT: name|kind|installer|manual command
-#   pkg     system package (needs sudo): printed, never run; column 3 = package
+#   pkg     system package (needs sudo); column 3 = package. apt PCs install it
+#           on a TTY (_setup_install_apt_prereqs), otherwise printed
 #   locale  system locale (needs sudo): printed, never run
 #   auto    no sudo: installer function runs on public PCs; column 4 is the
 #           command printed when it fails or is not run
@@ -111,6 +113,22 @@ _setup_install_uv() {
 
 _setup_install_sops_age() {
     "${DOTFILES_DIR}/shell-common/tools/custom/install_sops_age.sh"
+}
+
+# Install the missing pkg rows with apt (#2652). Never call it through step_run:
+# the sudo prompt would go to the log. Always returns 0, because whatever is
+# still missing is reported by _setup_prereq_check right after.
+_setup_install_apt_prereqs() {
+    local name kind arg manual pkgs=()
+    if [ ! -t 0 ] || ! type -P apt-get >/dev/null || ! type -P sudo >/dev/null; then return 0; fi
+    while IFS='|' read -r name kind arg manual; do
+        if [ "$kind" = pkg ] && ! _setup_find_tool "$name" >/dev/null; then pkgs+=("$arg"); fi
+    done < <(_setup_prereq_table)
+    if [ ${#pkgs[@]} -eq 0 ]; then return 0; fi
+    ux_info "apt 패키지 설치 (sudo 암호를 물을 수 있습니다): ${pkgs[*]}"
+    if ! { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }; then
+        ux_warning "apt 패키지 설치 실패 — 아래 안내의 명령으로 직접 설치하세요"
+    fi
 }
 
 # Prints every missing item at once (F-5): SETUP_FIXES holds one
