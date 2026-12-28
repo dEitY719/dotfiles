@@ -92,7 +92,7 @@ gh_project_pat() {
     local sub="${1-}"
     local helper
     helper=${SHELL_COMMON}/tools/custom/lib/gh_project_pat.py
-    local arg out rc host targets t mode from_env
+    local arg out rc host targets t mode pat_arg
     case "$sub" in
         "" | -h | --help | help)
             gh_project_pat_help
@@ -133,10 +133,9 @@ gh_project_pat() {
 
     host=$(_gh_project_pat_field host "$out")
     targets=$(_gh_project_pat_field target "$out")
-    from_env=$(_gh_project_pat_field from_env "$out")
+    pat_arg=$(_gh_project_pat_field pat_arg "$out")
     set -- --host "$host"
-    [ -z "$from_env" ] || set -- "$@" --from-env "$from_env"
-    [ -z "$(_gh_project_pat_field from_gh_auth "$out")" ] || set -- "$@" --from-gh-auth
+    [ -z "$pat_arg" ] || set -- "$@" "$pat_arg"
     while IFS= read -r t; do
         set -- "$@" --repo "$t"
     done <<EOF

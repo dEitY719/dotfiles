@@ -233,9 +233,9 @@ class TestPlan:
     @pytest.mark.parametrize(
         "flags, record",
         [
-            (["--from-env"], ["from_env", "GH_PROJECT_PAT"]),
-            (["--from-env", "MY_PAT"], ["from_env", "MY_PAT"]),
-            (["--from-gh-auth"], ["from_gh_auth", "yes"]),
+            (["--from-env"], ["pat_arg", "--from-env=GH_PROJECT_PAT"]),
+            (["--from-env", "MY_PAT"], ["pat_arg", "--from-env=MY_PAT"]),
+            (["--from-gh-auth"], ["pat_arg", "--from-gh-auth"]),
         ],
     )
     def test_pat_source_is_handed_to_the_shell(self, mod, me, capsys, flags, record):

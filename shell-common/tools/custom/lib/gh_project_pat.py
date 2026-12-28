@@ -121,17 +121,17 @@ def has_workflow(host, repo):
     raise RunError(f"{repo} 의 워크플로우 확인 실패: {first_line(r.stderr)} (재시도하거나 --repo 로 직접 지정)")
 
 
+def env_name(name):
+    # The value is not echoed: it may be a PAT pasted in place of the name.
+    if not ENV_NAME_RE.match(name) or name.startswith(TOKEN_PREFIXES):
+        raise InputError("--from-env 에는 환경변수 이름을 지정합니다 (PAT 값이 아님)")
+    return name
+
+
 def add_pat_source_args(p):
     g = p.add_mutually_exclusive_group()
-    g.add_argument("--from-env", nargs="?", const=DEFAULT_PAT_ENV, metavar="VAR")
+    g.add_argument("--from-env", nargs="?", const=DEFAULT_PAT_ENV, type=env_name, metavar="VAR")
     g.add_argument("--from-gh-auth", action="store_true")
-
-
-def validate_pat_source(args):
-    # The value is not echoed: it may be a PAT pasted in place of the name.
-    name = args.from_env
-    if name is not None and (not ENV_NAME_RE.match(name) or name.startswith(TOKEN_PREFIXES)):
-        raise InputError("--from-env 에는 환경변수 이름을 지정합니다 (PAT 값이 아님)")
 
 
 def add_target_args(p):
@@ -184,15 +184,14 @@ def resolve_targets(args):
 def cmd_set(args):
     if args.apply and args.dry_run:
         raise InputError("--dry-run 과 --apply 는 함께 쓸 수 없습니다")
-    validate_pat_source(args)
     targets = resolve_targets(args)
     if args.from_env:
-        emit("from_env", args.from_env)
+        emit("pat_arg", f"--from-env={args.from_env}")
         # Warn here: the shell renders apply output only after apply exits, i.e. after the prompt.
         if args.apply and not os.environ.get(args.from_env, "").strip():
             emit("warning", "--from-env 로 지정한 환경변수가 없거나 비어 있어 TTY 입력으로 전환합니다 (export 확인)")
     if args.from_gh_auth:
-        emit("from_gh_auth", "yes")
+        emit("pat_arg", "--from-gh-auth")
     emit("mode", "apply" if args.apply else "dry-run")
     for t in targets:
         emit("target", t)
@@ -256,7 +255,6 @@ def cmd_apply(args):
     if not args.repo:
         raise InputError("apply 에는 --repo 가 하나 이상 필요합니다")
     validate_repos(args.repo)
-    validate_pat_source(args)
     pat = obtain_pat(args)
     login = verify_pat(args.host, pat)
     emit("pat_login", login)
