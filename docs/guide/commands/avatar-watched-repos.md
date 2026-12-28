@@ -22,7 +22,7 @@
 
 - **avatar-watched-repos** — Render — Merge the tracked list into this PC's watch list (backup on change)
 - **avatar-watched-repos --dry-run** — Preview — Print the diff only, write nothing
-- **./setup-extras.sh** — Setup — Runs the render as the optional avatar-watched-repos step
+- **./setup.sh** — Setup — Runs the render as the optional avatar-watched-repos step
 
 ### rules
 

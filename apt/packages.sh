@@ -358,7 +358,7 @@ cmd_promote() {
         q) break ;;
         esac
     done
-    ux_success "packages.txt 에 ${n}개 추가 — 커밋하면 다른 PC 는 다음 ./setup-extras.sh 에서 수렴"
+    ux_success "packages.txt 에 ${n}개 추가 — 커밋하면 다른 PC 는 다음 ./setup.sh 에서 수렴"
 }
 
 usage() {

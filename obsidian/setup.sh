@@ -4,7 +4,7 @@
 # PURPOSE: Keep the `obsidian` wrapper executable. ~/.local/bin/obsidian links
 #          to it so it resolves on PATH in BOTH interactive shells and
 #          non-interactive `bash -c` calls made by AI coding agents (#1023).
-# WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup.sh (do NOT run manually)
 # SSOT: The link is a row in shell-common/config/symlinks.conf, made by
 #       ./setup.sh's `symlinks` step (#2139) — not by this script.
 

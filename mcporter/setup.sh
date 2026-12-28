@@ -4,7 +4,7 @@
 #
 # PURPOSE: Run mcporter_exa_setup so ~/.mcporter/mcporter.json holds the
 #          placeholder instead of a plaintext Exa key.
-# WHEN TO RUN: Via ./setup-extras.sh (idempotent; safe to re-run)
+# WHEN TO RUN: Via ./setup.sh (idempotent; safe to re-run)
 #
 # Never fails the parent setup (it runs under `set -e`): every problem is a
 # ux_warning + exit 0. Skips when mcporter or jq is absent, when the config is
