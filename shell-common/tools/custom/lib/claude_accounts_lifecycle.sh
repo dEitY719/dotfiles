@@ -696,7 +696,7 @@ claude_accounts_migrate() {
         # re-login may be required after the first claude-yolo run.
         # English wording + ux_info for the explanatory follow-up matches
         # the surrounding _cam_pre_size block (PR #503 review).
-        ux_warning "Pre-migrate ~/.claude/.claude.json missing — sealed snapshot not created"
+        ux_warning "Pre-migrate ~/.claude/.claude.json missing (no ~/.claude.json either) — sealed snapshot not created"
         ux_info    "  Automatic restoration will be unavailable if .claude.json is reset"
         ux_info    "  (manual re-login required: re-run claude-yolo after first login)"
     fi
@@ -740,7 +740,10 @@ claude_accounts_migrate() {
     fi
 
     # 3) 디렉토리 자체 이동
-    mv "$HOME/.claude" "$HOME/.claude-personal"
+    if ! mv "$HOME/.claude" "$HOME/.claude-personal"; then
+        ux_error "Could not move ~/.claude to ~/.claude-personal — migration stopped"
+        return 1
+    fi
 
     # Diagnostic + safety net (issue #294): verify post-mv size matches and
     # seal a snapshot so claude_yolo can recover if .claude.json is later

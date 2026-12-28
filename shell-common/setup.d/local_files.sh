@@ -74,7 +74,8 @@ _security_use_external() {
 
     [ "$(_local_value CA_CERT "$1")" = "$LOCAL_CA_PLACEHOLDER" ] || return 0
     [ "$(_local_value SSL_CERT_FILE "$1")" = "$LOCAL_CA_PLACEHOLDER" ] || return 0
-    _sue_crt="$(find "$LOCAL_CA_DIR" -name '*.crt' ! -type d 2>/dev/null || true)"
+    # -L with -type f: a dangling link is not an installed CA.
+    _sue_crt="$(find -L "$LOCAL_CA_DIR" -name '*.crt' -type f 2>/dev/null || true)"
     # The newline between two paths is outside the set, and so is anything sed or
     # the shell sourcing this file would interpret.
     case "$_sue_crt" in "" | *[!A-Za-z0-9._/-]*) return 0 ;; esac
