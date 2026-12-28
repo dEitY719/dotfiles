@@ -158,7 +158,7 @@ _run_yolo_bash() {
 echo "claude-aws $*" > "$MARKER"
 SH
     chmod +x "$STUB_BIN/claude-aws"
-    _run_yolo_bash "$REPO"
+    _run_yolo_bash "$REPO" "unset DOTFILES_CLAUDE_CLI"
     assert_success
     run cat "$MARKER"
     assert_output "claude-aws --dangerously-skip-permissions"

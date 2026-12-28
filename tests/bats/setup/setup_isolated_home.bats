@@ -18,10 +18,14 @@ teardown() {
     [ "$PATH" = "/usr/bin:$oc/sub:/bin" ]
 }
 
-@test "setup_isolated_home unsets the caller's CA fingerprints (#2637)" {
+@test "setup_isolated_home drops the caller's CA, domain and claude CLI settings (#2637)" {
     export DOTFILES_PROXY_CA_FINGERPRINT=not-a-fingerprint
     export DOTFILES_EXTRA_CA_FINGERPRINTS=not-a-fingerprint
+    export DOTFILES_INTERNAL_DOMAIN=leak.invalid
+    export DOTFILES_CLAUDE_CLI=leaked-claude
     setup_isolated_home
     [ -z "${DOTFILES_PROXY_CA_FINGERPRINT+x}" ]
     [ -z "${DOTFILES_EXTRA_CA_FINGERPRINTS+x}" ]
+    [ -z "${DOTFILES_INTERNAL_DOMAIN+x}" ]
+    [ "$DOTFILES_CLAUDE_CLI" = claude ]
 }
