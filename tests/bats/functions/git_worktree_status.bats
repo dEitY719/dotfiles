@@ -99,27 +99,21 @@ teardown() {
     assert_output --partial "ahead"
 }
 
-# main gets every content commit of wt/<name>/1 by cherry-pick (rebase merge),
-# surrounded by unrelated commits so the trees differ too.
-_rebase_merge_into_main() {
-    (
-        cd "$MAIN_REPO"
-        echo other >other.txt && git add other.txt && git commit -q -m other
-        git cherry-pick "$1" >/dev/null
-        echo later >later.txt && git add later.txt && git commit -q -m later
-    )
-}
-
 @test "ls: rebase-merged branch ending in an empty commit shows 'merged' (#2650)" {
-    local _wt _work
+    local _wt
     _wt=$(_add_worktree tail)
     (
         cd "$_wt"
         echo work >work.txt && git add work.txt && git commit -q -m work
         git commit -q --allow-empty -m "trigger CI"
     )
-    _work=$(git -C "$_wt" rev-parse HEAD~1)
-    _rebase_merge_into_main "$_work"
+    # Rebase merge, between unrelated commits so the trees differ too.
+    (
+        cd "$MAIN_REPO"
+        echo other >other.txt && git add other.txt && git commit -q -m other
+        git cherry-pick wt/tail/1~1 >/dev/null
+        echo later >later.txt && git add later.txt && git commit -q -m later
+    )
 
     run_in_bash "cd '$MAIN_REPO' && gwt ls"
     assert_success
@@ -184,11 +178,11 @@ _install_gh_pr_stub() {
     cat >"$_bin/gh" <<'GH_EOF'
 #!/usr/bin/env bash
 asked=default
-case " $* " in
-    *" --repo acme/app "*) [ "${GH_HOST:-}" = github.com ] && asked=origin || asked=wrong-host ;;
+case "${GH_HOST:-} $* " in
+    "github.com "*" --repo acme/app "*) asked=origin ;;
     *" --repo "*) asked=other ;;
 esac
-case "$1 $2 $*" in
+case "$*" in
     "pr list "*--head*)
         if [ "$asked" = "$MOCK_GH_PR_IN" ]; then
             printf '[{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","closedAt":null}]\n'
