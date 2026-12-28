@@ -11,6 +11,27 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/dEitY719/dotfiles/main/b
 `curl` 이 에러만 내고 아무것도 실행되지 않으면 URL, 프록시, TLS 설정을 확인한다.
 `curl: command not found` 가 나오면 먼저 `sudo apt update && sudo apt install -y curl` 을 실행한다.
 
+`curl: (60) ... unable to get local issuer certificate` 는 TLS 를 가로채는 프록시의 root CA 가 새 WSL 에
+없어서 난다. 아래 절차는 **external company PC 에서만** 통한다(다른 PC 에는 적용되지 않는다).
+`<CA>.crt` 는 프록시 CA 파일명으로, 1번의 `ls` 출력에서 확인한다.
+
+1. CA 가 이미 설치된 기존 WSL 에서 인증서를 Windows 드라이브로 복사한다.
+
+   ```bash
+   ls /usr/local/share/ca-certificates/
+   cp /usr/local/share/ca-certificates/<CA>.crt /mnt/c/Users/Public/
+   ```
+
+2. 새 WSL 에서 인증서를 설치한 뒤 한 줄 명령을 다시 실행한다.
+
+   ```bash
+   sudo cp /mnt/c/Users/Public/<CA>.crt /usr/local/share/ca-certificates/
+   sudo update-ca-certificates
+   bash -c "$(curl -fsSL https://raw.githubusercontent.com/dEitY719/dotfiles/main/bootstrap-claude.sh)"
+   ```
+
+`curl -k` 로 검증을 끄고 실행하지 않는다.
+
 `git` 설치, `~/dotfiles` clone, Claude Code 설치 후 `claude` 를 실행한다. 이어서 다른 터미널에서
 `cd ~/dotfiles && ./setup.sh` 를 실행한다. internal company PC 에서는 쓰지 않는다(사내 절차로 설치).
 `claude` 로그인은 임시 설정 폴더(`~/.claude-bootstrap`)에 저장되므로 `setup.sh` 뒤에 다시 로그인한다.
