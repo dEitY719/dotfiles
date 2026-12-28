@@ -6,7 +6,7 @@
 # Claude Code install, prerequisite table, auth/key check, skills clone and
 # plugin restore. bash only (arrays), explicit source only, defines functions
 # and prints nothing at source time. Relies on setup.sh's $DOTFILES_DIR and on
-# ux_lib and _setup_extend_path (both from entry.sh).
+# ux_lib, _setup_extend_path and _setup_with_network (all from entry.sh).
 # Steps run with their output captured, so no step here may prompt or
 # call sudo: what needs a human is collected in SETUP_FIXES and printed by
 # entry.sh's hint function. The one sudo caller, _setup_install_apt_prereqs, is
@@ -202,25 +202,6 @@ _setup_auth_check() {
         SETUP_FIXES+=("age 키 절차: docs/guide/commands/sops.md")
     fi
     [ ${#SETUP_FIXES[@]} -eq 0 ]
-}
-
-# Run a command with the proxy and CA settings the shell-common step just wrote.
-# Subshell: later steps keep the environment they always ran with. security.sh
-# also points SSH_AUTH_SOCK at a socket that may not exist, so keep the caller's.
-_setup_with_network() {
-    (
-        sock="${SSH_AUTH_SOCK-}"
-        # shellcheck disable=SC2030  # subshell-local on purpose (see above)
-        export SHELL_COMMON="${DOTFILES_DIR}/shell-common" DOTFILES_FORCE_INIT=1
-        # shellcheck source=shell-common/env/proxy.sh
-        . "${SHELL_COMMON}/env/proxy.sh" || true
-        # shellcheck source=shell-common/env/security.sh
-        . "${SHELL_COMMON}/env/security.sh" || true
-        unset DOTFILES_FORCE_INIT
-        export SSH_AUTH_SOCK="$sock"
-        if [ -z "$sock" ]; then unset SSH_AUTH_SOCK; fi
-        "$@"
-    ) </dev/null
 }
 
 # internal PCs never fetch the claude.ai installer (#2343 open question): the

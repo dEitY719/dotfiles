@@ -608,6 +608,37 @@ SH
     [ -d "$HOME/.claude-personal" ]
 }
 
+@test "#2664 AC-5: empty sessions/projects/plugins do not trip the migration guard" {
+    mkdir -p "${DOTFILES_ROOT}/claude/docs"
+    mkdir -p "$HOME/.claude/sessions" "$HOME/.claude/projects" "$HOME/.claude/plugins"
+
+    run_in_bash 'CLAUDE_SKIP_BIND_MOUNT=1 claude_accounts_init'
+    assert_success
+    [ -d "$HOME/.claude-personal" ]
+}
+
+@test "#2664 AC-5: any content in sessions/projects/plugins still trips the guard" {
+    local d
+    for d in sessions projects plugins; do
+        rm -rf "$HOME/.claude"
+        mkdir -p "$HOME/.claude/$d"
+        touch "$HOME/.claude/$d/.kept"
+        run_in_bash 'CLAUDE_SKIP_BIND_MOUNT=1 claude_accounts_init'
+        assert_failure
+        assert_output --partial "claude-accounts migrate"
+        [ ! -d "$HOME/.claude-personal" ]
+    done
+}
+
+@test "#2664: a data dir that cannot be listed counts as user data" {
+    [ "$(id -u)" -ne 0 ] || skip "root ignores file permission bits"
+    mkdir -p "$HOME/.claude/sessions"
+    chmod 000 "$HOME/.claude/sessions"
+    run_in_bash '_claude_has_unmigrated_data'
+    chmod 700 "$HOME/.claude/sessions"
+    assert_success
+}
+
 @test "bash: claude_accounts_init is idempotent (second run skips)" {
     mkdir -p "${DOTFILES_ROOT}/claude/docs"
 
@@ -850,6 +881,34 @@ JSON
     [ "$pre_size" = "$post_size" ]
     grep -q "oauthAccount" "$HOME/.claude-personal/.claude.json"
     grep -q "migrationVersion" "$HOME/.claude-personal/.claude.json"
+}
+
+@test "#2664 AC-6: migrate copies ~/.claude.json when ~/.claude has none, and keeps the original" {
+    mkdir -p "${DOTFILES_ROOT}/claude/docs"
+    mkdir -p "$HOME/.claude/projects"
+    printf '{"firstStartTime":"x","oauthAccount":{"e":"a@b"},"hasCompletedOnboarding":true}' >"$HOME/.claude.json"
+    cp "$HOME/.claude.json" "$HOME/expected"
+
+    run_in_bash 'export CLAUDE_SKIP_BIND_MOUNT=1; printf "y\n" | claude_accounts_migrate'
+    assert_success
+    refute_output --partial "sealed snapshot not created"
+    cmp "$HOME/expected" "$HOME/.claude-personal/.claude.json"
+    cmp "$HOME/expected" "$HOME/.claude.json"
+    [ -f "$HOME/.claude-personal/.claude.json.preserved-by-migrate" ]
+}
+
+@test "#2664: migrate prefers ~/.claude/.claude.json, and an abort copies nothing" {
+    mkdir -p "${DOTFILES_ROOT}/claude/docs"
+    mkdir -p "$HOME/.claude/projects"
+    echo '{"from":"home"}' >"$HOME/.claude.json"
+    run_in_bash 'export CLAUDE_SKIP_BIND_MOUNT=1; printf "n\n" | claude_accounts_migrate'
+    assert_failure
+    [ ! -e "$HOME/.claude/.claude.json" ]
+
+    echo '{"from":"dir"}' >"$HOME/.claude/.claude.json"
+    run_in_bash 'export CLAUDE_SKIP_BIND_MOUNT=1; printf "y\n" | claude_accounts_migrate'
+    assert_success
+    grep -q '"dir"' "$HOME/.claude-personal/.claude.json"
 }
 
 @test "bash: claude_accounts_migrate logs pre/post .claude.json size (issue #294)" {

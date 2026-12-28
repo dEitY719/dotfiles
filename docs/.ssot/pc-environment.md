@@ -60,6 +60,6 @@ tracked `*.internal` 은 internal PC 에서 `~/.npmrc` 등이 직접 가리키�
 2. `./setup.sh` — 남은 `~/.config/uv/uv.toml` 링크를 지운다 (백업이 있으면 복원). URL 을 아직 옮기지 않았으면 살아 있는 링크는 남기고 경고한다.
 3. 새 셸에서 `check-uv env` 가 `matches setup mode: internal` 을 보이는지 확인한 뒤 `uv/uv.toml.internal.local` 을 지운다.
 
-TLS 를 가로채는 망에 있는 external PC 는 `shell-common/env/security.local.sh` 에 `export UV_NATIVE_TLS=1` 을 넣는다(템플릿에 주석으로 있음). 없으면 uv 가 `invalid peer certificate: UnknownIssuer` 로 PyPI 접속에 실패한다.
+TLS 를 가로채는 망에 있는 external PC 는 `shell-common/env/security.local.sh` 의 `CA_CERT`, `SSL_CERT_FILE` 에 설치된 CA 경로를 적고 `export UV_NATIVE_TLS=1` 을 켠다. CA 가 placeholder 이고 `/usr/local/share/ca-certificates/` 의 `.crt` 가 하나뿐이면 external 모드 `./setup.sh` 가 셋 다 채운다. 없거나 여러 개면 경고만 하므로 직접 적는다 (#2664). 이 설정이 없으면 uv 가 `invalid peer certificate: UnknownIssuer` 로 PyPI 접속에 실패한다.
 
 로더는 대화형 셸(`~/.bashrc`/`~/.zshrc`)에서만 돈다. 그 셸에서 띄운 프로세스(에이전트, `mise run`, git hook)는 값을 상속하지만, cron 이나 바탕 화면에서 띄운 IDE·GUI 앱(과 그 앱이 띄운 `uvx` MCP 서버)처럼 대화형 셸을 거치지 않는 실행은 받지 못한다 — internal PC 의 그런 작업은 `DOTFILES_FORCE_INIT=1` 로 `bash/main.bash` 를 source 하거나 `UV_*` 를 직접 넘긴다.

@@ -3,9 +3,9 @@
 # shellcheck disable=SC2034  # STEP_* / SETUP_VERBOSE are read by the runner and the two mains
 # shell-common/lib/setup/entry.sh — what root ./setup.sh and ./setup-extras.sh
 # share (#2656): ux_lib and step runner loading, the main-worktree switch, the
-# run-local PATH, and the per-step hint/digest hooks. bash only, explicit source
-# only. The caller sets $DOTFILES_DIR first, and STEP_NAME / STEP_RERUN after
-# sourcing.
+# run-local PATH, the network environment, and the per-step hint/digest hooks.
+# bash only, explicit source only. The caller sets $DOTFILES_DIR first, and
+# STEP_NAME / STEP_RERUN after sourcing.
 
 UX_LIB_SCRIPT="${DOTFILES_DIR}/shell-common/tools/ux_lib/ux_lib.sh"
 if [ -f "${UX_LIB_SCRIPT}" ]; then
@@ -36,6 +36,25 @@ _setup_extend_path() {
         if [ -d "$dir" ]; then PATH="$PATH:$dir"; fi
     done
     export PATH
+}
+
+# Run a command with the proxy and CA settings ./setup.sh wrote (#2664).
+# Subshell: later steps keep the environment they always ran with. security.sh
+# also points SSH_AUTH_SOCK at a socket that may not exist, so keep the caller's.
+_setup_with_network() {
+    (
+        sock="${SSH_AUTH_SOCK-}"
+        # shellcheck disable=SC2030  # subshell-local on purpose (see above)
+        export SHELL_COMMON="${DOTFILES_DIR}/shell-common" DOTFILES_FORCE_INIT=1
+        # shellcheck source=shell-common/env/proxy.sh
+        . "${SHELL_COMMON}/env/proxy.sh" || true
+        # shellcheck source=shell-common/env/security.sh
+        . "${SHELL_COMMON}/env/security.sh" || true
+        unset DOTFILES_FORCE_INIT
+        export SSH_AUTH_SOCK="$sock"
+        if [ -z "$sock" ]; then unset SSH_AUTH_SOCK; fi
+        "$@"
+    ) </dev/null
 }
 
 _step_hint() {

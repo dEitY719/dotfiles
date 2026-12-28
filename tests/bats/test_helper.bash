@@ -94,6 +94,9 @@ setup_isolated_home() {
     # A developer's exported CA fingerprints and internal domain add rows and
     # warnings to diagnose_internal output (#2637).
     unset DOTFILES_PROXY_CA_FINGERPRINT DOTFILES_EXTRA_CA_FINGERPRINTS DOTFILES_INTERNAL_DOMAIN
+    # external setup fills in the one CA installed on this PC (#2664); an absent
+    # dir keeps the developer's real certificate out of the fixtures.
+    export DOTFILES_LOCAL_CA_DIR="$TEST_TEMP_HOME/ca-certificates"
     # Pin the claude resolver: a claude-aws on the developer's PATH (#2575), or
     # an exported override, would run instead of a suite's claude stub (#2637).
     # Resolver tests unset this.

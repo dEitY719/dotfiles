@@ -5,6 +5,11 @@
 # Sourced by shell-common/setup.sh only (never auto-sourced, no interactive
 # guard): relies on its SHELL_COMMON_DIR / DOTFILES_ROOT / ux_* / constants.
 
+# Where an external PC's CA is installed (README), and the template's stand-in
+# for it. The env override is for tests.
+LOCAL_CA_DIR="${DOTFILES_LOCAL_CA_DIR:-/usr/local/share/ca-certificates}"
+LOCAL_CA_PLACEHOLDER="/usr/local/share/ca-certificates/example-ca.crt"
+
 # Print the double-quoted value of the first `^NAME="..."` line in a file
 # (empty when the file or line is missing). Usage: _local_value NAME FILE
 _local_value() {
@@ -57,6 +62,29 @@ cleanup_local_files() {
     done
 }
 
+# Switch a security.local.sh to the external option lines and fill in the
+# installed CA when there is exactly one (#2664). Guessing among several is
+# worse than the placeholder warning, and a value the user typed in is kept.
+_security_use_external() {
+    # CA_CERT: comment out Option 2, uncomment Option 1; same for SSL_CERT_FILE.
+    sed -i 's/^#CA_CERT="\/usr\/local\/share/CA_CERT="\/usr\/local\/share/' "$1"
+    sed -i 's/^CA_CERT="\/etc\/ssl\/certs/#CA_CERT="\/etc\/ssl\/certs/' "$1"
+    sed -i 's/^SSL_CERT_FILE="\/usr\/share\/ca-certificates/#SSL_CERT_FILE="\/usr\/share\/ca-certificates/' "$1"
+    sed -i 's/^#SSL_CERT_FILE="\/usr\/local\/share/SSL_CERT_FILE="\/usr\/local\/share/' "$1"
+
+    [ "$(_local_value CA_CERT "$1")" = "$LOCAL_CA_PLACEHOLDER" ] || return 0
+    [ "$(_local_value SSL_CERT_FILE "$1")" = "$LOCAL_CA_PLACEHOLDER" ] || return 0
+    _sue_crt="$(find "$LOCAL_CA_DIR" -name '*.crt' ! -type d 2>/dev/null || true)"
+    # The newline between two paths is outside the set, and so is anything sed or
+    # the shell sourcing this file would interpret.
+    case "$_sue_crt" in "" | *[!A-Za-z0-9._/-]*) return 0 ;; esac
+    sed -i -e "s|\"$LOCAL_CA_PLACEHOLDER\"|\"$_sue_crt\"|" \
+        -e 's/^#[[:space:]]*export UV_NATIVE_TLS=1/export UV_NATIVE_TLS=1/' "$1"
+    # Files created before the template had the line (#2495).
+    grep -qE '^(export )?UV_NATIVE_TLS=' "$1" || printf '\nexport UV_NATIVE_TLS=1\n' >>"$1"
+    ux_success "Using the installed CA: $_sue_crt"
+}
+
 # Install one generated local file without ever clobbering real values:
 # keep an existing file, else restore its backup, else copy the template.
 # Usage: _install_local_file EXAMPLE LOCAL MODE
@@ -72,6 +100,10 @@ _install_local_file() {
     else
         cp "$_ilf_example" "$_ilf_local"
         ux_success "Created: ${_ilf_local#"$SHELL_COMMON_DIR"/}"
+    fi
+    # Before the check below, which would name the CA this fills in.
+    if [ "$3" = external ] && [ "${_ilf_local##*/}" = security.local.sh ]; then
+        _security_use_external "$_ilf_local"
     fi
     _warn_if_placeholder "$_ilf_local" "$3"
 }
@@ -182,11 +214,7 @@ setup_security_config() {
         external)
             ux_info "Configuring security for external company PC (Custom Certificate)"
             if [ -f "$security_local" ]; then
-                sed -i 's/^#CA_CERT="\/usr\/local\/share/CA_CERT="\/usr\/local\/share/' "$security_local"
-                sed -i 's/^CA_CERT="\/etc\/ssl\/certs/#CA_CERT="\/etc\/ssl\/certs/' "$security_local"
-                # SSL_CERT_FILE: comment out Option 2, uncomment Option 1
-                sed -i 's/^SSL_CERT_FILE="\/usr\/share\/ca-certificates/#SSL_CERT_FILE="\/usr\/share\/ca-certificates/' "$security_local"
-                sed -i 's/^#SSL_CERT_FILE="\/usr\/local\/share/SSL_CERT_FILE="\/usr\/local\/share/' "$security_local"
+                _security_use_external "$security_local"
             fi
             ;;
         *)

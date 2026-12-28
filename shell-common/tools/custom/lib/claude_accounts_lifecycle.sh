@@ -586,12 +586,21 @@ claude_accounts_status() {
     done
 }
 
+# _claude_dir_has_data <dir> — true when <dir> exists and is not empty. A dir that
+# cannot be listed counts as data: the guard must not wave it through.
+_claude_dir_has_data() {
+    [ -d "$1" ] || return 1
+    _cdh_entries=$(ls -A "$1/" 2>/dev/null) || return 0
+    [ -n "$_cdh_entries" ]
+}
+
 # _claude_has_unmigrated_data — SSOT for "user has legacy ~/.claude data
 # that must be migrated before setup". Used by claude_accounts_init AND
 # claude/setup.sh — keeping the sentinel list in one place.
 # Returns 0 (true) if migration is needed, 1 (false) otherwise.
 # Tolerates empty bind-mount leftovers (skills/, docs/) — those are not
-# user data, just unmounted dirs from the legacy layout.
+# user data, just unmounted dirs from the legacy layout — and empty
+# projects/, sessions/, plugins/, which the Claude Code installer makes (#2664).
 #
 # Migration-done check iterates CLAUDE_ENABLED_ACCOUNTS (issue #568) so
 # adding work1 / work-eng / etc. via env doesn't need a code edit here.
@@ -608,10 +617,10 @@ _claude_has_unmigrated_data() {
     done
 
     [ -e "$HOME/.claude/.credentials.json" ] && return 0
-    [ -d "$HOME/.claude/projects" ] && return 0
-    [ -d "$HOME/.claude/sessions" ] && return 0
     [ -e "$HOME/.claude/history.jsonl" ] && return 0
-    [ -d "$HOME/.claude/plugins" ] && return 0
+    for _chud_dir in projects sessions plugins; do
+        _claude_dir_has_data "$HOME/.claude/$_chud_dir" && return 0
+    done
     return 1
 }
 
@@ -665,10 +674,16 @@ claude_accounts_migrate() {
     # If the file is already in the "first-start placeholder" state at this
     # point, the regression is upstream of migrate (bad shutdown, prior
     # corruption) — and the post-mv size check below will match.
+    # Without CLAUDE_CONFIG_DIR Claude Code keeps that file at ~/.claude.json,
+    # outside the directory moved below (#2664).
+    _cam_json="$HOME/.claude/.claude.json"
+    if [ ! -e "$_cam_json" ] && [ -f "$HOME/.claude.json" ]; then
+        _cam_json="$HOME/.claude.json"
+    fi
     _cam_pre_size=""
-    if [ -f "$HOME/.claude/.claude.json" ]; then
-        _cam_pre_size=$(wc -c < "$HOME/.claude/.claude.json" 2>/dev/null | tr -d ' ')
-        ux_info "Pre-migrate ~/.claude/.claude.json size: ${_cam_pre_size:-?} bytes"
+    if [ -f "$_cam_json" ]; then
+        _cam_pre_size=$(wc -c < "$_cam_json" 2>/dev/null | tr -d ' ')
+        ux_info "Pre-migrate $_cam_json size: ${_cam_pre_size:-?} bytes"
         if [ -n "$_cam_pre_size" ] && [ "$_cam_pre_size" -lt 500 ]; then
             ux_warning "  .claude.json is suspiciously small (< 500B) — already in"
             ux_warning "  first-start placeholder state. Migration will preserve it"
@@ -693,6 +708,16 @@ claude_accounts_migrate() {
     if [ "$_cam_reply" != "y" ] && [ "$_cam_reply" != "yes" ]; then
         ux_info "Aborted"
         return 1
+    fi
+
+    # Copied, not moved: the original stays as the way back. Before any change,
+    # so a failure leaves ~/.claude as it was.
+    if [ "$_cam_json" = "$HOME/.claude.json" ]; then
+        if ! cp -p "$_cam_json" "$HOME/.claude/.claude.json"; then
+            ux_error "Could not copy ~/.claude.json into ~/.claude — nothing was moved"
+            return 1
+        fi
+        ux_info "Copied ~/.claude.json (the original is kept)"
     fi
 
     # 1) 기존 symlink/bind mount 해제
