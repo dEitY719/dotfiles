@@ -181,7 +181,7 @@ _skills_sync_with_dangling_link() {
 }
 
 @test "#2657: unmigrated ~/.claude skips with 0, or with the code the caller asks for" {
-    mkdir -p "$HOME/.claude/projects"
+    mkdir -p "$HOME/.claude/projects/some-project" # empty dirs are not data (#2664)
     run_in_bash "bash '${DOTFILES_ROOT}/claude/setup.sh'"
     assert_success
     assert_output --partial "claude-accounts migrate"
