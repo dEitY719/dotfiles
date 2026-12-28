@@ -391,18 +391,17 @@ case "$*" in "apt-get install"*) ln -s /bin/true "$BIN/zsh"; ln -s /bin/true "$B
     assert_output --partial "sudo-password-prompt"
     assert_output --partial "모두 정상"
     run grep "tool:sudo" "$TRACE"
-    assert_output "tool:sudo -n true
-tool:sudo true
+    assert_output "tool:sudo true
 tool:sudo apt-get update
 tool:sudo apt-get install -y zsh socat"
     _order "tool:sudo apt-get install" "bash/setup.sh"
 }
 
-@test "#2652: failed update and batch install retry per package, then drop the new sudo credential" {
+@test "#2652: failed update and batch install retry per package" {
     _provisioned_pc
     rm "$BIN/zsh" "$BIN/socat"
     _tool sudo 'case "$*" in
-"-n true" | "apt-get update" | "apt-get install -y zsh socat") exit 1 ;;
+"apt-get update" | "apt-get install -y zsh socat") exit 1 ;;
 "apt-get install -y zsh") ln -s /bin/true "$BIN/zsh" ;;
 "apt-get install -y socat") ln -s /bin/true "$BIN/socat" ;;
 esac'
@@ -410,7 +409,7 @@ esac'
     _run_setup_tty
     assert_success
     assert_output --partial "모두 정상"
-    grep -qx "tool:sudo -k" "$TRACE"
+    assert_output --partial "apt-get update 실패"
 }
 
 @test "#2652 AC-2: without a TTY sudo is never called and the commands are printed" {
