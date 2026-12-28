@@ -54,6 +54,27 @@ _git_worktree_spawn_show_help() {
     ux_info "  --bg <task>           -> use --prompt <text...>"
 }
 
+# claude_yolo / _claude_resolve_account come from tools/integrations/claude.sh,
+# which only the full loader sources. Load them on demand so a shell that
+# sourced just this file can launch claude too (#2641). Lazy on purpose: at
+# source time env/claude.sh would reset the account defaults of every consumer.
+_gwt_ensure_claude_helpers() {
+    command -v claude_yolo >/dev/null 2>&1 &&
+        command -v _claude_resolve_account >/dev/null 2>&1 && return 0
+
+    local sc="${SHELL_COMMON:-${DOTFILES_ROOT:-$HOME/dotfiles}/shell-common}"
+    # claude.sh carries the interactive guard; local keeps the bypass in here.
+    local DOTFILES_FORCE_INIT=1
+    if [ ! -r "$sc/env/claude.sh" ] || [ ! -r "$sc/tools/integrations/claude.sh" ]; then
+        ux_error "Cannot load the claude launch helpers from $sc"
+        return 1
+    fi
+    # shellcheck source=/dev/null
+    [ -n "${CLAUDE_ENABLED_ACCOUNTS+x}" ] || . "$sc/env/claude.sh"
+    # shellcheck source=/dev/null
+    . "$sc/tools/integrations/claude.sh"
+}
+
 git_worktree_spawn() {
     # zsh compatibility
     if [ -n "${ZSH_VERSION-}" ]; then
@@ -214,6 +235,10 @@ git_worktree_spawn() {
         ux_error "Unknown agent: $agent"
         ux_info "Available: claude, codex, agy, opencode, cursor, copilot"
         return 1
+    fi
+
+    if [ "$use_launch" = 1 ] && [ "$agent" = "claude" ]; then
+        _gwt_ensure_claude_helpers || return 1
     fi
 
     # Validate --user (issue #295): only meaningful with claude + --launch.

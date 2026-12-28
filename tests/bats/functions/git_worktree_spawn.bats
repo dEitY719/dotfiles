@@ -755,3 +755,65 @@ _source_gwt_standalone() {
     assert_success
     assert_output --partial "LIB_OK"
 }
+
+# ---------------------------------------------------------------------------
+# Issue #2641: a non-interactive shell that sources only the gwt files has no
+# claude_yolo / _claude_resolve_account; the claude launch path loads them.
+# ---------------------------------------------------------------------------
+
+_setup_fake_claude() {
+    mkdir -p "$TEST_TEMP_HOME/bin" "$HOME/.claude-work" "$HOME/.claude-personal"
+    cat >"$TEST_TEMP_HOME/bin/claude" <<'EOF'
+#!/bin/sh
+echo "FAKE_CLAUDE dir=$CLAUDE_CONFIG_DIR args=$*"
+EOF
+    chmod +x "$TEST_TEMP_HOME/bin/claude"
+}
+
+# _run_gwt_standalone <bash|zsh> <commands> — no loader, no inherited accounts,
+# and no DOTFILES_FORCE_INIT left over once the gwt files are sourced.
+_run_gwt_standalone() {
+    local sh_cmd="bash --noprofile --norc"
+    [ "$1" = zsh ] && sh_cmd="zsh -f"
+    run $sh_cmd -c "
+        export SHELL_COMMON='${DOTFILES_ROOT}/shell-common'
+        export PATH='${TEST_TEMP_HOME}/bin':\"\$PATH\"
+        unset CLAUDE_ENABLED_ACCOUNTS CLAUDE_DEFAULT_ACCOUNT
+        $(_source_gwt_standalone)
+        unset DOTFILES_FORCE_INIT
+        cd '$FAKE_REPO' || exit 1
+        $2
+    "
+}
+
+@test "standalone: spawn --launch --user loads the claude helpers (bash, zsh) (#2641)" {
+    _setup_fake_claude
+    local sh
+    for sh in bash zsh; do
+        _run_gwt_standalone "$sh" "gwt spawn --launch --ai claude --user work --wt-name $sh 2>&1"
+        assert_success
+        refute_output --partial "Unknown account"
+        assert_output --partial "FAKE_CLAUDE dir=$HOME/.claude-work args=--dangerously-skip-permissions"
+    done
+}
+
+@test "standalone: spawn --launch without --user finds claude_yolo (#2641)" {
+    _setup_fake_claude
+    _run_gwt_standalone bash "gwt spawn --launch --wt-name nouser 2>&1"
+    assert_success
+    assert_output --partial "FAKE_CLAUDE dir=$HOME/.claude-personal"
+}
+
+@test "standalone: unknown account still lists the valid ones (#2641)" {
+    _run_gwt_standalone bash "gwt spawn --launch --user nope --wt-name x 2>&1"
+    assert_failure
+    assert_output --partial "Unknown account: nope"
+    assert_output --partial "Available: personal work work1"
+}
+
+@test "standalone: unloadable claude helpers fail before the worktree exists (#2641)" {
+    _run_gwt_standalone bash "SHELL_COMMON=/nonexistent; gwt spawn --launch --wt-name noload 2>&1"
+    assert_failure
+    assert_output --partial "Cannot load the claude launch helpers"
+    [ ! -d "${FAKE_REPO}-noload-1" ]
+}
