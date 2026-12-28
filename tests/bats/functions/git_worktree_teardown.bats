@@ -666,7 +666,7 @@ _progress_origin_main_overlapping() {
     git -C "$CLONE" fetch -q origin
 }
 
-# Stub `gh` for the consolidated `gh pr view <branch> --json state,mergeCommit
+# Stub `gh` for the consolidated `gh pr view <branch> --json state,mergeCommit,...
 # --jq '.state + " " + (.mergeCommit?.oid // "")'` invocation _gwt_pr_merged_into
 # now uses (PR #316 review). MOCK_GH_MERGE_SHA unset → emit empty merge_sha so
 # the helper's negative-path test exercises the "no merge commit" branch.
@@ -678,7 +678,9 @@ _install_gh_mock() {
     cat >"$mock_bin/gh" <<'GH_EOF'
 #!/usr/bin/env bash
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then
-    printf 'MERGED %s\n' "${MOCK_GH_MERGE_SHA:-}"
+    # PR head: the local tip unless the test says otherwise.
+    printf 'MERGED %s %s\n' "${MOCK_GH_MERGE_SHA:-}" \
+        "${MOCK_GH_HEAD_SHA:-$(git rev-parse wt/test/1)}"
     exit 0
 fi
 printf 'Unhandled gh invocation: %s\n' "$*" >&2
@@ -782,6 +784,24 @@ GH_EOF
     [ ! -d "$WORKTREE" ]
     run git -C "$CLONE" rev-parse --verify --quiet wt/test/1
     assert_failure
+}
+
+@test "teardown: merged PR of an earlier branch with the same name does not make new commits safe (#2650)" {
+    # wt/<name>/<N> is reused after teardown; the old PR is still MERGED.
+    export MOCK_GH_MERGE_SHA MOCK_GH_HEAD_SHA
+    MOCK_GH_MERGE_SHA="$(git -C "$CLONE" rev-parse origin/main)"
+    MOCK_GH_HEAD_SHA="$MOCK_GH_MERGE_SHA"
+    (
+        cd "$WORKTREE"
+        git branch --unset-upstream 2>/dev/null || true
+        echo new > new.txt && git add new.txt && git commit -q -m "new work"
+    )
+    _install_gh_mock
+
+    run_in_bash "cd '$WORKTREE' && gwt teardown 2>&1"
+    assert_failure
+    assert_output --partial "are not in origin/main"
+    [ -d "$WORKTREE" ]
 }
 
 @test "teardown: PR-merged signal ignored when merge_commit not in main_ref (issue #315)" {

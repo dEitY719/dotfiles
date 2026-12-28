@@ -1249,7 +1249,8 @@ git_worktree_add() {
 # ============================================================================
 # Internal: query GitHub for the PR attached to <branch> and verify its
 # merge_commit lives in <main_ref>'s history. Returns 0 only when the PR is
-# MERGED and the merge_commit is reachable from main_ref.
+# MERGED, the merge_commit is reachable from main_ref, and the PR head contains
+# the local tip: gh matches by name only, and wt/<name>/<N> is reused (#2650).
 #
 # Used as a final fallback by _gwt_commits_safe and _gwt_branch_merged for
 # the "squash-merged then origin/main progressed past the squash" case
@@ -1258,7 +1259,7 @@ git_worktree_add() {
 # _gwt_remote_pr_states; teardown should match for a coherent UX.
 #
 # Soft-fails (returns 1) when gh is missing/unauthenticated, the branch has
-# no PR, the PR is not MERGED, or the merge_commit is not yet fetched.
+# no PR, the PR is not MERGED, or a commit it names is not present locally.
 # Callers treat 1 as "no signal" and continue with their existing checks.
 #
 # Usage: _gwt_pr_merged_into <branch> <main_ref>
@@ -1268,21 +1269,24 @@ _gwt_pr_merged_into() {
     local branch="$1" main_ref="$2"
     [ -n "$branch" ] && [ -n "$main_ref" ] || return 1
     command -v gh >/dev/null 2>&1 || return 1
-    # One `gh pr view` query, both fields. Two separate queries would
-    # mean two forks + two network round-trips per teardown — wasteful in
+    # One `gh pr view` query, all fields. Separate queries would
+    # mean extra forks + network round-trips per teardown — wasteful in
     # `gwt teardown --all` where this runs once per worktree (PR #316
     # gemini-code-assist review). `.mergeCommit?.oid // ""` is jq's
     # null-safe pattern: an OPEN/CLOSED PR has `mergeCommit == null`, and
     # the optional chain emits "" instead of erroring; the MERGED guard
     # below still rejects non-merged states.
-    local pr_info pr_state merge_sha
+    local pr_info pr_state merge_sha head_sha
     pr_info=$(_gwt_gh_origin_first pr view "$branch" \
-        --json state,mergeCommit \
-        --jq '.state + " " + (.mergeCommit?.oid // "")') || return 1
-    pr_state="${pr_info%% *}"
-    merge_sha="${pr_info#* }"
-    [ "$pr_state" = "MERGED" ] && [ -n "$merge_sha" ] || return 1
-    git merge-base --is-ancestor "$merge_sha" "$main_ref" 2>/dev/null
+        --json state,mergeCommit,headRefOid \
+        --jq '.state + " " + (.mergeCommit?.oid // "") + " " + .headRefOid') || return 1
+    # An empty merge_sha shifts headRefOid left, so head_sha is empty too.
+    read -r pr_state merge_sha head_sha <<EOF
+$pr_info
+EOF
+    [ "$pr_state" = "MERGED" ] && [ -n "$head_sha" ] || return 1
+    git merge-base --is-ancestor "$merge_sha" "$main_ref" 2>/dev/null \
+        && git merge-base --is-ancestor "$branch" "$head_sha" 2>/dev/null
 }
 
 # ============================================================================
@@ -1296,6 +1300,8 @@ _gwt_no_unmerged_content() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local cherry_list mark sha
     cherry_list="$(git cherry "$1" "$2" 2>/dev/null)" || return 1
+    # git cherry skips merge commits, and one can hold edits of its own.
+    [ -z "$(git rev-list --merges "$1..$2" 2>/dev/null)" ] || return 1
     while read -r mark sha; do
         [ "$mark" = "+" ] || continue
         git diff-tree --quiet --ignore-submodules=none "${sha}^" "$sha" 2>/dev/null || return 1
