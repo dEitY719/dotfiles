@@ -138,6 +138,8 @@ _setup_install_apt_prereqs() {
         done
     fi
     for name in ${locales[@]+"${locales[@]}"}; do
+        # Debian's locale-gen ignores the argument and reads /etc/locale.gen.
+        sudo sed -i "s/^# *$name /$name /" /etc/locale.gen || true
         sudo locale-gen "$name" ||
             ux_warning "$name 생성 실패 — 아래 안내의 명령으로 직접 생성하세요"
     done

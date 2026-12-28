@@ -547,7 +547,21 @@ esac'
     assert_output "tool:sudo true
 tool:sudo apt-get update
 tool:sudo apt-get install -y zsh locales
+tool:sudo sed -i s/^# *en_US.UTF-8 /en_US.UTF-8 / /etc/locale.gen
 tool:sudo locale-gen en_US.UTF-8"
+}
+
+@test "#2665 AC-2: external notices from shell-common reach the summary without a warning" {
+    _provisioned_pc
+    _stub "$ROOT/shell-common/setup.sh" 'echo "$2" >"$HOME/.dotfiles-setup-mode"
+echo "i  Claude account e-mails not set — run ./setup.sh -v"
+echo "i  env/security.local.sh still has placeholder values (CA_CERT) — fill in the real ones"'
+    export DOTFILES_SETUP_CHOICE=3
+    _run_setup
+    assert_success
+    assert_output --partial "Claude account e-mails not set"
+    assert_output --partial "env/security.local.sh still has placeholder values (CA_CERT)"
+    assert_output --partial "모두 정상"
 }
 
 @test "#2665 AC-3: a failed locale-gen, or no TTY, prints the locale command" {
