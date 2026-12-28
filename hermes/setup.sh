@@ -154,8 +154,8 @@ _hermes_install_cli() {
 			# picked up before the install ran; a new shell resolves it.
 			ux_success "installer finished — open a new shell so PATH picks up hermes"
 		fi
-		# Optional, so not a warning (#2343 F-9). setup-extras.sh's _step_digest greps
-		# both lines to show them in summary mode.
+		# Optional, so not a warning (#2343 F-9). _step_digest (shell-common/lib/setup/entry.sh)
+		# greps both lines to show them in summary mode.
 		ux_info "Hermes initial setup is not done — run it yourself: hermes setup"
 		ux_info "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
 	else

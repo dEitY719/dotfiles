@@ -247,7 +247,7 @@ _assert_tracked_rc_clean() {
     run bash "${HERMES_SETUP}"
     assert_success
     assert_output --partial "run it yourself: hermes setup"
-    # Optional, so info (#2343 F-9); root setup.sh's _step_digest keeps it visible.
+    # Optional, so info (#2343 F-9); setup-extras.sh's summary keeps it visible (_step_digest).
     refute_output --partial "⚠"
 }
 
