@@ -15,7 +15,7 @@
 - sections
     - process: psgrep | psg | kill9 | psa
     - network: ports | myip | localip | ping | check-network | ssh-help
-    - monitoring: top | meminfo | cpuinfo | diskusage
+    - monitoring: top | meminfo | mem-info | cpuinfo | cpu-info | hw-info | diskusage
     - apt: update | upgrade | remove | auto-remove
     - logs: logs | error | auth
     - details: sys-help <section>  (example: sys-help network)
@@ -41,8 +41,9 @@
 ### monitoring
 
 - **top** — htop — Process monitor
-- **meminfo** — free -m — Memory usage
-- **cpuinfo** — lscpu — CPU info
+- **meminfo | mem-info** — free -m -l -t — Memory usage
+- **cpuinfo | cpu-info** — lscpu — CPU info
+- **hwinfo | hw-info** — get_hw_info — Hardware report (CPU/RAM/disk/GPU)
 - **diskusage** — df -h — Disk usage
 
 ### apt
