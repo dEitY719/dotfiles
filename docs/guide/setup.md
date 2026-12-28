@@ -2,8 +2,9 @@
 
 ## 📋 개요
 
-dotfiles 설치는 `./setup.sh` 하나로 수렴합니다 — 신규 PC 든 기존 PC 든 같은 명령을 다시
+셸, git, Claude Code 설치는 `./setup.sh` 하나로 수렴합니다 — 신규 PC 든 기존 PC 든 같은 명령을 다시
 실행하면 됩니다(멱등). Claude Code 설정도 `setup.sh` 가 호출하는 `claude/setup.sh` 가 맡습니다.
+다른 harness 와 편의 도구는 원하는 PC 에서만 `./setup-extras.sh` 로 설치합니다(#2656).
 
 > `install.sh` 는 폐기되었습니다(#2131). 실행하면 안내 메시지와 함께 exit 2 로 종료합니다.
 >
@@ -55,10 +56,10 @@ cd ~/dotfiles
 
 5. **설정 단계** — `bash/setup.sh`(`~/.bashrc` → `bash/main.bash`), `zsh/setup.sh`
    (`~/.zshrc`), `git/setup.sh`(`~/.gitconfig` 실파일 + `[include]`), `symlinks`,
-   `claude/setup.sh`, gh, ssh 등. VS Code 가 없으면 `vscode-settings` 는 건너뛰었다고 한 줄만 표시한다.
+   `claude/setup.sh`, ssh, gh.
 
 6. **스킬 clone, 플러그인 복원** — `claude/plugin/git-clone-skills.sh`,
-   `scripts/setup-skills-ssot.sh`, `claude/plugin/restore.sh`(빠진 항목만 설치).
+   `claude/plugin/restore.sh`(빠진 항목만 설치).
    internal PC 는 `restore.sh --check` 로 누락만 알리고 설치하지 않는다.
 
 7. **검증과 요약** — `scripts/verify-config-files.sh` 와 최종 집계.
@@ -68,6 +69,19 @@ cd ~/dotfiles
 internal/external PC 에서는 안내(요약에 표시하고 계속)다.
 
 **결과:** 환경에 맞는 설정으로 초기화 완료
+
+### Step 1.2: 부록 설치 (선택, #2656)
+```bash
+./setup-extras.sh
+```
+
+- **harness**: herdr, hermes, agy, 그리고 Codex, OpenCode, Gemini, agy, Hermes 의 스킬 링크(`skills-ssot`)
+- **편의 도구**: obsidian, VS Code 확장과 설정, global-packages(uv), apt-packages, mcporter,
+  windows(WSL), avatar-watched-repos
+
+`./setup.sh` 가 저장한 환경 모드를 그대로 쓰며 다시 묻지 않는다. 저장된 모드가 없으면
+`./setup.sh` 를 안내하고 멈춘다. 멱등이고 `-v`, 요약, 로그 방식은 `./setup.sh` 와 같다.
+VS Code 가 없으면 `vscode-settings` 는 건너뛰었다고 한 줄만 표시한다.
 
 ### Step 1.5: npm 설정 확인
 
@@ -87,6 +101,7 @@ check-npm files    # symlink 상태 확인
 - ❌ `zsh/setup.sh` - zsh 초기화 필수
 - ❌ `git/setup.sh` - ~/.gitconfig include 설정 필수
 - ❌ `setup.sh` - 위 파일들의 orchestrator
+- ❌ `setup-extras.sh` - 부록(다른 harness, 편의 도구) orchestrator
 
 **이유:**
 각 `setup.sh` 파일들은 **단순 symlink 생성 이상의 초기화 작업**을 수행합니다:
@@ -166,7 +181,8 @@ check-npm files    # symlink 상태 확인
 ### 🔵 신규 사용자 (처음 설치)
 ```bash
 cd ~/dotfiles
-./setup.sh    # 전체 설정 (환경변수, symlink, Claude Code 포함)
+./setup.sh    # 필수 설정 (환경변수, symlink, Claude Code 포함)
+./setup-extras.sh    # 선택: 다른 harness, 편의 도구
 exec bash     # 또는 exec zsh (새 shell로 진입)
 ```
 
@@ -174,7 +190,11 @@ exec bash     # 또는 exec zsh (새 shell로 진입)
 ```bash
 cd ~/dotfiles
 ./setup.sh    # 멱등 — 다시 실행하면 최신 상태로 수렴
+./setup-extras.sh    # 부록을 쓰는 PC 만
 ```
+
+**업그레이드 노트 (#2656)**: `./setup.sh` 는 이제 harness 와 편의 도구를 갱신하지 않는다.
+이미 설치된 부록 설정은 그대로 남지만, 최신 상태로 맞추려면 `./setup-extras.sh` 도 실행한다.
 
 **업그레이드 노트 (#2139)**: `./setup.sh` 가 이제 `symlinks` 스텝에서
 `shell-common/config/symlinks.conf` 전 항목을 자동으로 링크한다. 이전에는
@@ -227,7 +247,7 @@ cd ~/dotfiles
 
 ## 📌 핵심 원칙
 
-1. **`./setup.sh` 하나로 수렴**
+1. **필수는 `./setup.sh`, 부록은 `./setup-extras.sh`**
    - 신규 설치와 업데이트 모두 같은 명령 (멱등)
    - `install.sh` 는 폐기됨 — 실행 시 exit 2
 

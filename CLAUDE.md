@@ -8,7 +8,8 @@ Claude Code-only guidance. Shared project rules (Golden Rules, Context Map, grap
 
 ```bash
 # Setup
-./setup.sh          # Symlinks + environment config
+./setup.sh          # Required: symlinks, environment config, Claude Code
+./setup-extras.sh   # Optional: other harnesses, convenience tools (#2656)
 
 # Lint / test tasks
 mise tasks          # Full task list; definitions SSOT is mise.toml, not this file
@@ -33,7 +34,7 @@ This repo is a modular dotfiles system. Shell config is split into three layers:
 - **`zsh/`** — Zsh-specific entry point (`main.zsh`), env, apps
 - **`shell-common/`** — POSIX-compatible shared code, sourced by both loaders
 
-Entry points: `setup.sh` (install), `bash/main.bash` / `zsh/main.zsh` (loaders), `mise.toml` (tasks).
+Entry points: `setup.sh` (required install), `setup-extras.sh` (optional install), `bash/main.bash` / `zsh/main.zsh` (loaders), `mise.toml` (tasks).
 
 ### shell-common/ Directory Placement
 

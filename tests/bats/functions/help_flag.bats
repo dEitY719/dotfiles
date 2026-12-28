@@ -41,13 +41,15 @@ teardown() {
     done
 }
 
-@test "./setup.sh -h|--help: usage, exit 0, no step runs" {
-    local flag
-    for flag in -h --help; do
-        run bash "${DOTFILES_ROOT}/setup.sh" "$flag"
-        assert_success
-        assert_output --partial "--verbose"
-        refute_output --partial "dotfiles setup"
+@test "./setup.sh and ./setup-extras.sh -h|--help: usage, exit 0, no step runs" {
+    local script flag
+    for script in setup.sh setup-extras.sh; do
+        for flag in -h --help; do
+            run bash "${DOTFILES_ROOT}/$script" "$flag"
+            assert_success
+            assert_output --partial "--verbose"
+            refute_output --partial "요약 모드"
+        done
     done
 }
 

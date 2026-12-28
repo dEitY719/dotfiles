@@ -6,9 +6,9 @@
 # Claude Code install, prerequisite table, auth/key check, skills clone and
 # plugin restore. bash only (arrays), explicit source only, defines functions
 # and prints nothing at source time. Relies on setup.sh's $DOTFILES_DIR and on
-# ux_lib. Steps run with their output captured, so no step here may prompt or
+# ux_lib (loaded by entry.sh). Steps run with their output captured, so no step here may prompt or
 # call sudo: what needs a human is collected in SETUP_FIXES and printed by
-# setup.sh's hint function. The one sudo caller, _setup_install_apt_prereqs, is
+# entry.sh's hint function. The one sudo caller, _setup_install_apt_prereqs, is
 # not a step: setup.sh calls it directly, so the password prompt is visible.
 #
 # Gate level: public PCs stop on a missing item (critical); internal/external
