@@ -21,6 +21,8 @@ alias ping='ping -c 5'                          # ping 5회만 실행
 alias top='htop'              # 향상된 top 명령어 (htop 설치 필요)
 alias meminfo='free -m -l -t' # 메모리 정보
 alias cpuinfo='lscpu'         # CPU 정보
+alias mem-info='meminfo'
+alias cpu-info='cpuinfo'
 alias diskusage='df -h'       # 디스크 사용량
 
 # 시스템 관리
