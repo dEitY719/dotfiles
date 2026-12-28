@@ -3,7 +3,7 @@
 # agy/setup.sh: Antigravity CLI (agy) environment setup
 #
 # PURPOSE: Verify the `agy` binary is installed and executable on PATH.
-# WHEN TO RUN: Via ./setup.sh
+# WHEN TO RUN: Via ./setup-extras.sh
 #
 # NOTE: Unlike gemini/setup.sh, this script creates NO symbolic links and
 # NEVER modifies PATH or shell profiles. `agy` ships its own installer

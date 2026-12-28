@@ -4,7 +4,7 @@
 #
 # PURPOSE: Install every uv tool listed in uv-tools.txt that is missing,
 #          and reinstall (--force) one whose --python/--with drifted
-# WHEN TO RUN: Via ./setup.sh (idempotent; safe to re-run)
+# WHEN TO RUN: Via ./setup-extras.sh (idempotent; safe to re-run)
 #
 # Never fails the parent setup: every problem is a ux_warning + exit 0.
 # Never uninstalls: unlisted installed tools are only reported.
@@ -71,7 +71,7 @@ main() {
         return 0
     fi
 
-    # ./setup.sh may run in a shell without the registry env yet (first run, or
+    # ./setup-extras.sh may run in a shell without the registry env yet (first run, or
     # the URL was just added): derive it the way a new shell would (#2495).
     local SHELL_COMMON="${DOTFILES_ROOT}/shell-common" DOTFILES_FORCE_INIT=1
     # shellcheck source=/dev/null

@@ -523,6 +523,15 @@ global-packages ("
     assert_output ""
 }
 
+@test "#2656: setup-extras.sh finds tools in ~/.local/bin before the shell is reloaded" {
+    mkdir -p "$HOME/.local/bin"
+    ln -s /bin/true "$HOME/.local/bin/extras-probe"
+    _stub "$ROOT/obsidian/setup.sh" 'command -v extras-probe >/dev/null && echo "probe-found" >>"$TRACE"'
+    _run_extras
+    assert_success
+    grep -qx "probe-found" "$TRACE"
+}
+
 @test "#2656 AC-3: setup-extras.sh without a saved mode runs no step and points at setup.sh" {
     unset DOTFILES_SETUP_MODE
     local mode

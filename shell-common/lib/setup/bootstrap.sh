@@ -6,7 +6,8 @@
 # Claude Code install, prerequisite table, auth/key check, skills clone and
 # plugin restore. bash only (arrays), explicit source only, defines functions
 # and prints nothing at source time. Relies on setup.sh's $DOTFILES_DIR and on
-# ux_lib (loaded by entry.sh). Steps run with their output captured, so no step here may prompt or
+# ux_lib and _setup_extend_path (both from entry.sh).
+# Steps run with their output captured, so no step here may prompt or
 # call sudo: what needs a human is collected in SETUP_FIXES and printed by
 # entry.sh's hint function. The one sudo caller, _setup_install_apt_prereqs, is
 # not a step: setup.sh calls it directly, so the password prompt is visible.
@@ -49,17 +50,6 @@ _setup_resolve_gate() {
     esac
     SETUP_GATE_LEVEL=notice
     if [ "$SETUP_MODE" = public ]; then SETUP_GATE_LEVEL=critical; fi
-}
-
-# ~/.local/bin and the mise shims stay on PATH for this run only: a tool mise
-# installed must not read as missing just because no shell rc activated it yet.
-_setup_extend_path() {
-    local dir shims="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims"
-    for dir in "$HOME/.local/bin" "$shims"; do
-        case ":$PATH:" in *":$dir:"*) continue ;; esac
-        if [ -d "$dir" ]; then PATH="$PATH:$dir"; fi
-    done
-    export PATH
 }
 
 # Print the tool's path, or fail. `mise which` runs from $HOME: inside the repo

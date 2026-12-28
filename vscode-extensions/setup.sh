@@ -3,7 +3,7 @@
 # vscode-extensions/setup.sh: VS Code extensions configuration setup
 #
 # PURPOSE: Set up VS Code extensions configuration with symbolic links
-# WHEN TO RUN: Via ./setup.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
 #
 # SPECIAL INITIALIZATION (why this file is REQUIRED):
 #   1. Creates ~/.prettierrc symlink (Prettier formatter configuration)

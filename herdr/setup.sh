@@ -4,10 +4,10 @@
 # PURPOSE: Make a fresh machine's herdr match this repo — install the plugins
 #          whose actions the tracked config binds keys to, and the external
 #          binaries those bindings shell out to.
-# WHEN TO RUN: Via ./setup.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
 # SSOT: The ~/.config/herdr/config.toml link is a row in
 #       shell-common/config/symlinks.conf, made by ./setup.sh's `symlinks`
-#       step, which runs before this one (#2139).
+#       step, which has run before this one (#2139).
 #       Plugin list declared in herdr/plugins.conf
 #       External tool list declared in herdr/tools.conf
 #
@@ -16,7 +16,7 @@
 # they reach GitHub over a proxied corporate network and can fail for reasons this
 # script cannot fix, and everything they provide degrades gracefully (a missing
 # plugin makes its keybinding inert, a missing renderer drops the viewer to plain
-# text). Never abort the parent setup.sh — which runs under `set -e` — over any of
+# text). Never abort the parent setup-extras.sh — which runs under `set -e` — over any of
 # it: warn and move on.
 #
 # Opt out of the install halves with HERDR_SKIP_PLUGINS=1 / HERDR_SKIP_TOOLS=1.

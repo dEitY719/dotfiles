@@ -8,7 +8,7 @@
 
 # Operational Commands
 
-- **Setup**: `./hermes/setup.sh` (루트 `./setup.sh` 가 호출, 멱등)
+- **Setup**: `./hermes/setup.sh` (루트 `./setup-extras.sh` 가 호출, 멱등)
 - **Help**: `hermes-help` / `hermes-help pitfalls` / `hermes-help --all`
 - **Verify**: `hermes --version` · `hermes doctor` (alias `hermes-doctor`)
 - **Syntax**: `bash -n hermes/setup.sh`
@@ -25,7 +25,7 @@
 | 6 | `sitecustomize.py` 를 Hermes 고정 Python(`~/.hermes/tools`) stdlib 에 설치 — 프록시 CA 의 `Missing Authority Key Identifier` 해소 | soft-fail, 옵션 (`SSL_CERT_FILE`/`CA_CERT` 있을 때만) |
 
 Part 2-6 은 네트워크/호스트 상태에 의존하므로 실패해도 경고만 남기고 계속한다 —
-부모 `./setup.sh` 는 `set -e` 로 돌기 때문에 이 스크립트는 항상 `exit 0` 으로 끝난다.
+부모 `./setup-extras.sh` 는 `set -e` 로 돌기 때문에 이 스크립트는 항상 `exit 0` 으로 끝난다.
 
 **환경변수 (전부 선택)**: `HERMES_SKIP_INSTALL` · `HERMES_SKIP_BROWSER` ·
 `HERMES_AGENT_BROWSER_DIR` · `HERMES_BROWSER_FULL_INSTALL` · `HERMES_CORP_CA_CERT`

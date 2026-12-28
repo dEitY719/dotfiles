@@ -39,8 +39,8 @@ clone 의 `~/para/project/skills/plugins` (없으면 전환 전 레이아웃 `~/
 | 도구 | 담당 스크립트 / 함수 | 트리거 |
 |------|----------------------|--------|
 | Claude Code (각 계정) | 플러그인 전용 — `claude/plugin/plugins.json` + `claude/plugin/restore.sh`. `shell-common/tools/custom/lib/claude_accounts_{lifecycle,skills}.sh` → `_claude_account_setup_one()` + `_claude_prune_workspace_skills()` 는 예전 flat 워크스페이스 링크를 **정리만** 한다 (합성 안 함) | `./claude/setup.sh` |
-| OpenCode / Gemini / agy / Hermes | `scripts/setup-skills-ssot.sh` → `link_skills_compose()` (#791, agy 는 #1731) | `./setup.sh` 또는 `./scripts/setup-skills-ssot.sh` |
-| Codex | `scripts/setup-skills-ssot.sh` → `link_skills_individual_codex()` | `./setup.sh` 또는 `./scripts/setup-skills-ssot.sh` |
+| OpenCode / Gemini / agy / Hermes | `scripts/setup-skills-ssot.sh` → `link_skills_compose()` (#791, agy 는 #1731) | `./setup-extras.sh` 또는 `./scripts/setup-skills-ssot.sh` |
+| Codex | `scripts/setup-skills-ssot.sh` → `link_skills_individual_codex()` | `./setup-extras.sh` 또는 `./scripts/setup-skills-ssot.sh` |
 | 소스 열거 (#1652 / #1680) | `shell-common/lib/skill_sources.sh` + `collect_skill_sources()` (Claude Code 외 하네스) | 위와 동일 |
 
 ### 신규 스킬 추가 후 동기화
@@ -48,7 +48,7 @@ clone 의 `~/para/project/skills/plugins` (없으면 전환 전 레이아웃 `~/
 ```bash
 ./scripts/setup-skills-ssot.sh      # Codex / OpenCode / Gemini / agy / Hermes
 # 또는 한번에:
-./setup.sh
+./setup-extras.sh
 ```
 
 위 CLI 는 entry-level symlink 합성이라 (#791) 새 스킬 디렉토리를 추가했을 때 위 명령으로 빠진 entry 만 추가된다. Idempotent.

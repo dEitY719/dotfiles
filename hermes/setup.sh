@@ -5,7 +5,7 @@
 #          tracked config, install the CLI, wire up a custom OpenAI-compatible
 #          LLM endpoint, and (optionally) prepare the browser automation tool
 #          for a TLS-intercepting network.
-# WHEN TO RUN: Via ./setup.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
 # SSOT: Config template is hermes/config.yaml — copied (never symlinked) to
 #       ~/.hermes/config.yaml; see Part 1.
 #       Endpoint credentials: HERMES_LLM_* in the repo's .enc.env (#2096),
@@ -19,7 +19,7 @@
 # fix, and everything they provide degrades gracefully — no CLI means the help
 # text still tells you how to install it, no endpoint config means hermes falls
 # back to its own provider defaults, no browser tool means the agent loses one
-# capability. Never abort the parent setup.sh — which runs under `set -e` —
+# capability. Never abort the parent setup-extras.sh — which runs under `set -e` —
 # over any of it: warn and move on.
 #
 # Optional inputs (all unset by default; each unset one skips its Part):
@@ -154,7 +154,7 @@ _hermes_install_cli() {
 			# picked up before the install ran; a new shell resolves it.
 			ux_success "installer finished — open a new shell so PATH picks up hermes"
 		fi
-		# Optional, so not a warning (#2343 F-9). Root setup.sh's _step_digest greps
+		# Optional, so not a warning (#2343 F-9). lib/setup/entry.sh's _step_digest greps
 		# both lines to show them in summary mode.
 		ux_info "Hermes initial setup is not done — run it yourself: hermes setup"
 		ux_info "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
