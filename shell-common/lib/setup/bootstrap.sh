@@ -119,16 +119,28 @@ _setup_install_sops_age() {
 # the sudo prompt would go to the log. Always returns 0, because whatever is
 # still missing is reported by _setup_prereq_check right after.
 _setup_install_apt_prereqs() {
-    local name kind arg manual pkgs=()
+    local name kind arg manual cached=1 pkgs=()
     if [ ! -t 0 ] || ! type -P apt-get >/dev/null || ! type -P sudo >/dev/null; then return 0; fi
     while IFS='|' read -r name kind arg manual; do
         if [ "$kind" = pkg ] && ! _setup_find_tool "$name" >/dev/null; then pkgs+=("$arg"); fi
     done < <(_setup_prereq_table)
     if [ ${#pkgs[@]} -eq 0 ]; then return 0; fi
     ux_info "apt 패키지 설치 (sudo 암호를 물을 수 있습니다): ${pkgs[*]}"
-    if ! { sudo apt-get update && sudo apt-get install -y "${pkgs[@]}"; }; then
-        ux_warning "apt 패키지 설치 실패 — 아래 안내의 명령으로 직접 설치하세요"
+    sudo -n true 2>/dev/null || cached=0
+    if ! sudo true; then # ask once: no sudo rights must not prompt per command
+        ux_warning "sudo 인증 실패 — 아래 안내의 명령으로 직접 설치하세요"
+        return 0
     fi
+    sudo apt-get update || ux_warning "apt-get update 실패 (계속 진행)"
+    if ! sudo apt-get install -y "${pkgs[@]}"; then
+        # One package apt cannot provide (gh on focal) must not block the rest.
+        for arg in "${pkgs[@]}"; do
+            sudo apt-get install -y "$arg" ||
+                ux_warning "$arg 설치 실패 — 아래 안내의 명령으로 직접 설치하세요"
+        done
+    fi
+    # Later captured steps must not inherit this password: apt/setup.sh tries `sudo -n`.
+    [ "$cached" = 1 ] || sudo -k
 }
 
 # Prints every missing item at once (F-5): SETUP_FIXES holds one
