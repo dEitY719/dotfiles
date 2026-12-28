@@ -450,7 +450,7 @@ esac'
         _run_setup_tty
         assert_success
         assert_output --partial "zsh: sudo apt install -y zsh"
-        grep -q "SUDO CALLED" "$TRACE"
+        [ "$(grep -c "tool:sudo" "$TRACE")" = 1 ] # refused sudo: no second prompt
         [ "$(readlink "$HOME/.zshrc")" = "$ROOT/zsh/zshrc" ]
         grep -q "verify-config-files.sh" "$TRACE"
     done
