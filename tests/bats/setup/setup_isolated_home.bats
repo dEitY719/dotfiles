@@ -17,3 +17,11 @@ teardown() {
     [ -z "${GH_HOST+x}" ]
     [ "$PATH" = "/usr/bin:$oc/sub:/bin" ]
 }
+
+@test "setup_isolated_home unsets the caller's CA fingerprints (#2637)" {
+    export DOTFILES_PROXY_CA_FINGERPRINT=not-a-fingerprint
+    export DOTFILES_EXTRA_CA_FINGERPRINTS=not-a-fingerprint
+    setup_isolated_home
+    [ -z "${DOTFILES_PROXY_CA_FINGERPRINT+x}" ]
+    [ -z "${DOTFILES_EXTRA_CA_FINGERPRINTS+x}" ]
+}
