@@ -124,7 +124,12 @@ dotfiles_ensure_link() {
             ux_error "backup failed: $_del_tgt -> $_del_bak"
             return 1
         }
-        ux_warning "backed up: $_del_tgt -> $_del_bak"
+        # An unedited distro default (new PC) holds nothing of the user's (#2665).
+        if cmp -s "$_del_bak" "/etc/skel/$(basename "$_del_tgt")"; then
+            ux_info "backed up: $_del_tgt -> $_del_bak"
+        else
+            ux_warning "backed up: $_del_tgt -> $_del_bak"
+        fi
     fi
     if ! { mkdir -p "$(dirname "$_del_tgt")" && ln -s "$_del_src" "$_del_tgt"; }; then
         ux_error "symlink failed: $_del_tgt -> $_del_src"

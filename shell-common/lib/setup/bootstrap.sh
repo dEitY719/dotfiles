@@ -27,7 +27,8 @@ SETUP_FIXES=()
 # Prerequisite SSOT: name|kind|installer|manual command
 #   pkg     system package (needs sudo); column 3 = package. apt PCs install it
 #           on a TTY (_setup_install_apt_prereqs), otherwise printed
-#   locale  system locale (needs sudo): printed, never run
+#   locale  system locale (needs sudo): generated along with the pkg rows (#2665),
+#           otherwise printed
 #   auto    no sudo: installer function runs on public and external PCs;
 #           column 4 is the command printed when it fails or is not run
 _setup_prereq_table() {
@@ -108,15 +109,20 @@ _setup_install_sops_age() {
     "${DOTFILES_DIR}/shell-common/tools/custom/install_sops_age.sh"
 }
 
-# Install the missing pkg rows with apt (#2652). Never call it through step_run:
-# the sudo prompt would go to the log. Always returns 0, because whatever is
-# still missing is reported by _setup_prereq_check right after.
+# Install the missing pkg rows with apt (#2652) and generate the missing locale
+# (#2665). Never call it through step_run: the sudo prompt would go to the log.
+# Always returns 0, because whatever is still missing is reported by
+# _setup_prereq_check right after.
 _setup_install_apt_prereqs() {
-    local name kind arg manual pkgs=()
+    local name kind arg manual pkgs=() locales=()
     if [ ! -t 0 ] || ! type -P apt-get >/dev/null || ! type -P sudo >/dev/null; then return 0; fi
     while IFS='|' read -r name kind arg manual; do
-        if [ "$kind" = pkg ] && ! _setup_find_tool "$name" >/dev/null; then pkgs+=("$arg"); fi
+        case "$kind" in
+        pkg) if ! _setup_find_tool "$name" >/dev/null; then pkgs+=("$arg"); fi ;;
+        locale) if ! _setup_has_locale "$name"; then locales+=("$name"); fi ;;
+        esac
     done < <(_setup_prereq_table)
+    if [ ${#locales[@]} -gt 0 ]; then pkgs+=(locales); fi # has locale-gen
     if [ ${#pkgs[@]} -eq 0 ]; then return 0; fi
     ux_info "apt 패키지 설치 (sudo 암호를 물을 수 있습니다): ${pkgs[*]}"
     if ! sudo true; then # ask once: no sudo rights must not prompt per command
@@ -131,6 +137,10 @@ _setup_install_apt_prereqs() {
                 ux_warning "$arg 설치 실패 — 아래 안내의 명령으로 직접 설치하세요"
         done
     fi
+    for name in ${locales[@]+"${locales[@]}"}; do
+        sudo locale-gen "$name" ||
+            ux_warning "$name 생성 실패 — 아래 안내의 명령으로 직접 생성하세요"
+    done
 }
 
 # Prints every missing item at once (F-5): SETUP_FIXES holds one

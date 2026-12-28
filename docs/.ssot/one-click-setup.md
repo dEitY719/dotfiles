@@ -47,7 +47,8 @@
   `_setup_install_apt_prereqs` 를 `step_run` 없이 직접 호출해, 빠진 `pkg` 행(`zsh`,
   `jq`, `gh`, `socat`)을 `sudo apt-get` 으로 설치한다. 모든 모드에 적용하고, 빠진
   패키지가 없으면 sudo 를 부르지 않는다. TTY 나 `apt-get` 이 없거나 설치에 실패하면
-  이어지는 검사 단계가 명령을 출력한다. locale, `gh auth login`, age 키는 수동이다.
+  이어지는 검사 단계가 명령을 출력한다. locale(`en_US.UTF-8`)이 없으면 같은 자리에서
+  `locales` 설치와 `sudo locale-gen` 까지 한다(#2665). `gh auth login`, age 키는 수동이다.
   `zsh` 스텝은 `zsh` 가 없어도 돌도록 `bash ./zsh/setup.sh` 로 실행한다.
 - **양쪽 모드 반영**: `~/.dotfiles-setup-mode` 를 확인한다. internal PC 는 단일
   계정이며 `~/.claude/settings.json` 을 gateway-cli 가 소유한다

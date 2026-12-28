@@ -33,7 +33,7 @@ _pcae_write_email_export() {
 
 # Interactively populate CLAUDE_ACCOUNT_EMAIL_<account> for each account in
 # $1 (space-separated), appending export lines to file $2 (issue #1173).
-# Mirrors _resolve_account_id's tty-guard pattern: skip (with one warning) when stdin is
+# Mirrors _resolve_account_id's tty-guard pattern: skip (with one info line) when stdin is
 # not a tty (CI / test harness / `bash -c`) so non-interactive setup falls
 # back to the current behavior (F-4). Caller must invoke this outside any
 # pipe (see copy_local_files) so `[ -t 0 ]` reflects the real terminal.
@@ -43,7 +43,7 @@ _prompt_claude_account_emails() {
 
     # Non-interactive (summary-mode ./setup.sh, CI): skip, but say so (#2140).
     if [ ! -t 0 ]; then
-        ux_warning "Claude account e-mails not set — run ./setup.sh -v, or add CLAUDE_ACCOUNT_EMAIL_<account> to ${_pcae_file#"$SHELL_COMMON_DIR"/}"
+        ux_info "Claude account e-mails not set — run ./setup.sh -v, or add CLAUDE_ACCOUNT_EMAIL_<account> to ${_pcae_file#"$SHELL_COMMON_DIR"/}"
         return 0
     fi
 

@@ -16,14 +16,17 @@ _local_value() {
 # statusline-command.sh, diagnose_internal.sh, registry_configs.sh, env/uv.sh.
 LOCAL_INTERNAL_ONLY_ERE='DOTFILES_(CLAUDE_USAGE_API_URL|CLAUDE_USAGE_ID|INTERNAL_DOMAIN|PROXY_CA_FINGERPRINT|OPENCODE_BASE_URL|UV_EXTRA_INDEX_URL)'
 
-# Warn when a *.local.sh still carries template placeholders (#1969): the
+# Say so when a *.local.sh still carries template placeholders (#1969): the
 # tracked templates hold fake values only, real ones must be typed in once.
 # Usage: _warn_if_placeholder FILE [MODE] — external leaves out the variables
-# only internal mode reads (#2657).
+# only internal mode reads (#2657) and gets an info line, not a warning: the
+# rest is optional there (#2665).
 _warn_if_placeholder() {
     # Commented-out examples are not values someone has to fill in.
     _wip_lines="$(grep -E "$LOCAL_PLACEHOLDER_ERE" "$1" 2>/dev/null | grep -v '^[[:space:]]*#' || true)"
+    _wip_say=ux_warning
     if [ "${2-}" = external ]; then
+        _wip_say=ux_info
         _wip_lines="$(printf '%s\n' "$_wip_lines" \
             | grep -Ev "^[[:space:]]*(export[[:space:]]+)?${LOCAL_INTERNAL_ONLY_ERE}=" || true)"
     fi
@@ -32,7 +35,7 @@ _warn_if_placeholder() {
         _wip_vars="$(printf '%s\n' "$_wip_lines" \
             | sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' \
             | paste -sd, - | sed 's/,/, /g')"
-        ux_warning "${1#"$SHELL_COMMON_DIR"/} still has placeholder values${_wip_vars:+ ($_wip_vars)} — fill in the real ones (see the template comments)"
+        "$_wip_say" "${1#"$SHELL_COMMON_DIR"/} still has placeholder values${_wip_vars:+ ($_wip_vars)} — fill in the real ones (see the template comments)"
     fi
 }
 
