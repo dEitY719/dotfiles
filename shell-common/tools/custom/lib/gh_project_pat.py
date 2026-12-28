@@ -37,6 +37,8 @@ DEFAULT_PAT_ENV = "GH_PROJECT_PAT"
 PER_PAGE = 100
 REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+# A classic/OAuth/fine-grained token is itself a legal env var name.
+TOKEN_PREFIXES = ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")
 
 
 class InputError(Exception):
@@ -127,7 +129,8 @@ def add_pat_source_args(p):
 
 def validate_pat_source(args):
     # The value is not echoed: it may be a PAT pasted in place of the name.
-    if args.from_env is not None and not ENV_NAME_RE.match(args.from_env):
+    name = args.from_env
+    if name is not None and (not ENV_NAME_RE.match(name) or name.startswith(TOKEN_PREFIXES)):
         raise InputError("--from-env 에는 환경변수 이름을 지정합니다 (PAT 값이 아님)")
 
 
@@ -164,13 +167,12 @@ def resolve_targets(args):
                 raise InputError(f"repo owner 불일치: {r} (owner={owner})")
         targets = list(dict.fromkeys(args.repo))
     else:
-        repos = list_repos(args.host, owner, login)
+        # Archived repos reject secret writes; a disabled (blocked) one would abort the probe.
+        repos = [r for r in list_repos(args.host, owner, login) if not (r.get("archived") or r.get("disabled"))]
         if args.repo_pattern:
             targets = sorted(r["full_name"] for r in repos if fnmatch.fnmatchcase(r["name"], args.repo_pattern))
         else:
-            # Archived repos run no workflows and reject secret writes.
-            names = sorted(r["full_name"] for r in repos if not r.get("archived"))
-            targets = [n for n in names if has_workflow(args.host, n)]
+            targets = [n for n in sorted(r["full_name"] for r in repos) if has_workflow(args.host, n)]
     if not targets:
         raise RunError(f"대상 저장소가 0개입니다 (owner={owner})")
     emit("host", args.host)
@@ -186,6 +188,9 @@ def cmd_set(args):
     targets = resolve_targets(args)
     if args.from_env:
         emit("from_env", args.from_env)
+        # Warn here: the shell renders apply output only after apply exits, i.e. after the prompt.
+        if args.apply and not os.environ.get(args.from_env, "").strip():
+            emit("warning", "--from-env 로 지정한 환경변수가 없거나 비어 있어 TTY 입력으로 전환합니다 (export 확인)")
     if args.from_gh_auth:
         emit("from_gh_auth", "yes")
     emit("mode", "apply" if args.apply else "dry-run")
@@ -217,7 +222,6 @@ def obtain_pat(args):
         pat = os.environ.get(args.from_env, "").strip()
         if pat:
             return pat
-        emit("warning", "--from-env 로 지정한 환경변수가 없거나 비어 있어 TTY 입력으로 전환합니다 (export 확인)")
     require_tty()
     try:
         pat = (read_pat() or "").strip()

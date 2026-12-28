@@ -39,7 +39,7 @@
 - **set** — 대상/개수만 표시 (dry-run) — PAT 입력/쓰기 없음
 - **set --apply** — PAT 를 TTY 에서 한 번 숨김 입력 -> 각 repo 에 등록 — gh secret set 의 stdin 으로만 전달
 - **set --apply --from-env [VAR]** — 환경변수의 PAT 사용 (기본 GH_PROJECT_PAT, export 필요) — 값이 없으면 TTY 입력으로 전환
-- **set --apply --from-gh-auth** — 대상 host 의 현재 gh 로그인 토큰 사용 — gho_ 토큰은 gh 재로그인 시 무효화됨
+- **set --apply --from-gh-auth** — 대상 host 의 현재 gh 로그인 토큰 사용 (GH_TOKEN 등이 export 돼 있으면 그 값) — gho_ 토큰은 gh 재로그인 시 무효화됨
 - 예: gh-project-pat set --host github.com --owner <owner> --apply
 - 예: gh-project-pat set --repo <owner>/repo-a --repo <owner>/repo-b --apply
 - 예: gh-project-pat set --host github.com --from-env --apply  (호스트마다 PAT 가 다르면 VAR 를 나눠 지정)
@@ -67,7 +67,7 @@
 - **--repo-pattern P** — 저장소 이름 glob (워크플로우 확인 생략) — --repo 와 동시 사용 불가
 - **--from-env [VAR] | --from-gh-auth** — set 의 PAT 소스 (기본 TTY 입력) — 동시 지정은 입력 오류
 - **--dry-run | --apply** — set 의 쓰기 여부 (기본 dry-run) — 동시 지정은 입력 오류
-- 기본 대상: .github/workflows/project-board-sync.yml 이 기본 브랜치에 있는 저장소 (보관된 저장소 제외, repo 당 API 1회)
+- 기본 대상: .github/workflows/project-board-sync.yml 이 기본 브랜치에 있는 저장소 (repo 당 API 1회). 보관/비활성 저장소는 --repo-pattern 에서도 제외
 - 비공개 저장소 포함, 목록은 마지막 페이지까지 조회
 - 종료 코드: 0 정상 | 1 일부 실패/누락/대상 0개/TTY 없음/PAT 검증 실패 | 2 잘못된 옵션/host/owner
 - 요구: gh (대상 host 에 gh auth login --hostname HOST), python3
