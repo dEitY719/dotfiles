@@ -371,19 +371,20 @@ _provisioned_pc() {
     grep -q "verify-config-files.sh" "$TRACE"
 }
 
-@test "#2657 AC-1: external PC installs the no-sudo tools with the PC's proxy" {
+@test "#2657 AC-1: external PC installs the no-sudo tools with the PC's CA settings" {
     _provisioned_pc
     rm "$BIN/uv" "$BIN/sops" "$BIN/age"
     export DOTFILES_SETUP_CHOICE=3
-    echo 'export https_proxy=http://proxy.example.com:8080' >"$ROOT/shell-common/env/proxy.local.sh"
-    unset DOTFILES_SKIP_LOCAL_ENV https_proxy
+    # security.local.sh, not proxy.local.sh: external setup moves the latter aside.
+    echo 'export SSL_CERT_FILE=/opt/fake-ca.crt' >"$ROOT/shell-common/env/security.local.sh"
+    unset DOTFILES_SKIP_LOCAL_ENV SSL_CERT_FILE
     mkdir -p "$HOME/.local/bin"
-    _stub "$ROOT/shell-common/tools/custom/install_uv.sh" 'echo "uv-proxy=$https_proxy" >>"$TRACE"; ln -s /bin/true "$HOME/.local/bin/uv"'
+    _stub "$ROOT/shell-common/tools/custom/install_uv.sh" 'echo "uv-ca=$SSL_CERT_FILE" >>"$TRACE"; ln -s /bin/true "$HOME/.local/bin/uv"'
     _stub "$ROOT/shell-common/tools/custom/install_sops_age.sh" 'ln -s /bin/true "$HOME/.local/bin/sops"; ln -s /bin/true "$HOME/.local/bin/age"'
     _run_setup
     assert_success
     assert_output --partial "모두 정상"
-    grep -qx "uv-proxy=http://proxy.example.com:8080" "$TRACE"
+    grep -qx "uv-ca=/opt/fake-ca.crt" "$TRACE"
     grep -q "install_sops_age.sh" "$TRACE"
 }
 
@@ -402,6 +403,8 @@ _provisioned_pc() {
     assert_output --partial "sops: ./shell-common/tools/custom/install_sops_age.sh"
     assert_output --partial "안내 스텝: 사전 조건"
     grep -q "verify-config-files.sh" "$TRACE"
+    run grep -c "install_sops_age.sh" "$TRACE"
+    assert_output "1"
 }
 
 @test "#2657 AC-3: a skipped claude step is named after the summary, with the fix, in both output modes" {
@@ -427,6 +430,7 @@ _provisioned_pc() {
     _run_setup
     assert_failure 1
     assert_output --partial "claude 실패 [critical] (exit 3"
+    assert_output --partial "bash -x ./claude/setup.sh"
     refute_output --partial "Claude 설정 미적용"
 }
 
