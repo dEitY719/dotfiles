@@ -79,7 +79,40 @@ npx freellmapi launch --url http://localhost:<PORT> -- -p "Say hello"
 npx freellmapi launch-codex --url http://localhost:<PORT> -- exec "Say hello"
 ```
 
-`~/.codex/config.toml` 을 건드리지 않는다. `setup-codex` 는 쓰지 않는다.
+`~/.codex/config.toml` 을 건드리지 않는다. 한 번 쓰고 말 때는 이것으로 충분하다.
+
+#### Codex 전환 (구독 해지 후, #2423)
+
+프로필은 별도 파일 `~/.codex/freellm.config.toml` 이다 (`codex -p <name>` 은 `$CODEX_HOME/<name>.config.toml` 을 겹쳐 읽는다). `setup-codex --profile` 은 쓰지 않는다. `config.toml` 안에 `[profiles.freellm]` 표를 쓰는 방식이다 (`--dry-run` 으로 확인, codex-cli 0.174.0 은 별도 파일을 읽는다).
+
+```toml
+model = "auto"
+model_provider = "freellmapi"
+model_context_window = 52428
+
+[model_providers.freellmapi]
+name = "FreeLLMAPI"
+base_url = "http://localhost:<PORT>/v1"
+wire_api = "responses"
+env_key = "FREELLMAPI_API_KEY"
+model_catalog_url = "http://localhost:<PORT>/v1/codex/models"
+requires_openai_auth = false
+```
+
+`model_catalog_url` 이 없으면 `Model metadata for auto not found` 경고가 뜬다. `model_context_window` 는 `setup-codex --dry-run` 이 `auto` 에 골라 준 값이다.
+
+통합 키는 config 파일에 넣지 않는다. Codex 가 시작할 때 읽는 `~/.codex/.env` (0600) 에 둔다 (3절의 키 파일이 있어야 한다. 기존 `.env` 가 있으면 덮어쓰지 말고 한 줄을 추가한다).
+
+```bash
+( umask 077; grep '^FREELLMAPI_API_KEY=' ~/.config/freellmapi/env >> ~/.codex/.env )
+codex --profile freellm                                   # 무료 라우터
+alias codex-free='codex --profile freellm'                # 원하면 *.local.sh 에 둔다
+```
+
+- 프로필 없는 `codex` 는 ChatGPT 로그인을 쓴다. 해지 후 이 PC 에서는 `The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.` 로 실패했다.
+- 기본값을 바꾸려면 위 파일의 `model`, `model_provider`, `[model_providers.freellmapi]` 를 `~/.codex/config.toml` 에 병합한다 (`model_provider` 는 최상위 키). `profile = "freellm"` 키는 더 이상 지원되지 않아 오류가 난다.
+- `launch-codex` 는 `--url` 로 주소를 지정하고 키는 `FREELLMAPI_API_KEY` 환경변수에서 읽어 자식 프로세스에만 넘긴다. 모델명은 `claude-opus-4-5` 처럼 다르게 표시될 수 있고 라우터가 실제 모델을 고른다.
+- 한계: 무료 모델은 구독 모델보다 코딩 성능이 낮을 수 있다. 짧은 프롬프트 1회에 약 8~14천 토큰을 썼다. skill 이 많으면 `Exceeded skills context budget` 경고와 함께 skill 설명이 잘린다. 제공업체의 429/503 은 라우터가 다음 모델로 넘기지만 지연이 생긴다.
 
 ### opencode
 
