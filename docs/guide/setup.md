@@ -47,8 +47,9 @@ cd ~/dotfiles
 3. **사전 조건 확인** — 표 하나(`shell-common/lib/setup/bootstrap.sh` 의
    `_setup_prereq_table`, SSOT)로 `zsh`, `en_US.UTF-8`, `jq`, `gh`, `socat`, `mise`,
    `uv`, `sops`, `age` 를 확인한다. sudo 없이 되는 항목(`mise`, `uv`, `sops`, `age`)은
-   자동 설치하고, sudo 가 필요한 항목은 명령만 출력한다. 빠진 항목은 **한 번에 모두**
-   출력한 뒤 중단한다.
+   자동 설치한다. apt PC 의 터미널에서 실행하면 빠진 apt 패키지(`zsh`, `jq`, `gh`,
+   `socat`)도 `sudo apt-get` 으로 설치한다(#2652). 그래도 남은 항목은 **한 번에 모두**
+   명령을 출력한다(public PC 는 중단, internal/external 은 안내 후 계속).
 
 4. **인증과 키 확인** — `gh auth login` 여부와 age 키(`~/.config/sops/age/keys.txt`).
    빠지면 다음에 할 일을 출력하고 중단한다.

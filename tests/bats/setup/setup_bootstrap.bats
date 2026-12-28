@@ -11,7 +11,8 @@ load '../test_helper'
 _REAL="${_BATS_REAL_DOTFILES_ROOT}"
 # Resolved before setup() narrows PATH to the sandbox bin.
 _JQ="$(command -v jq)"
-_SCRIPT="$(command -v script || true)"
+# util-linux only: BSD script(1) (macOS) has no -e/-c.
+_SCRIPT="$(script --version 2>/dev/null | grep -q util-linux && command -v script || true)"
 BASE_TOOLS="bash sh cat grep sed dirname date mkdir rm tail head tr wc cut sort tee chmod ln touch id uname readlink mktemp sleep env ls basename cmp diff cp find"
 
 _stub() { # _stub <path> [extra shell lines]
@@ -378,7 +379,7 @@ _provisioned_pc() {
     [ ! -s "$TRACE" ]
 }
 
-@test "#2652 AC-1: on a TTY missing apt packages install in one sudo call whose prompt is visible" {
+@test "#2652 AC-1: on a TTY missing apt packages install together and the sudo prompt is visible" {
     _provisioned_pc
     rm "$BIN/zsh" "$BIN/socat"
     # Captured by step_run, stdout would be a file and the prompt unseen.
@@ -390,9 +391,26 @@ case "$*" in "apt-get install"*) ln -s /bin/true "$BIN/zsh"; ln -s /bin/true "$B
     assert_output --partial "sudo-password-prompt"
     assert_output --partial "모두 정상"
     run grep "tool:sudo" "$TRACE"
-    assert_output "tool:sudo apt-get update
+    assert_output "tool:sudo -n true
+tool:sudo true
+tool:sudo apt-get update
 tool:sudo apt-get install -y zsh socat"
     _order "tool:sudo apt-get install" "bash/setup.sh"
+}
+
+@test "#2652: failed update and batch install retry per package, then drop the new sudo credential" {
+    _provisioned_pc
+    rm "$BIN/zsh" "$BIN/socat"
+    _tool sudo 'case "$*" in
+"-n true" | "apt-get update" | "apt-get install -y zsh socat") exit 1 ;;
+"apt-get install -y zsh") ln -s /bin/true "$BIN/zsh" ;;
+"apt-get install -y socat") ln -s /bin/true "$BIN/socat" ;;
+esac'
+    export BIN
+    _run_setup_tty
+    assert_success
+    assert_output --partial "모두 정상"
+    grep -qx "tool:sudo -k" "$TRACE"
 }
 
 @test "#2652 AC-2: without a TTY sudo is never called and the commands are printed" {
