@@ -147,10 +147,11 @@ _hermes_install_cli() {
 	# an unseen question under step_run that waits forever (#2340). It appends to
 	# the rc files whatever its flags, hence the _keep_rc variant.
 	# tee keeps the output visible and lets the failure branch tell a CA problem
-	# from a network one (#2664).
+	# from a network one (#2664). -i: a tee killed by Ctrl-C would SIGPIPE the
+	# rc-file restore halfway.
 	local install_log
 	install_log=$(mktemp) || install_log=/dev/null
-	run_remote_installer_keep_rc "${HERMES_INSTALL_URL}" --non-interactive 2>&1 | tee "${install_log}"
+	run_remote_installer_keep_rc "${HERMES_INSTALL_URL}" --non-interactive 2>&1 | tee -i "${install_log}"
 	if [ "${PIPESTATUS[0]}" -eq 0 ]; then
 		if command -v hermes >/dev/null 2>&1; then
 			ux_success "installed: $(hermes --version 2>&1 | head -1)"
@@ -163,8 +164,8 @@ _hermes_install_cli() {
 		# greps both lines to show them in summary mode.
 		ux_info "Hermes initial setup is not done — run it yourself: hermes setup"
 		ux_info "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
-	elif grep -q UnknownIssuer "${install_log}"; then
-		ux_warning "Hermes CLI install failed: UnknownIssuer — check the CA settings in shell-common/env/security.local.sh"
+	elif grep -qE 'UnknownIssuer|SSL certificate problem' "${install_log}"; then
+		ux_warning "Hermes CLI install failed: TLS certificate not trusted — check the CA settings in shell-common/env/security.local.sh"
 		ux_bullet "Set CA_CERT and SSL_CERT_FILE there to the installed .crt, and enable: export UV_NATIVE_TLS=1"
 		ux_bullet "Retry: ./setup-extras.sh (it applies those settings; ./hermes/setup.sh needs a new shell first)"
 	else

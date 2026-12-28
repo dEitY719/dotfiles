@@ -143,6 +143,14 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
     done
 }
 
+@test "#2664: a dangling .crt link is not filled in as the installed CA" {
+    mkdir -p "$DOTFILES_LOCAL_CA_DIR"
+    ln -s "$TEST_TEMP_HOME/gone" "$DOTFILES_LOCAL_CA_DIR/stale.crt"
+    run_setup_fn setup_local_files external
+    assert_success
+    grep -q '^CA_CERT=".*/example-ca.crt"' "$ENV_DIR/security.local.sh"
+}
+
 @test "#2664 AC-2: a value the user filled in is never replaced" {
     _install_ca corp-fake.crt
     local var

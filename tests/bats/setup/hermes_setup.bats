@@ -276,6 +276,14 @@ _assert_tracked_rc_clean() {
     refute_output --partial "network or proxy"
 }
 
+@test "#2664: curl's certificate error points at the CA settings too" {
+    _part2_stubs 'echo "curl: (60) SSL certificate problem: unable to get local issuer certificate" >&2; exit 60'
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "shell-common/env/security.local.sh"
+    refute_output --partial "network or proxy"
+}
+
 @test "#2664: any other install failure keeps the network hint" {
     _part2_stubs 'exit 1'
     run bash "${HERMES_SETUP}"
