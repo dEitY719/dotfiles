@@ -56,6 +56,22 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${GH_TOKEN:-}" ]; then
+            # Pin gh to the server that fired the event: with GH_HOST unset the
+            # helper falls back to github.com on a runner that has no setup-mode
+            # file (#2644). gh ignores GH_TOKEN on a GHES host, so pass the PAT
+            # as GH_ENTERPRISE_TOKEN too.
+            export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"
+            # The sync helper is best-effort and stays green on a 401, so an
+            # expired PAT has to be caught here.
+            if ! err=$(gh api user --silent 2>&1); then
+              case "$err" in
+                *"HTTP 401"*)
+                  echo "::error::PROJECT_BOARD_PAT was rejected by $GH_HOST (HTTP 401). Project board cards will not sync. Renew it via: gh secret set PROJECT_BOARD_PAT --repo $GH_REPO --body '<PAT-with-project-scope>'"
+                  exit 1
+                  ;;
+              esac
+              echo "::warning::Could not verify PROJECT_BOARD_PAT on $GH_HOST: $err"
+            fi
             exit 0
           fi
           if [ "${PR_HEAD_REPO:-}" != "$GH_REPO" ]; then
@@ -80,6 +96,8 @@ jobs:
           # soft-skipped for fork PRs). If we're here without a token it
           # means the fork-soft-skip path; nothing more to do.
           [ -n "${GH_TOKEN:-}" ] || exit 0
+          # Event-server pin — see the guard step (#2644).
+          export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"
           # shellcheck source=shell-common/lib/gh_project_status.sh
           . shell-common/lib/gh_project_status.sh
           # --repo "$GH_REPO" is explicit (#1405). The exported GH_REPO alone
@@ -108,6 +126,8 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "${GH_TOKEN:-}" ] || exit 0
+          # Event-server pin — see the guard step (#2644).
+          export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"
           # shellcheck source=shell-common/lib/gh_project_status.sh
           . shell-common/lib/gh_project_status.sh
           # --repo "$GH_REPO" explicit (#1405) — see the opened-step comment.
@@ -127,6 +147,8 @@ jobs:
         run: |
           set -euo pipefail
           [ -n "${GH_TOKEN:-}" ] || exit 0
+          # Event-server pin — see the guard step (#2644).
+          export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"
           # shellcheck source=shell-common/lib/gh_project_status.sh
           . shell-common/lib/gh_project_status.sh
           # --repo "$GH_REPO" explicit (#1405) — see the opened-step comment.
