@@ -102,7 +102,9 @@
   모든 pane 이 같은 `CLAUDE_CONFIG_DIR=~/.claude-<name>` 을 쓴다.
 - tty 에서 detach 하는 targeted run 은 **detach 전에 부모에서** 계정을 검사한다.
   미등록·디렉토리 없음·로그아웃이면 터미널(stderr)에 에러와 복구 안내
-  (`claude-yolo --user <name>` 실행 후 `/login`)를 찍고 detach 없이 exit 1.
+  (`claude-yolo --user <name>` 실행 후 `/login`, internal 모드는 `gateway-cli login`)를
+  찍고 detach 없이 exit 1. internal 모드는 `~/.claude/settings-gateway.json` 의 `apiKeyHelper` 도
+  로그인으로 인정하고, 그 파일이 있으면 pane 의 claude 에 `--settings` 로 넘긴다 (#2636).
   detach 된 자식이 곧바로 죽으면 로그의 마지막 에러 줄도 함께 출력한다.
 - detach 한 부모는 자식이 herdr 탭에서 agent 를 띄우거나(로그의 `tab=<id>` 줄)
   끝날 때까지 최대 ~30초(`IW_DETACH_CHECKS`) 기다린 뒤에만 `Detached` 를 출력한다

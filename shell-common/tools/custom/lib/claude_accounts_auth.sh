@@ -119,6 +119,8 @@ _claude_resolve_account() {
 # `.credentials.json` 이 애초에 생기지 않는다. 그 모드에서만 판정을 넓힌다 —
 # external 은 OAuth 구독 로그인이 유일한 증거라 규칙을 그대로 둔다.
 # 판정은 `_claude_account_auth_kind` 한 곳에 두고 이 함수는 그 결과만 본다.
+# gateway 설정은 settings.json 대신 `--settings` profile(settings-gateway.json)에만
+# 있을 수도 있다 (#2636) — 그때는 pane 도 같은 파일로 떠야 한다 (herdr_pane.sh).
 _claude_account_logged_in() {
     [ "$(_claude_account_auth_kind "${1:-}")" != "none" ]
 }
@@ -137,7 +139,7 @@ _claude_account_auth_kind() {
     fi
     if _dotfiles_setup_mode_is internal; then
         # shortcut: grep, not jq — only "non-empty string value" matters; upgrade if settings ever nest it.
-        if grep -qs '"apiKeyHelper"[[:space:]]*:[[:space:]]*"[^"]' "$_caak_dir/settings.json"; then
+        if grep -qs '"apiKeyHelper"[[:space:]]*:[[:space:]]*"[^"]' "$_caak_dir/settings.json" "$_caak_dir/settings-gateway.json"; then
             echo apiKeyHelper
             return 0
         fi
@@ -147,6 +149,14 @@ _claude_account_auth_kind() {
         fi
     fi
     echo none
+}
+
+# _claude_gateway_settings <config-dir> — prints the gateway `--settings` profile
+# path when internal mode has one, else nothing (always exits 0, #2636).
+_claude_gateway_settings() {
+    if [ -r "${1:-}/settings-gateway.json" ] && _dotfiles_setup_mode_is internal; then
+        printf '%s\n' "$1/settings-gateway.json"
+    fi
 }
 
 # _claude_expected_email <account-name> — expected oauth email lookup.
