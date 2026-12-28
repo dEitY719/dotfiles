@@ -56,6 +56,8 @@ printf '%s\n' "$AI_REPLY"
 EOF
     chmod +x "$STUB/gh" "$STUB/codex" "$STUB/opencode"
     export PATH="$STUB:$PATH" DOTFILES_OPENCODE_REVIEW_MODEL="example-corp/example-model"
+    # The resolver prefers claude-aws on PATH over the claude stub (#2575).
+    export DOTFILES_CLAUDE_CLI="$STUB/claude"
     # shellcheck disable=SC1090
     DOTFILES_FORCE_INIT=1 source "${_BATS_REAL_SHELL_COMMON:?}/functions/gh_issue_review.sh"
     WD="$TEST_TEMP_HOME/wd"

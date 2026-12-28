@@ -91,6 +91,9 @@ setup_isolated_home() {
     unset EXA_API_KEY TWITTER_AUTH_TOKEN TWITTER_CT0
     # env/uv.sh exports these on an internal PC (#2495).
     unset UV_EXTRA_INDEX_URL UV_NATIVE_TLS DOTFILES_UV_EXTRA_INDEX_URL DOTFILES_UV_EXPORTED_INDEX
+    # A developer's exported CA fingerprints add rows and warnings to
+    # diagnose_internal output (#2637).
+    unset DOTFILES_PROXY_CA_FINGERPRINT DOTFILES_EXTRA_CA_FINGERPRINTS
     # The developer's real ~/.opencode/bin on PATH makes ai_cli_manage.sh see
     # a second opencode install once HOME is isolated (#2469).
     PATH=":$PATH:"
