@@ -3,8 +3,8 @@
 # shell-common/functions/git_worktree_spawn.sh
 # gwt spawn / teardown — split from git_worktree.sh (#2156). The gwt
 # dispatcher and the helpers both use (git_worktree_add, _gwt_report_no_git,
-# _gwt_branch_merged, _gwt_claude_lock_pid) stay in git_worktree.sh; AI
-# launch (agent command, mise trust) is lib/agent_launch.sh.
+# _gwt_branch_merged, _gwt_no_unmerged_content, _gwt_claude_lock_pid) stay in
+# git_worktree.sh; AI launch (agent command, mise trust) is lib/agent_launch.sh.
 
 case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac
 
@@ -435,11 +435,10 @@ _gwt_commits_safe() {
     fi
 
     # 4. All patches already applied via rebase merge (patch-id comparison).
-    # git cherry marks already-applied commits with '-', unapplied with '+'.
-    # If grep finds no '+' line, every HEAD commit is patch-id-equivalent to
-    # something already in main_ref → safe. Misses squash-merge (handled in
-    # step 3 / 5) because squash maps N commits to a single patch-id on main.
-    if ! git cherry "$main_ref" HEAD 2>/dev/null | grep -q '^+'; then
+    # Every HEAD commit with content is patch-id-equivalent to something
+    # already in main_ref → safe. Misses squash-merge (handled in step 3 / 5)
+    # because squash maps N commits to a single patch-id on main.
+    if _gwt_no_unmerged_content "$main_ref" HEAD; then
         return 0
     fi
 
