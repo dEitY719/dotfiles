@@ -21,6 +21,7 @@ DOTFILES_FORCE_INIT=1 . "${SHELL_COMMON}/lib/gh_host.sh"
 # shellcheck source=/dev/null
 DOTFILES_FORCE_INIT=1 . "${SHELL_COMMON}/functions/gh_project_pat_help.sh"
 
+# Render helper records from stdin.
 _gh_project_pat_render() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local tab kind a b c
@@ -51,9 +52,7 @@ _gh_project_pat_render() {
             status_summary) ux_info "합계: present $a, missing $b, error $c" ;;
             error) ux_error "$a" ;;
         esac
-    done <<EOF
-$1
-EOF
+    done
 }
 
 # Print field 2 of every record of kind $1 in helper output $2.
@@ -123,7 +122,7 @@ gh_project_pat() {
     set -- --host "$(_gh_resolve_host)" "$@"
     out=$(python3 "$helper" "$sub" "$@")
     rc=$?
-    _gh_project_pat_render "$out"
+    printf '%s\n' "$out" | _gh_project_pat_render
     [ "$rc" = 0 ] || return "$rc"
     mode=$(_gh_project_pat_field mode "$out")
     if [ "$mode" != apply ]; then
@@ -141,10 +140,13 @@ gh_project_pat() {
     done <<EOF
 $targets
 EOF
-    out=$(python3 "$helper" apply "$@")
-    rc=$?
-    _gh_project_pat_render "$out"
-    return "$rc"
+    # Streamed, so warnings show before the writes. The renderer ignores Ctrl-C to print
+    # the helper's own interrupt message.
+    python3 "$helper" apply "$@" | {
+        trap '' INT
+        _gh_project_pat_render
+    }
+    return "${PIPESTATUS[0]}"
 }
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
