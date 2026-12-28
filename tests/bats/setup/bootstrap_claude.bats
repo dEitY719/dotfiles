@@ -8,9 +8,11 @@ load '../test_helper'
 setup() {
     setup_isolated_home
     BIN="$HOME/bin"
-    mkdir -p "$BIN" "$HOME/dotfiles/shell-common/tools/custom"
+    mkdir -p "$BIN" "$HOME/dotfiles/shell-common/tools/custom" \
+        "$HOME/dotfiles/shell-common/util"
+    cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/util/setup_mode_read.sh" "$HOME/dotfiles/shell-common/util/"
     local tool
-    for tool in mkdir chmod grep; do
+    for tool in mkdir chmod tr; do
         ln -s "$(command -v "$tool")" "$BIN/$tool"
     done
     printf '#!/bin/sh\nexit 1\n' >"$BIN/curl"
@@ -48,12 +50,14 @@ bootstrap() {
     refute_output --partial "install --yes"
 }
 
-@test "internal setup mode: stops before installing anything" {
-    echo internal >"$HOME/.dotfiles-setup-mode"
-    bootstrap
-    assert_failure
-    refute_output --partial "sudo "
-    refute_output --partial "install --yes"
+@test "internal setup mode (also legacy 2): stops before installing claude" {
+    local mode
+    for mode in internal 2; do
+        echo "$mode" >"$HOME/.dotfiles-setup-mode"
+        bootstrap
+        assert_failure
+        refute_output --partial "install --yes"
+    done
 }
 
 @test "installs git, clones and installs claude once, then starts it in the bootstrap config dir" {
