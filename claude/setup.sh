@@ -414,8 +414,8 @@ _check_socat_for_sandbox() {
 # was retired. It created ~/.gemini/skills as a directory symlink to the
 # SSOT — but #791 converged Gemini / OpenCode / Codex onto the same
 # entry-level synthesis layout Claude Code uses (#707, F-8), so
-# `scripts/setup-skills-ssot.sh` (which runs after claude/setup.sh in
-# ./setup.sh) is now the single owner of ~/.gemini/skills and performs
+# `scripts/setup-skills-ssot.sh` (which runs after claude/setup.sh, from
+# ./setup-extras.sh) is now the single owner of ~/.gemini/skills and performs
 # both the migration (legacy dir-symlink → real dir) and the entry-level
 # synthesis. Leaving the old helper in place would re-create the legacy
 # dir-symlink one step before setup-skills-ssot.sh tears it back down —

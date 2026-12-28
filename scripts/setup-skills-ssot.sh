@@ -4,7 +4,7 @@
 #
 # PURPOSE: 워크스페이스에 clone 된 marketplace repo 의 skills/ 를
 #          OpenCode·Codex·Gemini·Hermes 에 연결
-# WHEN TO RUN: Via ./setup.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
 #
 # 소스는 워크스페이스 하나뿐이다 (issue #1680 — #1410 Phase 4 컷오버). 예전의
 # dotfiles `claude/skills/` SSOT 는 15개 marketplace repo 로 분리된 뒤 삭제됐고,

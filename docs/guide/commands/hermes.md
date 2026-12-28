@@ -36,8 +36,8 @@
 - hermes-status / hermes-install / hermes-update / hermes-uninstall
 - 관리 명령은 --help, --dry-run, -y 지원; 삭제 시 사용자 데이터 보존
 - 공식 설치: curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash (추적 rc 파일을 수정하므로 비권장)
-- dotfiles 경유(권장): ./setup.sh 또는 ./hermes/setup.sh — 멱등, 이미 설치돼 있으면 스킵
-- 설치 후 초기 설정은 직접: hermes setup (./setup.sh · ./hermes/setup.sh 는 --non-interactive 로 설치)
+- dotfiles 경유(권장): ./setup-extras.sh 또는 ./hermes/setup.sh — 멱등, 이미 설치돼 있으면 스킵
+- 설치 후 초기 설정은 직접: hermes setup (./setup-extras.sh · ./hermes/setup.sh 는 --non-interactive 로 설치)
 - 확인: hermes --version · hermes doctor (alias hermes-doctor)
 **./hermes/setup.sh 가 하는 일 (6단계)**
 
@@ -48,7 +48,7 @@
 - **4** — agent-browser npm 의존성 설치 — soft-fail, 옵션
 - **5** — root CA 를 Chromium NSS 저장소에 임포트 — soft-fail, 옵션
 - **6** — sitecustomize.py 를 Hermes 고정 Python 에 설치 (프록시 CA AKI 오류) — soft-fail, 옵션
-- Part 2-6 은 실패해도 경고만 — 부모 ./setup.sh 의 set -e 를 죽이지 않는다
+- Part 2-6 은 실패해도 경고만 — 부모 ./setup-extras.sh 의 set -e 를 죽이지 않는다
 **환경변수 (전부 선택)**
 
 - **Variable** — 효과
