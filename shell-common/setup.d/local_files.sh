@@ -12,12 +12,23 @@ _local_value() {
     grep -m1 -E "^(export )?$1=" "$2" | cut -d'"' -f2
 }
 
+# internal.local.sh variables whose every reader runs in internal mode only:
+# statusline-command.sh, diagnose_internal.sh, registry_configs.sh, env/uv.sh.
+LOCAL_INTERNAL_ONLY_ERE='DOTFILES_(CLAUDE_USAGE_API_URL|CLAUDE_USAGE_ID|INTERNAL_DOMAIN|PROXY_CA_FINGERPRINT|OPENCODE_BASE_URL|UV_EXTRA_INDEX_URL)'
+
 # Warn when a *.local.sh still carries template placeholders (#1969): the
 # tracked templates hold fake values only, real ones must be typed in once.
+# Usage: _warn_if_placeholder FILE [MODE] — external leaves out the variables
+# only internal mode reads (#2657).
 _warn_if_placeholder() {
-    if grep -Eq "$LOCAL_PLACEHOLDER_ERE" "$1" 2>/dev/null; then
+    _wip_lines="$(grep -E "$LOCAL_PLACEHOLDER_ERE" "$1" 2>/dev/null || true)"
+    if [ "${2-}" = external ]; then
+        _wip_lines="$(printf '%s\n' "$_wip_lines" \
+            | grep -Ev "^[[:space:]]*(export[[:space:]]+)?${LOCAL_INTERNAL_ONLY_ERE}=" || true)"
+    fi
+    if [ -n "$_wip_lines" ]; then
         # Names only, never values (#2021).
-        _wip_vars="$(grep -E "$LOCAL_PLACEHOLDER_ERE" "$1" \
+        _wip_vars="$(printf '%s\n' "$_wip_lines" \
             | sed -n 's/^[[:space:]]*\(export[[:space:]]\{1,\}\)\{0,1\}\([A-Za-z_][A-Za-z0-9_]*\)=.*/\2/p' \
             | paste -sd, - | sed 's/,/, /g')"
         ux_warning "${1#"$SHELL_COMMON_DIR"/} still has placeholder values${_wip_vars:+ ($_wip_vars)} — fill in the real ones (see the template comments)"
@@ -44,6 +55,7 @@ cleanup_local_files() {
 
 # Install one generated local file without ever clobbering real values:
 # keep an existing file, else restore its backup, else copy the template.
+# Usage: _install_local_file EXAMPLE LOCAL MODE
 _install_local_file() {
     _ilf_example="$1"
     _ilf_local="$2"
@@ -57,7 +69,7 @@ _install_local_file() {
         cp "$_ilf_example" "$_ilf_local"
         ux_success "Created: ${_ilf_local#"$SHELL_COMMON_DIR"/}"
     fi
-    _warn_if_placeholder "$_ilf_local"
+    _warn_if_placeholder "$_ilf_local" "$3"
 }
 
 copy_local_files() {
@@ -100,7 +112,7 @@ copy_local_files() {
                 # CLAUDE_ENABLED_ACCOUNTS 도 shell-common/env/claude.sh 가 setup-mode
                 # 기준으로 "work" (single-account) 를 SSOT 로 export 하므로 여기서
                 # 덮어쓰지 않는다.
-                _install_local_file "$example_file" "$local_file"
+                _install_local_file "$example_file" "$local_file" "$environment"
                 ;;
             external)
                 # External company PC (VPN): skip proxy.local.example
@@ -111,7 +123,7 @@ copy_local_files() {
                 else
                     _ilf_fresh=0
                     [ -f "$local_file" ] || [ -f "$(_local_backup_path "$local_file")" ] || _ilf_fresh=1
-                    _install_local_file "$example_file" "$local_file"
+                    _install_local_file "$example_file" "$local_file" "$environment"
 
                     # External-specific: Auto-enable work1 for multi-account
                     # setup — only on a fresh template copy, so a kept or

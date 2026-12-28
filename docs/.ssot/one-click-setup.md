@@ -35,7 +35,9 @@
   진행 상태 파일은 두지 않는다 — 단계가 멱등이라 같은 스크립트 재실행이 곧 재개다.
 - **게이트 단계 (`shell-common/lib/setup/bootstrap.sh`)**: Claude Code 설치, 사전
   조건 표(`_setup_prereq_table` SSOT), 인증과 키는 public 에서 critical,
-  internal/external 에서 notice 로 실행한다(사내망 설치 경로 미확정). 스킬 clone 과
+  internal/external 에서 notice 로 실행한다(사내망 설치 경로 미확정). sudo 가 필요 없는
+  `auto` 행(`mise`, `uv`, `sops`, `age`)은 public 과 external 에서 프록시, CA 설정을
+  적용해 자동 설치하고, internal 은 명령만 출력한다(#2657). 스킬 clone 과
   플러그인 복원은 모든 모드에서 notice 이고, internal 은 플러그인을 설치하지 않고
   `restore.sh --check` 만 한다(`~/.claude/settings.json` 을 gateway-cli 가 소유).
   캡처된 단계는 프롬프트와 sudo 를 쓰지 않는다 — sudo 명령은 출력만 한다.
@@ -101,6 +103,10 @@
   한 줄에 조치까지 담는다. 서브스크립트 전체 출력은
   `${TMPDIR:-/tmp}/dotfiles-setup-<timestamp>.log`(부록은 `dotfiles-setup-extras-<timestamp>.log`)
   에 보존되고 경로는 마지막에 출력.
+  터미널에서는 실행 중인 스텝의 라벨을 먼저 보여 주고 끝나면 결과 줄로 바꾼다(#2657).
+- **claude 스텝 건너뜀 (#2657)**: `~/.claude/` 에 이관하지 않은 데이터가 있으면
+  `claude/setup.sh` 는 설정을 적용하지 않고 끝난다. 루트 `setup.sh` 는 요약 뒤에
+  "Claude 설정 미적용"과 `claude-accounts migrate`, `./setup.sh` 재실행을 출력한다.
 - **실패**: 빨강 블록(exit code, 로그 마지막 20줄, `bash -x` 재현 명령). critical
   은 즉시 `exit 1`, optional 은 계속 진행 후 최종 요약에 모은다. notice 는 실패해도
   info 블록 + 힌트만 출력하고 요약의 `안내 스텝:` 줄에 모은다.

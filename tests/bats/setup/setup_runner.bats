@@ -39,6 +39,21 @@ _runner() {
     grep -q "noisy detail" "$STUBS/log"
 }
 
+@test "runner: on a terminal the label shows before the step finishes (#2657)" {
+    script --version 2>/dev/null | grep -q util-linux || skip "util-linux script(1) not installed"
+    printf '#!/bin/sh\necho MID >/dev/tty\n' >"$STUBS/tty.sh"
+    chmod +x "$STUBS/tty.sh"
+    cat >"$STUBS/run.sh" <<EOT
+source '$ROOT_SETUP'
+STEP_LOG='$STUBS/log' STEP_OUT='$STUBS/step'
+step_run slow critical '$STUBS/tty.sh'
+EOT
+    TERM=xterm SHELL="$(command -v bash)" run script -qec "bash '$STUBS/run.sh'" /dev/null </dev/null
+    assert_success
+    assert_output --regexp 'slow 진행 중\.\.\..*MID.*✅.* slow \('
+    # The non-terminal output is pinned by the one-line test above.
+}
+
 @test "runner: critical failure stops immediately; later steps never run" {
     _runner "step_run a critical '$STUBS/ok.sh'; step_run b critical '$STUBS/bad.sh'; step_run c critical '$STUBS/ok2.sh'"
     assert_failure 1

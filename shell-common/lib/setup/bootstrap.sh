@@ -15,18 +15,21 @@
 # Gate level: public PCs stop on a missing item (critical); internal/external
 # PCs get a notice and carry on, because the install routes on those networks
 # are unconfirmed and a working PC must not start failing (#2343 open question).
+# Installing the `auto` tools is separate from the level: external does it too,
+# only internal prints the command instead (#2657).
 
 SETUP_MODE=""
 SETUP_GATE_LEVEL=notice
 SETUP_CLAUDE_STATE=present
+SETUP_CLAUDE_SKIPPED=0
 SETUP_FIXES=()
 
 # Prerequisite SSOT: name|kind|installer|manual command
 #   pkg     system package (needs sudo); column 3 = package. apt PCs install it
 #           on a TTY (_setup_install_apt_prereqs), otherwise printed
 #   locale  system locale (needs sudo): printed, never run
-#   auto    no sudo: installer function runs on public PCs; column 4 is the
-#           command printed when it fails or is not run
+#   auto    no sudo: installer function runs on public and external PCs;
+#           column 4 is the command printed when it fails or is not run
 _setup_prereq_table() {
     cat <<'TABLE'
 zsh|pkg|zsh|
@@ -149,9 +152,9 @@ _setup_prereq_check() {
             ;;
         auto)
             if _setup_find_tool "$name" >/dev/null; then continue; fi
-            if [ "$SETUP_GATE_LEVEL" = critical ]; then
+            if [ "$SETUP_MODE" != internal ]; then
                 ux_info "$name 자동 설치"
-                "$arg" </dev/null || true
+                _setup_with_network "$arg" || true
                 if _setup_find_tool "$name" >/dev/null; then continue; fi
             fi
             SETUP_FIXES+=("$name: $manual")
@@ -239,6 +242,26 @@ _setup_claude_next_steps() {
     if [ "$SETUP_CLAUDE_STATE" != installed ]; then return 0; fi
     ux_info "Claude Code 설치 완료: 다른 터미널에서 claude 로 대화하며 나머지 단계를 진행할 수 있습니다"
     ux_info "다중 계정 PC 는 ./setup.sh 가 끝난 뒤 로그인하면 계정 폴더가 준비된 상태에서 시작합니다"
+}
+
+# claude/setup.sh skips itself when ~/.claude holds unmigrated data. It exits 0
+# for its other callers, so ask for a distinct code and keep it for the summary
+# (#2657); 75 so that no failing child command (jq exits 3) can look like a skip.
+_setup_run_claude() {
+    local rc=0
+    CLAUDE_SETUP_SKIP_RC=75 "$@" || rc=$?
+    if [ "$rc" -eq 75 ]; then
+        SETUP_CLAUDE_SKIPPED=1
+        return 0
+    fi
+    return "$rc"
+}
+
+_setup_claude_skip_notice() {
+    if [ "$SETUP_CLAUDE_SKIPPED" != 1 ]; then return 0; fi
+    ux_warning "Claude 설정 미적용: ~/.claude/ 에 이관하지 않은 기존 데이터가 있어 건너뛰었습니다"
+    ux_bullet_sub "쉘을 재시작한 뒤 실행: claude-accounts migrate"
+    ux_bullet_sub "이어서 다시 실행: ./setup.sh"
 }
 
 # GIT_TERMINAL_PROMPT / BatchMode: a credential or host-key prompt would wait
