@@ -42,6 +42,7 @@ main() {
     esac
 
     _setup_enter_root
+    _setup_extend_path # uv, mise, hermes, ... in a shell not reloaded since ./setup.sh
 
     step_init dotfiles-setup-extras "$SETUP_VERBOSE"
     if [ "$STEP_VERBOSE" != 1 ]; then

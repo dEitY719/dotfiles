@@ -24,10 +24,10 @@ _markitdown_help_list_sections() {
 _markitdown_help_rows_install() {
     ux_bullet "markitdown 은 ${UX_BOLD}global-packages${UX_RESET} 로 관리 — 문서/URL → Markdown 변환 CLI"
     ux_bullet "SSOT: ${UX_BOLD}global-packages/uv-tools.txt${UX_RESET} 의 줄 ${UX_BOLD}markitdown[all] --python 3.12 --with pip-system-certs${UX_RESET}"
-    ux_bullet "설치: ${UX_BOLD}./global-packages/setup.sh${UX_RESET} (또는 ${UX_BOLD}./setup.sh${UX_RESET})"
+    ux_bullet "설치: ${UX_BOLD}./global-packages/setup.sh${UX_RESET} (또는 ${UX_BOLD}./setup-extras.sh${UX_RESET})"
     ux_bullet "수동: ${UX_BOLD}uv tool install --native-tls --python 3.12 --with pip-system-certs --force 'markitdown[all]'${UX_RESET}"
     ux_bullet "확인: ${UX_BOLD}markitdown --version${UX_RESET}"
-    ux_bullet "이미 설치된 PC: uv receipt 의 --python/--with 가 uv-tools.txt 와 다르면 setup.sh 가 --force 재설치"
+    ux_bullet "이미 설치된 PC: uv receipt 의 --python/--with 가 uv-tools.txt 와 다르면 setup-extras.sh 가 --force 재설치"
 }
 
 _markitdown_help_rows_usage() {

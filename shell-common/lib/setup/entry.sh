@@ -2,9 +2,10 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034  # STEP_* / SETUP_VERBOSE are read by the runner and the two mains
 # shell-common/lib/setup/entry.sh — what root ./setup.sh and ./setup-extras.sh
-# share (#2656): ux_lib and step runner loading, the main-worktree switch, and
-# the per-step hint/digest hooks. bash only, explicit source only. The caller
-# sets $DOTFILES_DIR first, and STEP_NAME / STEP_RERUN after sourcing.
+# share (#2656): ux_lib and step runner loading, the main-worktree switch, the
+# run-local PATH, and the per-step hint/digest hooks. bash only, explicit source
+# only. The caller sets $DOTFILES_DIR first, and STEP_NAME / STEP_RERUN after
+# sourcing.
 
 UX_LIB_SCRIPT="${DOTFILES_DIR}/shell-common/tools/ux_lib/ux_lib.sh"
 if [ -f "${UX_LIB_SCRIPT}" ]; then
@@ -25,6 +26,17 @@ STEP_DIGEST_FN=_step_digest
 
 # shellcheck source=shell-common/util/setup_mode_read.sh
 source "${DOTFILES_DIR}/shell-common/util/setup_mode_read.sh"
+
+# ~/.local/bin and the mise shims stay on PATH for this run only: a tool mise
+# installed must not read as missing just because no shell rc activated it yet.
+_setup_extend_path() {
+    local dir shims="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims"
+    for dir in "$HOME/.local/bin" "$shims"; do
+        case ":$PATH:" in *":$dir:"*) continue ;; esac
+        if [ -d "$dir" ]; then PATH="$PATH:$dir"; fi
+    done
+    export PATH
+}
 
 _step_hint() {
     case "$1" in
