@@ -220,7 +220,7 @@ gh-* skill repo 는 이 repo 의 파일(예: `functions/devx_pr_verify_live_*.sh
 
 ### 동기화
 
-- 동기화 도구는 이 repo 에 없다: `harness-skills` (`${WORKSPACE_ROOT:-~/para/project/skills}/harness-skills/`) 의 `scripts/sync-shell-common-vendor.sh`.
+- 동기화 도구는 이 repo 에 없다: `harness-skills` (`${WORKSPACE_ROOT:-~/para/project/skills/plugins}/harness-skills/`) 의 `scripts/sync-shell-common-vendor.sh`.
 - 실행(그 repo 에서): `scripts/sync-shell-common-vendor.sh [--check] --ssot <this checkout> <repo>...`
 - 이미 vendoring 된 파일만 갱신한다. 새 파일(예: gh-verify-skills 의 `devx_pr_verify_live_serving_identity.sh`)은 그 repo 가 직접 복사해 넣는다.
 
