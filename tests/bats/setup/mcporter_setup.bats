@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/bats/setup/mcporter_setup.bats
 # Coverage for mcporter/setup.sh (issue #2106): converts mcporter.json's exa
-# server to the ${EXA_API_KEY:-} placeholder from ./setup-extras.sh. sops and mcporter
+# server to the ${EXA_API_KEY:-} placeholder from ./setup.sh. sops and mcporter
 # are stubs; the "encrypted" .enc.env is a plain file of fake values.
 
 load '../test_helper'

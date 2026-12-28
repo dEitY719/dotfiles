@@ -34,7 +34,7 @@ fi
 
 ## Step Runner (`step_runner.sh`, #2126)
 
-Shared by `./setup.sh`, `./setup-extras.sh` and `scripts/update-skills.sh` (skills-sync): one line per step,
+Shared by `./setup.sh` and `scripts/update-skills.sh` (skills-sync): one line per step,
 warnings/failures with detail, full output in a log file. Explicit `source` only —
 never auto-sourced, so it has no interactive guard. API and knobs: its header.
 
