@@ -707,6 +707,34 @@ _internal_apikeyhelper_home() {
     assert_failure
 }
 
+# ~/.claude/settings-gateway.json: the gateway `--settings` profile (#2636).
+_gateway_profile_home() {
+    echo "$1" > "$HOME/.dotfiles-setup-mode"
+    mkdir -p "$HOME/.claude"
+    printf '{"apiKeyHelper":"%s"}\n' "$2" > "$HOME/.claude/settings-gateway.json"
+}
+
+@test "bash: #2636 internal + apiKeyHelper only in settings-gateway.json -> logged in" {
+    _gateway_profile_home internal /opt/gw/api-key-helper
+    run_in_bash '_claude_account_logged_in "$HOME/.claude"'
+    assert_success
+}
+
+@test "bash: #2636 internal + empty apiKeyHelper in settings-gateway.json -> NOT logged in" {
+    _gateway_profile_home internal ""
+    run_in_bash 'ANTHROPIC_API_KEY= _claude_account_logged_in "$HOME/.claude"'
+    assert_failure
+}
+
+@test "bash: #2636 external/public + settings-gateway.json -> still NOT logged in" {
+    local _mode
+    for _mode in external public; do
+        _gateway_profile_home "$_mode" /opt/gw/api-key-helper
+        run_in_bash '_claude_account_logged_in "$HOME/.claude"'
+        assert_failure
+    done
+}
+
 @test "bash: #2116 internal + ANTHROPIC_API_KEY -> logged in" {
     echo "internal" > "$HOME/.dotfiles-setup-mode"
     mkdir -p "$HOME/.claude"

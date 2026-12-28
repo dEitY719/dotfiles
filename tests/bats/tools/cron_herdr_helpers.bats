@@ -246,6 +246,57 @@ _in() {
     done
 }
 
+# #2636: the pane must run on the gateway profile the login gate accepted.
+# SHELL_COMMON is dropped after sourcing: the mode reader must still load.
+@test "cron herdr helpers: agent_start passes the gateway profile in internal mode only" {
+    local _p _mode _base="herdr agent start n1 --kind claude --pane p1 -- --dangerously-skip-permissions"
+    local _snippet="unset SHELL_COMMON DOTFILES_ROOT; _hp_agent_start n1 p1 /dev/null"
+    mkdir -p "${HOME}/.claude"
+    for _p in iw pmt; do
+        for _mode in internal external public; do
+            echo "${_mode}" >"${HOME}/.dotfiles-setup-mode"
+
+            rm -f "${HOME}/.claude/settings-gateway.json"
+            : >"${_LOG}"
+            _in "${_p}" "${_snippet}" "HP_SHELL_SETTLE_SECONDS=0"
+            assert_success
+            run cat "${_LOG}"
+            assert_output "${_base}"
+
+            printf '{"apiKeyHelper":"/opt/gw/helper"}\n' >"${HOME}/.claude/settings-gateway.json"
+            : >"${_LOG}"
+            _in "${_p}" "${_snippet}" "HP_SHELL_SETTLE_SECONDS=0"
+            assert_success
+            run cat "${_LOG}"
+            if [ "${_mode}" = internal ]; then
+                assert_output "${_base} --settings ${HOME}/.claude/settings-gateway.json"
+            else
+                assert_output "${_base}"
+            fi
+        done
+    done
+}
+
+@test "cron herdr helpers: logged-out hint names gateway-cli in internal mode, /login elsewhere" {
+    local _p
+    mkdir -p "${HOME}/.claude"
+    for _p in iw pmt; do
+        echo internal >"${HOME}/.dotfiles-setup-mode"
+        _in "${_p}" '_hp_resolve_config_dir "${SHELL_COMMON}" job-x stderr' "ANTHROPIC_API_KEY="
+        assert_failure
+        assert_output --partial "Log in: gateway-cli login"
+        refute_output --partial "/login"
+
+        echo external >"${HOME}/.dotfiles-setup-mode"
+        mkdir -p "${HOME}/.claude-work"
+        _in "${_p}" '_hp_resolve_config_dir "${SHELL_COMMON}" job-x stderr' \
+            "CLAUDE_ENABLED_ACCOUNTS=work" "CLAUDE_DEFAULT_ACCOUNT=work"
+        assert_failure
+        assert_output --partial "Log in: claude-yolo --user work   then run /login inside it"
+        refute_output --partial "gateway-cli"
+    done
+}
+
 @test "cron herdr helpers: herdr_error_code reads stdout first, then the stderr file" {
     printf '%s\n' '{"error":{"code":"from_stderr"}}' >"${_WORK_DIR}/errfile"
     : >"${_WORK_DIR}/empty"

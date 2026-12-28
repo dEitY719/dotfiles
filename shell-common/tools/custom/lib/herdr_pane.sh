@@ -188,10 +188,14 @@ _hp_resolve_config_dir() {
         # The rule for what counts as "logged in" lives in claude.sh, sourced
         # above; only the wording of the failure is this helper's business.
         if ! _claude_account_logged_in "${_cfg_dir}"; then
-            ux_error "Claude account not logged in: ${_cfg_dir}/.credentials.json is missing, empty, or not valid JSON (internal mode also accepts apiKeyHelper or ANTHROPIC_API_KEY) — the pane would open on 'Not logged in' and every prompt would stall."
+            ux_error "Claude account not logged in: ${_cfg_dir}/.credentials.json is missing, empty, or not valid JSON (internal mode also accepts apiKeyHelper in settings.json or settings-gateway.json, or ANTHROPIC_API_KEY) — the pane would open on 'Not logged in' and every prompt would stall."
             ux_info "Run: claude-accounts status   (then log that account in)" >&4
-            # _account is unset in internal single-account mode: plain claude-yolo.
-            ux_info "Log in: claude-yolo${_account:+ --user ${_account}}   then run /login inside it" >&4
+            # /login (OAuth) is unusable on an internal PC (#2636).
+            if _dotfiles_setup_mode_is internal; then
+                ux_info "Log in: gateway-cli login" >&4
+            else
+                ux_info "Log in: claude-yolo${_account:+ --user ${_account}}   then run /login inside it" >&4
+            fi
             exit 1
         fi
 
@@ -262,11 +266,35 @@ _hp_agent_status() {
 # cron it answers on stderr, so discarding it threw away the one sentence that
 # named the failure — `agent_pane_busy`. stdout stays on the pipe because the
 # caller reads `.error.code` off it, which is why this is a file and not `2>&1`.
+#
+# Internal mode adds the gateway profile the login gate accepts (#2636): without
+# it a PC whose apiKeyHelper lives only there gets a pane with no backend.
 _hp_agent_start() {
+    local _settings
+    _settings=$(_hp_gateway_settings)
     _hp_shell_settle "$2"
     herdr agent start "$1" --kind claude --pane "$2" \
-        -- --dangerously-skip-permissions 2>"$3"
+        -- --dangerously-skip-permissions \
+        ${_settings:+--settings "${_settings}"} 2>"$3"
 }
+
+# Echo the gateway `--settings` profile for the pane, or nothing.
+#
+# The caller's shell has neither the mode reader nor the auth lib (claude.sh is
+# sourced only inside _hp_resolve_config_dir's subshell), so load them here, in
+# a subshell again, from this file's own tree. Internal mode always routes to
+# ~/.claude, hence the fixed directory. BASH_SOURCE: bash-only callers.
+_hp_gateway_settings() (
+    [ -n "${HOME:-}" ] || exit 0
+    # shellcheck disable=SC3028,SC3054
+    SHELL_COMMON=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd) || exit 0
+    # shellcheck source=/dev/null
+    . "${SHELL_COMMON}/tools/custom/lib/claude_accounts_auth.sh" || {
+        ux_warning "claude_accounts_auth.sh failed to load — starting the pane without a gateway profile." >&2
+        exit 0
+    }
+    _claude_gateway_settings "${HOME}/.claude"
+)
 
 # Wait for a stable, non-empty shell pane before typing the launch command.
 # This is best-effort: unreadable panes and a spent budget never block startup.
