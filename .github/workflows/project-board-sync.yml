@@ -66,7 +66,7 @@ jobs:
             if ! err=$(gh api user --silent 2>&1); then
               case "$err" in
                 *"HTTP 401"*)
-                  echo "::error::PROJECT_BOARD_PAT was rejected by $GH_HOST (HTTP 401). Project board cards will not sync. Renew it via: gh secret set PROJECT_BOARD_PAT --repo $GH_REPO --body '<PAT-with-project-scope>'"
+                  echo "::error::PROJECT_BOARD_PAT was rejected by $GH_HOST (HTTP 401). Project board cards will not sync. Renew it via: gh secret set PROJECT_BOARD_PAT --repo $GH_HOST/$GH_REPO --body '<PAT-with-project-scope>'"
                   exit 1
                   ;;
               esac
@@ -78,7 +78,7 @@ jobs:
             echo "::warning::PROJECT_BOARD_PAT not available for fork PR ($PR_HEAD_REPO); skipping project-board sync."
             exit 0
           fi
-          echo "::error::PROJECT_BOARD_PAT secret is missing on $GH_REPO. Project board cards will not sync. Set it via: gh secret set PROJECT_BOARD_PAT --repo $GH_REPO --body '<PAT-with-project-scope>'"
+          echo "::error::PROJECT_BOARD_PAT secret is missing on $GH_REPO. Project board cards will not sync. Set it via: gh secret set PROJECT_BOARD_PAT --repo ${GITHUB_SERVER_URL#https://}/$GH_REPO --body '<PAT-with-project-scope>'"
           exit 1
 
       - name: PR opened → In review (PR) + In progress (linked Issues)

@@ -141,6 +141,7 @@ STUB
     _run_guard 'gh: Bad credentials (HTTP 401)' 1
     [ "$status" -eq 1 ]
     [[ "$output" == *"::error::PROJECT_BOARD_PAT was rejected"* ]]
+    [[ "$output" == *"--repo ghes.example.com/o/r "* ]]
 }
 
 @test "guard: valid PAT passes, pinned to the event server with its token (#2644)" {
@@ -156,7 +157,8 @@ STUB
 }
 
 @test "every step that calls gh pins GH_HOST to the event server (#2644)" {
-    # Guard + opened + approved + merged. An unpinned step falls back to
-    # github.com on a runner with no setup-mode file.
-    [ "$(grep -cF 'export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"' "$WORKFLOW")" -eq 4 ]
+    # One pin per run block, so a new unpinned step fails here: it would fall
+    # back to github.com on a runner with no setup-mode file.
+    [ "$(grep -cF 'export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"' "$WORKFLOW")" \
+        -eq "$(grep -cE '^ +run: \|' "$WORKFLOW")" ]
 }
