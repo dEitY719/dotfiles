@@ -6,7 +6,7 @@ Converts mcporter's exa server to read `${EXA_API_KEY:-}` instead of a plaintext
 
 | File | Role |
 | --- | --- |
-| `setup.sh` | Runs `mcporter_exa_setup` (shell-common/functions/secret_run.sh) when mcporter and jq exist and the config is not yet converted (called by root `./setup-extras.sh`, step `mcporter`, optional) |
+| `setup.sh` | Runs `mcporter_exa_setup` (shell-common/functions/secret_run.sh) when mcporter and jq exist and the config is not yet converted (called by root `./setup.sh`, step `mcporter`, optional) |
 
 Tests: `tests/bats/setup/mcporter_setup.bats` (stubbed `sops` and `mcporter`).
 

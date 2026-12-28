@@ -21,7 +21,7 @@ _avatar_watched_repos_help_list_sections() {
 _avatar_watched_repos_help_rows_commands() {
     ux_table_row "avatar-watched-repos" "Render" "Merge the tracked list into this PC's watch list (backup on change)"
     ux_table_row "avatar-watched-repos --dry-run" "Preview" "Print the diff only, write nothing"
-    ux_table_row "./setup-extras.sh" "Setup" "Runs the render as the optional avatar-watched-repos step"
+    ux_table_row "./setup.sh" "Setup" "Runs the render as the optional avatar-watched-repos step"
 }
 
 _avatar_watched_repos_help_rows_rules() {

@@ -11,7 +11,7 @@ apt package-list sync across the 5 WSL PCs (#2558).
 | `packages.d/<hostname>.txt` | Per-PC snapshot written by `packages.sh export`; commit it |
 | `base-<suite>.txt` | `apt-mark showmanual` of docker `ubuntu:<suite>`; subtracted on export |
 | `packages.sh` | CLI: `export` / `diff` / `install` / `promote` / `create-pr` |
-| `setup.sh` | Root `./setup-extras.sh` step `apt-packages` (optional): `packages.sh install` |
+| `setup.sh` | Root `./setup.sh` step `apt-packages` (optional): `packages.sh install` |
 
 Tests: `tests/bats/setup/apt_packages.bats` (stubbed apt-mark/dpkg-query/apt-cache/apt-get/sudo).
 
@@ -29,7 +29,7 @@ packages.sh create-pr                     # export -> branch -> commit -> push -
 host is its committed snapshot. Sync PC-A -> PC-B: on PC-B run `diff pc-a`,
 `install --from pc-a --dry-run`, `install --from pc-a`. Reverse: the same on
 PC-A. Keep a package everywhere: `promote`, commit, and every PC converges on
-its next `./setup-extras.sh`.
+its next `./setup.sh`.
 
 ## Rules (global-packages contract)
 

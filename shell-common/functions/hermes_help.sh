@@ -39,8 +39,8 @@ _hermes_help_rows_install() {
     ux_bullet "hermes-status / hermes-install / hermes-update / hermes-uninstall"
     ux_bullet "관리 명령은 --help, --dry-run, -y 지원; 삭제 시 사용자 데이터 보존"
     ux_bullet "공식 설치: ${UX_BOLD}curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash${UX_RESET} (추적 rc 파일을 수정하므로 비권장)"
-    ux_bullet "dotfiles 경유(권장): ${UX_BOLD}./setup-extras.sh${UX_RESET} 또는 ${UX_BOLD}./hermes/setup.sh${UX_RESET} — 멱등, 이미 설치돼 있으면 스킵"
-    ux_bullet "설치 후 초기 설정은 직접: ${UX_BOLD}hermes setup${UX_RESET} (./setup-extras.sh · ./hermes/setup.sh 는 --non-interactive 로 설치)"
+    ux_bullet "dotfiles 경유(권장): ${UX_BOLD}./setup.sh${UX_RESET} 또는 ${UX_BOLD}./hermes/setup.sh${UX_RESET} — 멱등, 이미 설치돼 있으면 스킵"
+    ux_bullet "설치 후 초기 설정은 직접: ${UX_BOLD}hermes setup${UX_RESET} (./setup.sh · ./hermes/setup.sh 는 --non-interactive 로 설치)"
     ux_bullet "확인: ${UX_BOLD}hermes --version${UX_RESET} · ${UX_BOLD}hermes doctor${UX_RESET} (alias ${UX_BOLD}hermes-doctor${UX_RESET})"
 
     ux_section "./hermes/setup.sh 가 하는 일 (6단계)"
@@ -51,7 +51,7 @@ _hermes_help_rows_install() {
     ux_table_row "4" "agent-browser npm 의존성 설치" "soft-fail, 옵션"
     ux_table_row "5" "root CA 를 Chromium NSS 저장소에 임포트" "soft-fail, 옵션"
     ux_table_row "6" "sitecustomize.py 를 Hermes 고정 Python 에 설치 (프록시 CA AKI 오류)" "soft-fail, 옵션"
-    ux_bullet "Part 2-6 은 실패해도 경고만 — 부모 ./setup-extras.sh 의 set -e 를 죽이지 않는다"
+    ux_bullet "Part 2-6 은 실패해도 경고만 — 부모 ./setup.sh 의 set -e 를 죽이지 않는다"
 
     ux_section "환경변수 (전부 선택)"
     ux_table_header "Variable" "효과"
