@@ -2,6 +2,18 @@
 
 Opinionated Bash/Zsh dotfiles for reproducible terminal environments across WSL, Linux, and macOS.
 
+## ⚡ 신규 WSL: 한 줄로 Claude Code 먼저 설치
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/dEitY719/dotfiles/main/bootstrap-claude.sh)"
+```
+
+`curl: command not found` 가 나오면 먼저 `sudo apt update && sudo apt install -y curl` 을 실행한다.
+
+`git` 설치, `~/dotfiles` clone, Claude Code 설치 후 `claude` 를 실행한다. 이어서 다른 터미널에서
+`cd ~/dotfiles && ./setup.sh` 를 실행한다. internal company PC 에서는 쓰지 않는다(사내 절차로 설치).
+`claude` 로그인은 임시 설정 폴더(`~/.claude-bootstrap`)에 저장되므로 `setup.sh` 뒤에 다시 로그인한다.
+
 ## ✨ Features
 
 - **Environment-Specific Setup**: Automatic configuration for Home/Internal/External environments
