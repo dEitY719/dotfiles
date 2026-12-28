@@ -214,7 +214,50 @@ fi
 
 ## Vendoring to skill repos
 
-`functions/devx_pr_verify_live_*.sh` (and other files whose banner reads `# SSOT: dEitY719/dotfiles ...`) are vendored whole into the gh-* skill repos under `lib/vendor/shell-common/`. The sync tool is NOT in this repo: `scripts/sync-shell-common-vendor.sh` lives in `harness-skills` (`${WORKSPACE_ROOT:-~/para/project/skills}/harness-skills/`). Run `scripts/sync-shell-common-vendor.sh [--check] --ssot <this checkout> <repo>...` there. It only refreshes files a consumer already vendors; adding a new one (e.g. `devx_pr_verify_live_serving_identity.sh` in gh-verify-skills) is that repo's own copy-in.
+배너가 `# SSOT: dEitY719/dotfiles ...` 인 파일(예: `functions/devx_pr_verify_live_*.sh`)은 gh-* skill repo 의 `lib/vendor/shell-common/` 아래에 통째로 vendoring 된다.
+새 항목은 기존 줄을 고치지 말고 관련 항목 옆에 새 줄로 넣는다 — 목록 끝 append 금지 ([`git/doc/README.md`](../../../git/doc/README.md) "충돌 예방 원칙", #2661).
+
+### 동기화
+
+- 동기화 도구는 이 repo 에 없다: `harness-skills` (`${WORKSPACE_ROOT:-~/para/project/skills}/harness-skills/`) 의 `scripts/sync-shell-common-vendor.sh`.
+- 실행(그 repo 에서): `scripts/sync-shell-common-vendor.sh [--check] --ssot <this checkout> <repo>...`
+- 이미 vendoring 된 파일만 갱신한다. 새 파일(예: gh-verify-skills 의 `devx_pr_verify_live_serving_identity.sh`)은 그 repo 가 직접 복사해 넣는다.
+
+### 경로 규칙
+
+- #2154 로 옮긴 lib 는 vendor 쪽도 `lib/vendor/shell-common/lib/<X>.sh` 이고 배너는 `shell-common/lib/<X>.sh` 다 (#2225).
+- lib 본문의 형제 source 경로도 `lib/` 다.
+
+### 함께 vendoring 할 파일
+
+`functions/gh_pr_review.sh` · `lib/devx_pr_review_all.sh` (#2382 책임별 분리, runner 는 `_ai_cli_*`):
+
+- `lib/ai_cli_registry.sh`
+- `lib/ai_cli_run.sh`
+- `lib/ai_fanout.sh`
+- `lib/gh_pr_review_args.sh`
+- `lib/gh_pr_review_comment.sh`
+- `lib/gh_pr_review_material.sh`
+- `lib/gh_pr_review_prompt.sh`
+- `lib/gh_pr_review_run.sh`
+- `lib/gh_pr_review_target.sh`
+
+`functions/gh_issue_review.sh` (#2381):
+
+- `functions/agy_run.sh`
+- `lib/ai_cli_registry.sh`
+- `lib/ai_cli_run.sh`
+- `lib/dotfiles_root.sh`
+- `lib/gh_host.sh`
+- `util/setup_mode_read.sh`
+
+`gwt` (#2156 로 4파일 분리):
+
+- `functions/git_worktree.sh`
+- `functions/git_worktree_spawn.sh`
+- `functions/gwt_help.sh`
+- `lib/agent_launch.sh`
+- `lib/gh_host.sh` — origin PR 조회가 lazy-load 한다. 없으면 gh 기본 저장소만 조회한다 (#2650).
 
 ## Known Issues
 
