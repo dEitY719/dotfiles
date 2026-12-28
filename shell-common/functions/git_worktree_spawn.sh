@@ -69,10 +69,21 @@ _gwt_ensure_claude_helpers() {
         ux_error "Cannot load the claude launch helpers from $sc"
         return 1
     fi
-    # shellcheck source=/dev/null
-    [ -n "${CLAUDE_ENABLED_ACCOUNTS+x}" ] || . "$sc/env/claude.sh"
+    if [ -z "${CLAUDE_ENABLED_ACCOUNTS+x}" ]; then
+        # env/claude.sh assigns the default unconditionally; a caller's
+        # one-off override wins (priority a, lib/claude_default_account.sh).
+        local caller_default="${CLAUDE_DEFAULT_ACCOUNT-}"
+        # shellcheck source=/dev/null
+        . "$sc/env/claude.sh"
+        [ -z "$caller_default" ] || export CLAUDE_DEFAULT_ACCOUNT="$caller_default"
+    fi
     # shellcheck source=/dev/null
     . "$sc/tools/integrations/claude.sh"
+    # claude.sh carries on when its account lib is missing.
+    command -v _claude_resolve_account >/dev/null 2>&1 || {
+        ux_error "Cannot load the claude launch helpers from $sc"
+        return 1
+    }
 }
 
 git_worktree_spawn() {
@@ -237,6 +248,14 @@ git_worktree_spawn() {
         return 1
     fi
 
+    # cursor / copilot are known agents with no yolo command: fail before the
+    # worktree exists.
+    if [ "$use_launch" = 1 ] && ! _gwt_yolo_command "$agent" >/dev/null; then
+        ux_error "No --launch yolo command for agent: $agent"
+        ux_info "Supported with --launch: $(_gwt_yolo_command --list)"
+        return 1
+    fi
+
     if [ "$use_launch" = 1 ] && [ "$agent" = "claude" ]; then
         _gwt_ensure_claude_helpers || return 1
     fi
@@ -364,11 +383,7 @@ git_worktree_spawn() {
         # does NOT expand aliases from inside a function body even under eval
         # (issue #243). --bg / --prompt tail: see _agent_prompt_suffix (#650).
         local launch_cmd
-        if ! launch_cmd=$(_agent_launch_cmd "$agent" "$account" "$use_bg" "$prompt"); then
-            ux_error "No --launch yolo command for agent: $agent"
-            ux_info "Supported with --launch: $(_gwt_yolo_command --list)"
-            return 1
-        fi
+        launch_cmd=$(_agent_launch_cmd "$agent" "$account" "$use_bg" "$prompt")
         ux_info "  launch: cd \"$wt_path\" && $launch_cmd"
         cd "$wt_path" || { ux_error "Cannot cd to $wt_path"; return 1; }
         eval "$launch_cmd"

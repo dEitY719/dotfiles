@@ -817,3 +817,20 @@ _run_gwt_standalone() {
     assert_output --partial "Cannot load the claude launch helpers"
     [ ! -d "${FAKE_REPO}-noload-1" ]
 }
+
+@test "standalone: a caller's CLAUDE_DEFAULT_ACCOUNT survives the lazy load (bash, zsh) (#2641)" {
+    _setup_fake_claude
+    local sh
+    for sh in bash zsh; do
+        _run_gwt_standalone "$sh" "export CLAUDE_DEFAULT_ACCOUNT=work; gwt spawn --launch --wt-name keep-$sh 2>&1"
+        assert_success
+        assert_output --partial "FAKE_CLAUDE dir=$HOME/.claude-work"
+    done
+}
+
+@test "standalone: --launch with no yolo command fails before the worktree exists" {
+    _run_gwt_standalone bash "gwt spawn --launch --ai cursor --wt-name noyolo 2>&1"
+    assert_failure
+    assert_output --partial "No --launch yolo command for agent: cursor"
+    [ ! -d "${FAKE_REPO}-noyolo-1" ]
+}
