@@ -30,6 +30,7 @@ import os
 import re
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 
 SECRET_NAME = "PROJECT_BOARD_PAT"
 WORKFLOW_PATH = ".github/workflows/project-board-sync.yml"
@@ -111,14 +112,20 @@ def list_repos(host, owner, login):
         return paginate(host, f"users/{owner}/repos?type=owner")
 
 
-def has_workflow(host, repo):
-    r = gh(host, ["api", "--hostname", host, f"repos/{repo}/contents/{WORKFLOW_PATH}"])
-    if r.returncode == 0:
-        return True
-    if "HTTP 404" in r.stderr:
-        return False
-    # Any other failure is not "absent": dropping the repo here would hide a missed target.
-    raise RunError(f"{repo} 의 워크플로우 확인 실패: {first_line(r.stderr)} (재시도하거나 --repo 로 직접 지정)")
+def repos_with_workflow(host, repos):
+    def probe(repo):
+        return gh(host, ["api", "--hostname", host, f"repos/{repo}/contents/{WORKFLOW_PATH}"])
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(zip(repos, pool.map(probe, repos), strict=True))
+    # A failure other than 404 is not "absent": dropping the repo here would hide a missed target.
+    errors = [f"{n}: {first_line(r.stderr)}" for n, r in results if r.returncode != 0 and "HTTP 404" not in r.stderr]
+    if errors:
+        raise RunError(
+            f"워크플로우 확인 실패 {len(errors)}개 - {'; '.join(errors)}"
+            " (재시도하거나 --repo / --repo-pattern 으로 직접 지정)"
+        )
+    return [n for n, r in results if r.returncode == 0]
 
 
 def env_name(name):
@@ -172,7 +179,7 @@ def resolve_targets(args):
         if args.repo_pattern:
             targets = sorted(r["full_name"] for r in repos if fnmatch.fnmatchcase(r["name"], args.repo_pattern))
         else:
-            targets = [n for n in sorted(r["full_name"] for r in repos) if has_workflow(args.host, n)]
+            targets = repos_with_workflow(args.host, sorted(r["full_name"] for r in repos))
     if not targets:
         raise RunError(f"대상 저장소가 0개입니다 (owner={owner})")
     emit("host", args.host)
@@ -233,12 +240,25 @@ def obtain_pat(args):
 
 def verify_pat(host, pat):
     """Return the login the PAT belongs to on host, or raise before any write."""
-    r = gh(host, ["api", "--hostname", host, "user"], token=pat)
+    r = gh(host, ["api", "--hostname", host, "user", "-i"], token=pat)
     if r.returncode != 0:
         detail = first_line(r.stderr).replace(pat, "***")
         raise RunError(f"PAT 검증 실패 ({host}): {detail}. 어떤 저장소에도 secret 을 쓰지 않았습니다")
+    head, _, body = r.stdout.partition("\n\n")
+    headers = {k.lower(): v for k, _, v in (line.partition(":") for line in head.splitlines())}
+    scopes = headers.get("x-oauth-scopes")
+    if scopes is None:  # only classic and OAuth tokens report scopes
+        emit(
+            "warning",
+            "PAT 의 scope 를 확인할 수 없습니다 (fine-grained 토큰은 이 헤더가 없음). classic PAT 를 권장합니다",
+        )
+    elif "project" not in [s.strip() for s in scopes.split(",")]:
+        raise RunError(
+            f"PAT 에 project scope 가 없습니다 ({host}). 어떤 저장소에도 secret 을 쓰지 않았습니다"
+            f" (gh 로그인 토큰이면 gh auth refresh --hostname {host} --scopes project)"
+        )
     try:
-        return json.loads(r.stdout)["login"]
+        return json.loads(body)["login"]
     except (ValueError, TypeError, KeyError):
         raise RunError(f"PAT 검증 실패 ({host}): 예상 밖의 응답. secret 을 쓰지 않았습니다") from None
 

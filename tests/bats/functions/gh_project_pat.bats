@@ -16,6 +16,7 @@ setup() {
 printf 'GH_HOST=%s %s\n' "${GH_HOST-}" "$*" >>"$GH_LOG"
 case "$*" in
     "api --hostname "*" user") echo '{"login":"me"}' ;;
+    "api --hostname "*" user -i") printf 'X-Oauth-Scopes: %s\r\n\r\n{"login":"me"}\n' "${STUB_SCOPES-project, repo}" ;;
     "api --hostname "*"user/repos"*"page=1")
         echo '[{"name":"a-skills","full_name":"me/a-skills","private":true},{"name":"misc","full_name":"me/misc","private":false},{"name":"b-skills","full_name":"me/b-skills","private":false}]' ;;
     *"/contents/.github/workflows/project-board-sync.yml")
@@ -144,6 +145,14 @@ _run() {
         run grep -c "secret set PROJECT_BOARD_PAT" "$GH_LOG"
         assert_output "2"
     done
+}
+
+@test "set --apply with a token lacking the project scope writes nothing" {
+    _run bash 'export STUB_SCOPES="gist, repo" GH_PROJECT_PAT=gho_FAKE; gh_project_pat set --host github.com --from-env --apply; echo "rc=$?"'
+    assert_output --partial "project scope"
+    assert_output --partial "rc=1"
+    run grep -c "secret set" "$GH_LOG"
+    assert_output "0"
 }
 
 @test "status counts present and missing, exit 1" {
