@@ -1,0 +1,73 @@
+#!/bin/sh
+# shellcheck shell=bash
+# shellcheck disable=SC2034  # STEP_* / SETUP_VERBOSE are read by the runner and the two mains
+# shell-common/lib/setup/entry.sh — what root ./setup.sh and ./setup-extras.sh
+# share (#2656): ux_lib and step runner loading, the main-worktree switch, and
+# the per-step hint/digest hooks. bash only, explicit source only. The caller
+# sets $DOTFILES_DIR first, and STEP_NAME / STEP_RERUN after sourcing.
+
+UX_LIB_SCRIPT="${DOTFILES_DIR}/shell-common/tools/ux_lib/ux_lib.sh"
+if [ -f "${UX_LIB_SCRIPT}" ]; then
+    # shellcheck source=/dev/null
+    source "${UX_LIB_SCRIPT}"
+else
+    echo "CRITICAL ERROR: UX library script not found at ${UX_LIB_SCRIPT}. Exiting." >&2
+    exit 1
+fi
+
+SETUP_VERBOSE="${DOTFILES_SETUP_VERBOSE:-0}"
+
+# Shared summary-mode runner: step_init / step_run / step_summary (#2126).
+# shellcheck source=shell-common/tools/ux_lib/step_runner.sh
+source "${DOTFILES_DIR}/shell-common/tools/ux_lib/step_runner.sh"
+STEP_HINT_FN=_step_hint
+STEP_DIGEST_FN=_step_digest
+
+# shellcheck source=shell-common/util/setup_mode_read.sh
+source "${DOTFILES_DIR}/shell-common/util/setup_mode_read.sh"
+
+_step_hint() {
+    case "$1" in
+    shell-common*) ux_bullet_sub "sudo(APT) 단계 확인 — 단독 재현: ./shell-common/setup.sh --mode <public|internal|external>" ;;
+    "bats submodule") ux_bullet_sub "git submodule update --init --recursive tests/bats/lib" ;;
+    verify-config) ux_bullet_sub "로그에 표시된 손상 파일(JSON/NBSP/BOM/NUL)을 고친 뒤 재실행" ;;
+    "Claude Code") _setup_hint_claude ;;
+    "사전 조건" | "인증과 키" | plugins)
+        local fix
+        for fix in "${SETUP_FIXES[@]}"; do ux_bullet_sub "$fix"; done
+        ;;
+    skills-clone) ux_bullet_sub "다시 실행: ./claude/plugin/git-clone-skills.sh" ;;
+    esac
+}
+
+# Things worth one line that are not warnings (#2343 F-9): the sub-script prints
+# them as info, which summary mode would leave in the log only.
+_step_digest() {
+    case "$1" in
+    vscode-settings) STEP_DIGEST=$(sed -n 's/^.*\(VS Code 설정 디렉토리가 없어 건너뜁니다\).*$/\1/p' "$STEP_OUT") ;;
+    avatar-watched-repos) STEP_DIGEST=$(sed -n 's/^.*not on this PC (skipped): /이 PC 에 없는 저장소: /p' "$STEP_OUT") ;;
+    hermes)
+        STEP_DIGEST=$(sed -n 's/^.*\(Hermes initial setup is not done.*\)$/\1/p' "$STEP_OUT")
+        STEP_DETAIL=$(sed -n 's/^.*\(It offers to import Claude Code settings.*\)$/\1/p' "$STEP_OUT")
+        ;;
+    esac
+}
+
+# Canonicalize to the main worktree (issue #589) and cd there. Running a root
+# setup script from a linked worktree would otherwise bake the worktree path into every
+# ~/.claude-*/{settings.json, statusline-command.sh, skills, docs, ...}
+# symlink. When the worktree is later removed those symlinks dangle and
+# Claude Code silently reverts to defaults (no statusline, no hooks).
+_setup_enter_root() {
+    local canonical=""
+    if [ -r "${DOTFILES_DIR}/shell-common/lib/dotfiles_root.sh" ]; then
+        # shellcheck source=shell-common/lib/dotfiles_root.sh
+        source "${DOTFILES_DIR}/shell-common/lib/dotfiles_root.sh"
+        canonical=$(_resolve_dotfiles_root_canonical "$DOTFILES_DIR")
+        if [ -n "$canonical" ] && [ "$canonical" != "$DOTFILES_DIR" ]; then
+            ux_info "워크트리에서 실행됨 — 메인 워크트리로 전환: $canonical"
+            DOTFILES_DIR="$canonical"
+        fi
+    fi
+    cd "$DOTFILES_DIR" || exit 1
+}

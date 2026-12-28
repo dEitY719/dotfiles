@@ -52,15 +52,15 @@ _ssh_link() { readlink "$HOME/.ssh/config"; }
     assert_failure
 }
 
-@test "setup.sh runs the symlinks step as optional, after git and before herdr" {
+@test "setup.sh runs the symlinks step as optional, after git and before claude" {
     run grep -n '^    step_run ' "${DOTFILES_ROOT}/setup.sh"
     assert_success
     assert_output --partial "step_run symlinks optional ./shell-common/tools/custom/symlink-manager.sh init"
     git_line=$(grep -n 'step_run git ' "${DOTFILES_ROOT}/setup.sh" | cut -d: -f1)
     sym_line=$(grep -n 'step_run symlinks ' "${DOTFILES_ROOT}/setup.sh" | cut -d: -f1)
-    herdr_line=$(grep -n 'step_run herdr ' "${DOTFILES_ROOT}/setup.sh" | cut -d: -f1)
+    claude_line=$(grep -n 'step_run claude ' "${DOTFILES_ROOT}/setup.sh" | cut -d: -f1)
     [ "$git_line" -lt "$sym_line" ]
-    [ "$sym_line" -lt "$herdr_line" ]
+    [ "$sym_line" -lt "$claude_line" ]
 }
 
 # Private conf via SHELL_COMMON_ROOT so option tests do not depend on real rows.

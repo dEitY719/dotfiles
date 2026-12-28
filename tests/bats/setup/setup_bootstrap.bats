@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/bats/setup/setup_bootstrap.bats
-# Root ./setup.sh seven-phase flow (#2343) driven end to end in a sandbox: a
-# non-git copy of setup.sh + ux_lib/lib/util with every step script replaced by
+# Root ./setup.sh seven-phase flow (#2343) and ./setup-extras.sh (#2656) driven
+# end to end in a sandbox: a non-git copy of both + ux_lib/lib/util with every step script replaced by
 # a tracing stub, a sandboxed $HOME and a PATH holding only what each test
 # links in. The real installers, sudo and the network are unreachable, and
 # without git on PATH setup.sh cannot canonicalize back to a real checkout.
@@ -47,7 +47,7 @@ setup() {
     export TRACE="$BATS_TEST_TMPDIR/trace"
     : >"$TRACE"
     mkdir -p "$ROOT/shell-common/tools" "$BIN"
-    cp "$_REAL/setup.sh" "$ROOT/"
+    cp "$_REAL/setup.sh" "$_REAL/setup-extras.sh" "$ROOT/"
     cp -r "$_REAL/shell-common/tools/ux_lib" "$ROOT/shell-common/tools/"
     cp -r "$_REAL/shell-common/lib" "$_REAL/shell-common/util" "$_REAL/shell-common/env" "$ROOT/shell-common/"
     mkdir -p "$ROOT/shell-common/tools/custom/lib"
@@ -87,6 +87,12 @@ teardown() {
 
 _run_setup() {
     run "$_BASH" "$ROOT/setup.sh" "$@" </dev/null
+}
+
+# setup-extras.sh on a PC where ./setup.sh already saved the mode (#2656).
+_run_extras() {
+    echo public >"$HOME/.dotfiles-setup-mode"
+    run "$_BASH" "$ROOT/setup-extras.sh" "$@" </dev/null
 }
 
 # The same run on a pseudo-terminal, where a human could answer sudo (#2652).
@@ -239,7 +245,7 @@ _provisioned_pc() {
     grep -q "bash/setup.sh" "$TRACE"
 }
 
-@test "#2343 F-8: skills clone, skills-ssot and plugin restore run in that order, with the PC's proxy" {
+@test "#2343 F-8: skills clone and plugin restore run in that order, with the PC's proxy" {
     _provisioned_pc
     echo 'export https_proxy=http://proxy.example.com:8080' >"$ROOT/shell-common/env/proxy.local.sh"
     unset DOTFILES_SKIP_LOCAL_ENV
@@ -251,8 +257,7 @@ _provisioned_pc() {
     _run_setup
     assert_success
     assert_output --partial "모두 정상"
-    _order "git-clone-skills.sh" "setup-skills-ssot.sh"
-    _order "setup-skills-ssot.sh" "restore.sh"
+    _order "git-clone-skills.sh" "restore.sh"
     grep -qx "clone-proxy=http://proxy.example.com:8080 sock=/keep/me" "$TRACE"
     grep -qxF "restore-args=[]" "$TRACE"
     grep -qxF "later-proxy=[]" "$TRACE"
@@ -295,8 +300,7 @@ _provisioned_pc() {
 }
 
 @test "#2343 F-9: no VS Code is skipped in one line, not failed or warned" {
-    _provisioned_pc
-    _run_setup
+    _run_extras
     assert_success
     assert_line --regexp '^✅ vscode-settings .*VS Code 설정 디렉토리가 없어 건너뜁니다$'
     assert_output --partial "모두 정상"
@@ -304,20 +308,18 @@ _provisioned_pc() {
 }
 
 @test "#2343 F-9: VS Code present gets the settings, code command on PATH or not" {
-    _provisioned_pc
     mkdir -p "$HOME/.config/Code/User"
-    _run_setup
+    _run_extras
     assert_success
     refute_output --partial "건너뜁니다"
     cmp "$ROOT/.vscode/base.json" "$HOME/.config/Code/User/settings.json"
 }
 
 @test "#2343 F-9: repos absent from this PC and the Hermes first run show up without counting as warnings" {
-    _provisioned_pc
     _stub "$ROOT/shell-common/tools/custom/avatar_watched_repos.sh" 'echo "ℹ️  not on this PC (skipped): x, y"'
     # The real lines, so a reworded hermes/setup.sh fails here.
     _stub "$ROOT/hermes/setup.sh" "$(grep -E 'Hermes initial setup is|It offers to import' "$_REAL/hermes/setup.sh" | sed 's/ux_info/echo/')"
-    _run_setup
+    _run_extras
     assert_success
     assert_line --regexp '^✅ avatar-watched-repos .*이 PC 에 없는 저장소: x, y$'
     assert_line --regexp '^✅ hermes .*run it yourself: hermes setup$'
@@ -463,4 +465,96 @@ esac'
     assert_output --partial "모두 정상"
     run grep -c "SUDO CALLED" "$TRACE"
     assert_output "0"
+}
+
+# The step scripts of F-2, in order. vscode-settings runs the real sync-push.sh,
+# which leaves no trace; the vscode tests above cover it.
+EXTRAS_STEPS="obsidian/setup.sh
+herdr/setup.sh
+hermes/setup.sh
+agy/setup.sh
+vscode-extensions/setup.sh
+global-packages/setup.sh
+apt/setup.sh
+mcporter/setup.sh
+windows/setup.sh
+scripts/setup-skills-ssot.sh
+shell-common/tools/custom/avatar_watched_repos.sh
+scripts/verify-config-files.sh"
+
+@test "#2656 AC-1: setup.sh runs only the required steps and points at setup-extras.sh" {
+    _provisioned_pc
+    mkdir -p "$HOME/.local/bin"
+    ln -s /bin/true "$HOME/.local/bin/skills-map" # no second symlinks run
+    _run_setup
+    assert_success
+    assert_output --partial "./setup-extras.sh"
+    refute_output --partial "vscode-settings"
+    run grep -v '^tool:' "$TRACE"
+    assert_output "shell-common/setup.sh
+bash/setup.sh
+zsh/setup.sh
+git/setup.sh
+shell-common/tools/custom/symlink-manager.sh
+claude/setup.sh
+ssh/setup.sh
+gh/setup.sh
+claude/plugin/git-clone-skills.sh
+claude/plugin/restore.sh
+scripts/verify-config-files.sh"
+}
+
+@test "#2656 AC-2: setup-extras.sh runs its steps in order and a re-run leaves \$HOME untouched" {
+    mkdir -p "$HOME/.config/Code/User"
+    _run_extras
+    assert_success
+    assert_output --partial "모두 정상"
+    assert_equal "$(grep -v '^tool:' "$TRACE")" "$EXTRAS_STEPS"
+    # vscode-settings leaves no trace, so check its place in the printed lines.
+    run bash -c 'printf "%s\n" "$1" | grep -oE "(vscode-extensions|vscode-settings|global-packages) \("' _ "$output"
+    assert_output "vscode-extensions (
+vscode-settings (
+global-packages ("
+    touch "$BATS_TEST_TMPDIR/marker"
+    sleep 0.05
+    run "$_BASH" "$ROOT/setup-extras.sh" </dev/null
+    assert_success
+    run find "$HOME" -newer "$BATS_TEST_TMPDIR/marker"
+    assert_output ""
+}
+
+@test "#2656 AC-3: setup-extras.sh without a saved mode runs no step and points at setup.sh" {
+    unset DOTFILES_SETUP_MODE
+    local mode
+    for mode in "" garbage; do
+        [ -z "$mode" ] || echo "$mode" >"$HOME/.dotfiles-setup-mode"
+        run "$_BASH" "$ROOT/setup-extras.sh" </dev/null
+        assert_failure 1
+        assert_output --partial "./setup.sh"
+        [ ! -s "$TRACE" ]
+    done
+}
+
+@test "#2656: a failed optional extra continues; a failed skills-ssot stops and names setup-extras.sh" {
+    _stub "$ROOT/herdr/setup.sh" 'exit 1'
+    _run_extras
+    assert_success
+    assert_output --partial "실패 스텝(optional): herdr"
+    grep -q "verify-config-files.sh" "$TRACE"
+    : >"$TRACE"
+    _stub "$ROOT/scripts/setup-skills-ssot.sh" 'exit 1'
+    _run_extras
+    assert_failure 1
+    assert_output --partial "위 조치 후 ./setup-extras.sh 를 다시 실행하세요"
+    run grep -c "verify-config-files.sh" "$TRACE"
+    assert_output "0"
+}
+
+@test "#2656 F-3: setup-extras.sh -v streams the step output" {
+    _stub "$ROOT/obsidian/setup.sh" 'echo obsidian-detail'
+    _run_extras
+    refute_output --partial "obsidian-detail"
+    _run_extras -v
+    assert_success
+    assert_output --partial "obsidian-detail"
 }

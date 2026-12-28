@@ -69,11 +69,19 @@ The setup script runs seven phases and prints `[N/7]` as it goes (#2343):
 2. **Claude Code** — install it first, so you can work through the remaining steps with `claude` in another terminal
 3. **Prerequisites** — `zsh`, `en_US.UTF-8`, `jq`, `gh`, `socat`, `mise`, `uv`, `sops`, `age`; missing apt packages (`zsh`, `jq`, `gh`, `socat`) are installed with `sudo` when you run it in a terminal, tools that need no sudo are installed automatically, and whatever is still missing is printed at once with its install command
 4. **Auth and keys** — `gh auth login`, age key
-5. **Configuration** — shell symlinks (~/.bashrc, ~/.zshrc, ~/.gitconfig), git, claude, and the other modules
+5. **Configuration** — shell symlinks (~/.bashrc, ~/.zshrc, ~/.gitconfig), git, claude, ssh, gh
 6. **Skills and plugins** — clone the skill repos, restore Claude Code plugins (internal PCs: check only)
 7. **Verification and summary**
 
 When something required is missing, setup stops and prints the exact commands to run. Run them, then run `./setup.sh` again — it picks up where it stopped (every step is idempotent, there is no state file). On public PCs a missing item in phases 2-4 stops the run; internal/external PCs show it as a notice and continue. See [docs/guide/setup.md](docs/guide/setup.md).
+
+Other harnesses and convenience tools are a separate, optional script (#2656). Run it only on PCs that want them, and again after `git pull` to update them:
+
+```bash
+./setup-extras.sh
+```
+
+It installs obsidian, herdr, hermes, agy, VS Code extensions and settings, the global uv and apt packages, mcporter, the Windows Terminal settings, the skill links for Codex / OpenCode / Gemini / agy / Hermes, and the avatar watch list. It reuses the environment `./setup.sh` saved, so run `./setup.sh` first.
 
 After setup, reload your shell:
 
@@ -122,7 +130,8 @@ dotfiles/
 ├── docs/                # Documentation
 │   └── guide/setup.md   # Detailed setup instructions
 │
-├── setup.sh             # Main orchestrator
+├── setup.sh             # Required setup (shell, git, Claude Code)
+├── setup-extras.sh      # Optional setup (other harnesses, convenience tools)
 └── README.md            # This file
 ```
 

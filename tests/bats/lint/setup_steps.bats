@@ -1,7 +1,8 @@
 #!/usr/bin/env bats
 # tests/bats/lint/setup_steps.bats
 # Issue #2142 — scripts/lint_setup_steps.sh 회귀 가드.
-# 모듈 setup.sh 는 root setup.sh main() 에 등록되거나 <module>/.setup-optin 을 가져야 한다.
+# 모듈 setup.sh 는 root setup.sh 나 setup-extras.sh(#2656) 한쪽의 main() 에 등록되거나
+# <module>/.setup-optin 을 가져야 한다.
 
 load '../test_helper'
 
@@ -17,8 +18,9 @@ main() {
     step_run alpha critical ./alpha/setup.sh # trailing comment: not ./beta/setup.sh
 }
 EOF
+    printf 'main() {\n    step_run other optional ./other.sh\n}\n' >"$REPO/setup-extras.sh"
     touch "$REPO/alpha/setup.sh" "$REPO/beta/setup.sh"
-    git -C "$REPO" add setup.sh alpha/setup.sh beta/setup.sh
+    git -C "$REPO" add setup.sh setup-extras.sh alpha/setup.sh beta/setup.sh
 }
 
 run_linter() {
@@ -47,6 +49,29 @@ run_linter() {
     assert_failure 1
     assert_output --partial "FAIL  alpha"
     assert_output --partial "모순"
+}
+
+@test "#2656: a module registered only in setup-extras.sh passes" {
+    sed -i 's#\./other\.sh#./beta/setup.sh#' "$REPO/setup-extras.sh"
+    run_linter
+    assert_success
+    assert_output --partial "checked=2 errors=0"
+}
+
+@test "#2656 AC-4: a module registered in both scripts fails" {
+    echo "manual install" >"$REPO/beta/.setup-optin"
+    sed -i 's#\./other\.sh#./alpha/setup.sh#' "$REPO/setup-extras.sh"
+    run_linter
+    assert_failure 1
+    assert_output --partial "FAIL  alpha"
+    assert_output --partial "양쪽"
+}
+
+@test "#2656: a missing setup-extras.sh fails instead of passing silently" {
+    rm "$REPO/setup-extras.sh"
+    run_linter
+    assert_failure 1
+    assert_output --partial "setup-extras.sh"
 }
 
 @test "a path that only ends in ./<module>/setup.sh is not a registration" {

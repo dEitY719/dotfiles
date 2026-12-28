@@ -2,9 +2,20 @@
 
 ## 목표
 
-`./setup.sh` 한 번으로 5대 PC(internal / external / public) 어디서든 공통 환경에
-수렴한다. 새 도구·설정 부트스트랩은 수동 절차나 README 안내가 아니라 기존
-setup 체인에 편입한다.
+5대 PC(internal / external / public) 어디서든 두 스크립트로 공통 환경에 수렴한다(#2656).
+새 도구·설정 부트스트랩은 수동 절차나 README 안내가 아니라 둘 중 하나에 편입한다.
+
+| 스크립트 | 대상 | 스텝 |
+|---|---|---|
+| `./setup.sh` (필수) | 셸, git, Claude Code, 스킬 플러그인 | shell-common, Claude Code, 사전 조건, 인증과 키, bats submodule, bash, zsh, git, symlinks, claude, ssh, gh, skills-clone, plugins, verify-config |
+| `./setup-extras.sh` (부록) | 다른 harness, 편의 도구 | obsidian, herdr, hermes, agy, vscode-extensions, vscode-settings, global-packages, apt-packages, mcporter, windows, skills-ssot, avatar-watched-repos, verify-config |
+
+- 새 스텝은 없어도 셸, git, Claude Code 가 동작하면 부록에 둔다.
+- `setup.sh` 는 부록을 자동 호출하지 않고, 마지막에 한 줄로 안내만 한다. 부록을 쓰는
+  PC 는 `git pull` 뒤 `./setup-extras.sh` 도 실행해야 최신 상태가 된다(Codex, OpenCode
+  등의 스킬 링크 `skills-ssot` 포함).
+- `setup-extras.sh` 는 저장된 setup mode 를 읽고 묻지 않는다. 저장된 모드가 없으면
+  스텝을 하나도 실행하지 않고 `./setup.sh` 를 안내하며 실패한다.
 
 ## 규칙
 
@@ -15,13 +26,13 @@ setup 체인에 편입한다.
     설치 실패, `gh` 미인증 — public PC 기준).
   - **optional(선택)**: 사용자가 쓰지 않는 도구면 조용히 건너뛴다(예: VS Code, OpenCode,
     Hermes 초기 설정). 서브스크립트는 `ux_info` 로 알리고, 요약 모드에도 한 줄 보일
-    내용은 `setup.sh` 의 `_step_digest` 에 등록한다. 실패만 요약에 모은다.
+    내용은 `shell-common/lib/setup/entry.sh` 의 `_step_digest` 에 등록한다. 실패만 요약에 모은다.
   - **notice(안내)**: 요약에 표시만 하고 계속한다(예: 스킬 clone 실패, 플러그인 복원
     잔여). 경고·실패로 집계하지 않는다.
   사용자가 의도한 부재(설정 디렉터리 없음)는 경고가 아닌 dim/info 로 출력한다.
 - **멈추면 재실행이 재개**: 조치가 필요한 항목은 그 자리에서 멈추고 명령을 출력한다.
   사전 조건처럼 여러 항목을 검사하는 단계는 빠진 항목을 한 번에 모두 출력한다.
-  진행 상태 파일은 두지 않는다 — 단계가 멱등이라 `./setup.sh` 재실행이 곧 재개다.
+  진행 상태 파일은 두지 않는다 — 단계가 멱등이라 같은 스크립트 재실행이 곧 재개다.
 - **게이트 단계 (`shell-common/lib/setup/bootstrap.sh`)**: Claude Code 설치, 사전
   조건 표(`_setup_prereq_table` SSOT), 인증과 키는 public 에서 critical,
   internal/external 에서 notice 로 실행한다(사내망 설치 경로 미확정). 스킬 clone 과
@@ -61,24 +72,26 @@ setup 체인에 편입한다.
   `dotfiles_ensure_copy_once`, 디렉터리는 `dotfiles_ensure_dir`.
 - **새 symlink 는 `shell-common/config/symlinks.conf` 에 행을 추가한다** — 모듈
   setup.sh 에 `ln -s` / `dotfiles_ensure_link` 로 링크 코드를 새로 쓰지 않는다.
-  root `setup.sh` 의 `symlinks` 스텝(optional, `git` 뒤 · `herdr` 앞)이
+  root `setup.sh` 의 `symlinks` 스텝(optional, `git` 뒤 · `claude` 앞)이
   `symlink-manager.sh init` 으로 적용한다(#2139). 선택 4번째 칼럼:
   `mode=public,external` / `on-mismatch=keep` / `allow-dir`. 모듈 setup.sh 에는
   권한·실행비트 같은 부가 작업만 남긴다(ssh, obsidian, herdr).
 - `mode.sh`: `dotfiles_setup_mode_resolve [--mode m]` — `DOTFILES_SETUP_MODE` env >
   `--mode` > `~/.dotfiles-setup-mode`. `_dotfiles_setup_mode` 도 env 를 먼저 본다.
+- `entry.sh`: root `setup.sh` 와 `setup-extras.sh` 의 공통 코드(#2656) — ux_lib 와 러너
+  로드, 메인 워크트리 전환(`_setup_enter_root`), `_step_hint`, `_step_digest`.
 - `runner.sh`: 아래 러너(`tools/ux_lib/step_runner.sh`)의 lib 진입점. `common.sh`:
   `_setup_lib_root`, ux_lib 로드, `log_*` shim.
 
-## 출력 규약 (root `setup.sh` 러너)
+## 출력 규약 (root `setup.sh`, `setup-extras.sh` 러너)
 
 - 각 서브스크립트는 `step_run <label> <critical|optional|notice> <cmd...>` 로 실행한다.
-  분류와 7단계(`_setup_phase N`, `[N/7]` 진행표) SSOT 는 `setup.sh` 의 `main()`
-  스텝 목록 — 새 스텝도 거기에 등록한다.
+  분류 SSOT 는 두 스크립트의 `main()` 스텝 목록 — 새 스텝도 한쪽에 등록한다.
+  7단계(`_setup_phase N`, `[N/7]` 진행표)는 `setup.sh` 에만 있다.
 - **드리프트 lint** (`scripts/lint_setup_steps.sh`, `mise run lint-docs`, #2142):
-  `<module>/setup.sh` 는 `main()` 에 `./<module>/setup.sh` 로 등록하거나, 일부러
+  `<module>/setup.sh` 는 두 스크립트 중 한쪽 `main()` 에 `./<module>/setup.sh` 로 등록하거나, 일부러
   빼는 모듈이면 `<module>/.setup-optin` 에 사유 1줄을 둔다(예: graphify — pip 수동
-  설치 전제). 둘 다 없거나 둘 다 있으면 FAIL. 자동 발견 대신 명시 목록인 이유는
+  설치 전제). 둘 다 없거나 둘 다 있으면, 또는 두 스크립트 양쪽에 등록하면 FAIL. 자동 발견 대신 명시 목록인 이유는
   스텝 순서가 의미를 갖기 때문이다(#2127).
 - **멱등 테스트**: 새 모듈 setup.sh 는 `tests/bats/setup/<module>_setup.bats` 에서
   `run_module_setup <module> [mode]`(`tests/bats/test_helper.bash`) 로 2회 실행 +
@@ -86,12 +99,13 @@ setup 체인에 편입한다.
 - **요약 모드(기본)**: 스텝당 한 줄(`✅ <label> (N.Ns)`). 출력에 `⚠️`/`❌` 줄이
   있으면 경고 한 줄 + 해당 줄만 표시하므로, 조치가 필요한 메시지는 `ux_warning`
   한 줄에 조치까지 담는다. 서브스크립트 전체 출력은
-  `${TMPDIR:-/tmp}/dotfiles-setup-<timestamp>.log` 에 보존되고 경로는 마지막에 출력.
+  `${TMPDIR:-/tmp}/dotfiles-setup-<timestamp>.log`(부록은 `dotfiles-setup-extras-<timestamp>.log`)
+  에 보존되고 경로는 마지막에 출력.
 - **실패**: 빨강 블록(exit code, 로그 마지막 20줄, `bash -x` 재현 명령). critical
   은 즉시 `exit 1`, optional 은 계속 진행 후 최종 요약에 모은다. notice 는 실패해도
   info 블록 + 힌트만 출력하고 요약의 `안내 스텝:` 줄에 모은다.
-- `./setup.sh -v` / `DOTFILES_SETUP_VERBOSE=1`: 캡처 없이 기존 전체 출력.
-- `DOTFILES_SETUP_CHOICE=1|2|3`: 환경 메뉴(public/internal/external)를 묻지 않는다.
+- `-v` / `DOTFILES_SETUP_VERBOSE=1` (두 스크립트 공통): 캡처 없이 기존 전체 출력.
+- `DOTFILES_SETUP_CHOICE=1|2|3` (`setup.sh` 만): 환경 메뉴(public/internal/external)를 묻지 않는다.
   미지정이면 러너가 묻고 `~/.dotfiles-setup-mode` 를 Enter 기본값으로 제시한다
   (비대화형이면 저장된 모드 사용, 없으면 실패). 러너는 선택값을
   `./shell-common/setup.sh --mode <mode>` 인자로 넘긴다(#2140; 단독 실행 시 우선순위
