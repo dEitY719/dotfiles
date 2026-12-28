@@ -15,6 +15,7 @@ alias sp='srcpack --ext .py --max-bytes 33000'
 
 # 하드웨어 정보 별칭
 alias hwinfo='get_hw_info'
+alias hw-info='get_hw_info'
 
 # Test suite runner alias (uses namespace to avoid POSIX 'test' builtin collision)
 alias dtests='${DOTFILES_ROOT:-.}/tests/test'

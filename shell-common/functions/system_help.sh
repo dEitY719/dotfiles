@@ -11,7 +11,7 @@ _sys_help_summary() {
     ux_bullet "sections"
     ux_bullet_sub "process: psgrep | psg | kill9 | psa"
     ux_bullet_sub "network: ports | myip | localip | ping | check-network | ssh-help"
-    ux_bullet_sub "monitoring: top | meminfo | cpuinfo | diskusage"
+    ux_bullet_sub "monitoring: top | meminfo | mem-info | cpuinfo | cpu-info | hw-info | diskusage"
     ux_bullet_sub "apt: update | upgrade | remove | auto-remove"
     ux_bullet_sub "logs: logs | error | auth"
     ux_bullet_sub "details: sys-help <section>  (example: sys-help network)"
@@ -44,8 +44,9 @@ _sys_help_rows_network() {
 
 _sys_help_rows_monitoring() {
     ux_table_row "top" "htop" "Process monitor"
-    ux_table_row "meminfo" "free -m" "Memory usage"
-    ux_table_row "cpuinfo" "lscpu" "CPU info"
+    ux_table_row "meminfo | mem-info" "free -m -l -t" "Memory usage"
+    ux_table_row "cpuinfo | cpu-info" "lscpu" "CPU info"
+    ux_table_row "hwinfo | hw-info" "get_hw_info" "Hardware report (CPU/RAM/disk/GPU)"
     ux_table_row "diskusage" "df -h" "Disk usage"
 }
 
