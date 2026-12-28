@@ -179,3 +179,13 @@ _skills_sync_with_dangling_link() {
     assert_output --partial "skills-map CLI 링크 없음"
     assert_output --partial "git-clone-skills.sh"
 }
+
+@test "#2657: unmigrated ~/.claude skips with 0, or with the code the caller asks for" {
+    mkdir -p "$HOME/.claude/projects"
+    run_in_bash "bash '${DOTFILES_ROOT}/claude/setup.sh'"
+    assert_success
+    assert_output --partial "claude-accounts migrate"
+    run_in_bash "CLAUDE_SETUP_SKIP_RC=75 bash '${DOTFILES_ROOT}/claude/setup.sh'"
+    assert_failure 75
+    [ ! -e "$HOME/.claude/settings.json" ]
+}

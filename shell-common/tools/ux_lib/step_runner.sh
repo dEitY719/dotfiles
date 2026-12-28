@@ -6,7 +6,8 @@
 # shell-common/tools/ux_lib/step_runner.sh: summary-mode step runner (#2126)
 #
 # One line per step; warnings/failures get detail + a fix hint; full
-# sub-command output goes to a log file. Shared by ./setup.sh and
+# sub-command output goes to a log file. On a terminal the label shows while the
+# step runs and the result line replaces it (#2657). Shared by ./setup.sh and
 # scripts/update-skills.sh (skills-sync) so both print the same contract.
 #
 # bash only, explicit source only — never auto-sourced (no interactive guard:
@@ -140,13 +141,17 @@ _step_notice() {
 # step_run <label> <critical|optional|notice> <cmd...>
 step_run() {
     # No zsh compat guard: sh emulation would leak into the step command and hooks.
-    local label="$1" level="$2" rc=0 t0 dt d miss="" warns suffix="" is_path=0
+    local label="$1" level="$2" rc=0 t0 dt d miss="" warns suffix="" is_path=0 live=0
     shift 2
     if [ "${1#*/}" != "$1" ]; then is_path=1; fi
     STEP_TOTAL=$((STEP_TOTAL + 1))
     _step_now_ds
     t0=$_STEP_NOW_DS
     : >"$STEP_OUT"
+    if [ "$STEP_VERBOSE" != 1 ] && [ -t 1 ] && [ "${TERM:-dumb}" != dumb ]; then
+        live=1
+        printf '%s%s 진행 중...%s' "$UX_DIM" "$label" "$UX_RESET"
+    fi
     if [ "$is_path" = 1 ] && [ ! -x "$1" ]; then
         rc=127
         miss="스크립트가 없거나 실행 권한이 없음: $1"
@@ -156,6 +161,7 @@ step_run() {
         "$@" >"$STEP_OUT" 2>&1 || rc=$?
     fi
     STEP_LAST_RC=$rc
+    if [ "$live" = 1 ]; then printf '\r\033[K'; fi # erase the running label
     {
         ux_info "=== [$label] $* (exit $rc) ==="
         cat "$STEP_OUT"

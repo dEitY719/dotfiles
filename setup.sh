@@ -144,7 +144,7 @@ main() {
     step_run git critical ./git/setup.sh
     # symlinks.conf SSOT (#2139); before claude, which runs herdr where it is installed (#1855).
     step_run symlinks optional ./shell-common/tools/custom/symlink-manager.sh init
-    step_run claude critical ./claude/setup.sh
+    step_run claude critical _setup_run_claude ./claude/setup.sh
     step_run ssh optional ./ssh/setup.sh
     step_run gh optional ./gh/setup.sh
 
@@ -157,6 +157,7 @@ main() {
     step_run verify-config critical ./scripts/verify-config-files.sh
 
     step_summary setup
+    _setup_claude_skip_notice
     ux_info "다른 harness 와 편의 도구(선택): ./setup-extras.sh"
 }
 

@@ -67,7 +67,7 @@ The setup script runs seven phases and prints `[N/7]` as it goes (#2343):
 
 1. **Mode and network** — ask for your environment (Public PC / Internal company PC / External company PC), then write the proxy/CA files
 2. **Claude Code** — install it first, so you can work through the remaining steps with `claude` in another terminal
-3. **Prerequisites** — `zsh`, `en_US.UTF-8`, `jq`, `gh`, `socat`, `mise`, `uv`, `sops`, `age`; missing apt packages (`zsh`, `jq`, `gh`, `socat`) are installed with `sudo` when you run it in a terminal, tools that need no sudo are installed automatically, and whatever is still missing is printed at once with its install command
+3. **Prerequisites** — `zsh`, `en_US.UTF-8`, `jq`, `gh`, `socat`, `mise`, `uv`, `sops`, `age`; missing apt packages (`zsh`, `jq`, `gh`, `socat`) are installed with `sudo` when you run it in a terminal, tools that need no sudo are installed automatically (internal PCs: only the command is printed), and whatever is still missing is printed at once with its install command
 4. **Auth and keys** — `gh auth login`, age key
 5. **Configuration** — shell symlinks (~/.bashrc, ~/.zshrc, ~/.gitconfig), git, claude, ssh, gh
 6. **Skills and plugins** — clone the skill repos, restore Claude Code plugins (internal PCs: check only)

@@ -535,7 +535,8 @@ EOF
         log_warning "$HOME/.claude/ 에 기존 사용자 데이터가 있습니다."
         log_warning "쉘 재시작 후 다음 명령으로 마이그레이션하세요:"
         log_warning "  claude-accounts migrate"
-        exit 0
+        # 루트 setup.sh 만 전용 코드를 요청해 요약에 표시한다 (#2657).
+        exit "${CLAUDE_SETUP_SKIP_RC:-0}"
     fi
 
     # 빈 ~/.claude/ 가드 디렉토리 + ~/.claude-shared/plugins

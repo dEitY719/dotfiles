@@ -369,8 +369,65 @@ _provisioned_pc() {
     assert_output --partial "curl -I https://claude.ai"
     assert_output --partial "안내 스텝:"
     grep -q "verify-config-files.sh" "$TRACE"
-    run grep -c "install_uv\|install_sops_age" "$TRACE"
-    assert_output "0"
+}
+
+@test "#2657 AC-1: external PC installs the no-sudo tools with the PC's proxy" {
+    _provisioned_pc
+    rm "$BIN/uv" "$BIN/sops" "$BIN/age"
+    export DOTFILES_SETUP_CHOICE=3
+    echo 'export https_proxy=http://proxy.example.com:8080' >"$ROOT/shell-common/env/proxy.local.sh"
+    unset DOTFILES_SKIP_LOCAL_ENV https_proxy
+    mkdir -p "$HOME/.local/bin"
+    _stub "$ROOT/shell-common/tools/custom/install_uv.sh" 'echo "uv-proxy=$https_proxy" >>"$TRACE"; ln -s /bin/true "$HOME/.local/bin/uv"'
+    _stub "$ROOT/shell-common/tools/custom/install_sops_age.sh" 'ln -s /bin/true "$HOME/.local/bin/sops"; ln -s /bin/true "$HOME/.local/bin/age"'
+    _run_setup
+    assert_success
+    assert_output --partial "모두 정상"
+    grep -qx "uv-proxy=http://proxy.example.com:8080" "$TRACE"
+    grep -q "install_sops_age.sh" "$TRACE"
+}
+
+@test "#2657 AC-2: external PC whose installers fail gets the commands and still finishes" {
+    _provisioned_pc
+    rm "$BIN/mise" "$BIN/uv" "$BIN/sops" "$BIN/age"
+    export DOTFILES_SETUP_CHOICE=3
+    _stub "$ROOT/shell-common/tools/custom/install_uv.sh" 'exit 1'
+    _stub "$ROOT/shell-common/tools/custom/install_sops_age.sh" 'exit 1'
+    _run_setup
+    assert_success
+    grep -q "CURL CALLED" "$TRACE" # the mise installer
+    grep -q "install_uv.sh" "$TRACE"
+    assert_output --partial "mise: curl -fsSLo /tmp/mise-install.sh https://mise.run && sh /tmp/mise-install.sh"
+    assert_output --partial "uv: ./shell-common/tools/custom/install_uv.sh --yes"
+    assert_output --partial "sops: ./shell-common/tools/custom/install_sops_age.sh"
+    assert_output --partial "안내 스텝: 사전 조건"
+    grep -q "verify-config-files.sh" "$TRACE"
+}
+
+@test "#2657 AC-3: a skipped claude step is named after the summary, with the fix, in both output modes" {
+    _provisioned_pc
+    _stub "$ROOT/claude/setup.sh" 'echo "⚠️ 기존 사용자 데이터"; exit "${CLAUDE_SETUP_SKIP_RC:-0}"'
+    local flag
+    for flag in "" -v; do
+        _run_setup $flag
+        assert_success
+        run sed -n '/setup 완료/,$p' <<<"$output"
+        assert_output --partial "Claude 설정 미적용"
+        assert_output --partial "claude-accounts migrate"
+        assert_output --partial "다시 실행: ./setup.sh"
+    done
+}
+
+@test "#2657: a claude step that applied or failed is not reported as skipped" {
+    _provisioned_pc
+    _run_setup
+    assert_success
+    refute_output --partial "Claude 설정 미적용"
+    _stub "$ROOT/claude/setup.sh" 'exit 3'
+    _run_setup
+    assert_failure 1
+    assert_output --partial "claude 실패 [critical] (exit 3"
+    refute_output --partial "Claude 설정 미적용"
 }
 
 @test "#2343: non-interactive run with no known mode stops before any step" {

@@ -24,7 +24,7 @@ warn_for() {
     run bash --noprofile --norc -c "
         cd '$FX/shell-common'
         . './setup.sh'
-        _warn_if_placeholder '$1'
+        _warn_if_placeholder '$1' '${2-}'
     " </dev/null
 }
 
@@ -39,6 +39,28 @@ warn_for() {
     done
     refute_output --partial "id_rsa_example"
     refute_output --partial "example.invalid"
+}
+
+@test "#2657 AC-4: external leaves out the variables only internal mode reads" {
+    cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/env/internal.local.example" "$ENV_DIR/internal.local.example"
+    run bash --noprofile --norc -c "cd '$FX/shell-common' && . './setup.sh' && copy_local_files external" </dev/null
+    assert_success
+    for v in DOTFILES_GHES_HOST DOTFILES_SSH_KEY_NAME DOTFILES_OPENCODE_REVIEW_MODEL; do
+        assert_output --partial "$v"
+    done
+    for v in DOTFILES_UV_EXTRA_INDEX_URL DOTFILES_OPENCODE_BASE_URL DOTFILES_CLAUDE_USAGE \
+        DOTFILES_INTERNAL_DOMAIN DOTFILES_PROXY_CA_FINGERPRINT; do
+        refute_output --partial "$v"
+    done
+}
+
+@test "#2657: only internal-only placeholders left means no warning on external" {
+    echo 'export DOTFILES_OPENCODE_BASE_URL="http://llm-gateway.example.invalid/v1"' >"$ENV_DIR/internal.local.sh"
+    warn_for "$ENV_DIR/internal.local.sh" external
+    assert_success
+    refute_output --partial "placeholder"
+    warn_for "$ENV_DIR/internal.local.sh" internal
+    assert_output --partial "DOTFILES_OPENCODE_BASE_URL"
 }
 
 @test "only the unchanged variables are listed" {
