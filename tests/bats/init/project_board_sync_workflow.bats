@@ -116,3 +116,47 @@ WORKFLOW="${DOTFILES_ROOT}/.github/workflows/project-board-sync.yml"
     # ${PR_HEAD_REPO}, $PR_HEAD_REPO, "${PR_HEAD_REPO:-}", etc.
     grep -Eq 'PR_HEAD_REPO[^!]*!=[[:space:]]*"?\$\{?GH_REPO' "$WORKFLOW"
 }
+
+# Run the guard step's own script with a stub `gh` that prints $1 to stderr and
+# exits $2. The stub records the env gh would see.
+_run_guard() {
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    # The first `run: |` block is the guard; it ends at the first blank line.
+    awk '/^ +run: \|/ {on = 1; next} on && /^$/ {exit} on {sub(/^ {10}/, ""); print}' \
+        "$WORKFLOW" >"$BATS_TEST_TMPDIR/guard.sh"
+    cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
+#!/bin/sh
+printf '%s|%s\n' "$GH_HOST" "$GH_ENTERPRISE_TOKEN" >"$BATS_TEST_TMPDIR/gh_env"
+printf '%s\n' "$STUB_ERR" >&2
+exit "$STUB_RC"
+STUB
+    chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+    STUB_ERR="$1" STUB_RC="$2" PATH="$BATS_TEST_TMPDIR/bin:$PATH" \
+        GH_TOKEN=pat GH_REPO=o/r PR_HEAD_REPO=o/r \
+        GITHUB_SERVER_URL=https://ghes.example.com \
+        run bash "$BATS_TEST_TMPDIR/guard.sh"
+}
+
+@test "guard: rejected PAT (401) fails the job (#2644)" {
+    _run_guard 'gh: Bad credentials (HTTP 401)' 1
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::PROJECT_BOARD_PAT was rejected"* ]]
+}
+
+@test "guard: valid PAT passes, pinned to the event server with its token (#2644)" {
+    _run_guard '' 0
+    [ "$status" -eq 0 ]
+    [ "$(cat "$BATS_TEST_TMPDIR/gh_env")" = 'ghes.example.com|pat' ]
+}
+
+@test "guard: a non-401 ping failure only warns (#2644)" {
+    _run_guard 'gh: Bad Gateway (HTTP 502)' 1
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"::warning::"* ]]
+}
+
+@test "every step that calls gh pins GH_HOST to the event server (#2644)" {
+    # Guard + opened + approved + merged. An unpinned step falls back to
+    # github.com on a runner with no setup-mode file.
+    [ "$(grep -cF 'export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"' "$WORKFLOW")" -eq 4 ]
+}

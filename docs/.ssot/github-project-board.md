@@ -226,6 +226,13 @@ dotfiles 의 스킬이 공용 헬퍼 `_gh_project_status_sync`
   - **Canonical PR** (same-repo): `::error::` 와 `gh secret set PROJECT_BOARD_PAT` 안내를 출력하고 `exit 1` 로 hard-fail. PR #290
     머지 후 PAT 미설정으로 워크플로가 silent no-op 한 상태가 #300
     까지 발견되지 못한 회귀 (#bug/1) 의 재발 방지 가드다.
+  - **PAT 만료·거부** (`gh api user` 가 401): `::error::` 후 `exit 1`.
+    동기화 헬퍼는 best-effort 라 401 이어도 run 이 green 으로 남기 때문이다
+    (#2644). 401 이 아닌 ping 실패는 `::warning::` 만 남긴다.
+
+  각 스텝은 `GH_HOST` 를 `GITHUB_SERVER_URL` 의 호스트로 고정하고 PAT 를
+  `GH_ENTERPRISE_TOKEN` 으로도 넘긴다 — `gh` 는 GHES 호스트에 `GH_TOKEN` 을
+  보내지 않는다 (#2644).
 - **PR 카드 `In progress → In review` (재리뷰 요청 시)**:
   `Changes requested` 루프에서 수정·재푸시 후 리뷰가 다시 달리기를
   기대할 때 복귀시킨다. Projects v2 빌트인에는 이 전환이 없고, 스킬
