@@ -121,8 +121,8 @@ WORKFLOW="${DOTFILES_ROOT}/.github/workflows/project-board-sync.yml"
 # exits $2. The stub records the env gh would see.
 _run_guard() {
     mkdir -p "$BATS_TEST_TMPDIR/bin"
-    # The first `run: |` block is the guard; it ends at the first blank line.
-    awk '/^ +run: \|/ {on = 1; next} on && /^$/ {exit} on {sub(/^ {10}/, ""); print}' \
+    # The first `run: |` block is the guard; it ends where the next step starts.
+    awk '/^ +run: \|/ {on = 1; next} on && /^ {6}- / {exit} on {sub(/^ {10}/, ""); print}' \
         "$WORKFLOW" >"$BATS_TEST_TMPDIR/guard.sh"
     cat >"$BATS_TEST_TMPDIR/bin/gh" <<'STUB'
 #!/bin/sh
@@ -157,8 +157,9 @@ STUB
 }
 
 @test "every step that calls gh pins GH_HOST to the event server (#2644)" {
-    # One pin per run block, so a new unpinned step fails here: it would fall
-    # back to github.com on a runner with no setup-mode file.
-    [ "$(grep -cF 'export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"' "$WORKFLOW")" \
-        -eq "$(grep -cE '^ +run: \|' "$WORKFLOW")" ]
+    # Checked per run block: an unpinned step would fall back to github.com on
+    # a runner with no setup-mode file.
+    PIN='export GH_HOST="${GITHUB_SERVER_URL#https://}" GH_ENTERPRISE_TOKEN="$GH_TOKEN"' \
+        awk '/^ +run: \|/ {n++} index($0, ENVIRON["PIN"]) {pinned[n] = 1}
+            END {for (i = 1; i <= n; i++) if (!pinned[i]) exit 1; exit !n}' "$WORKFLOW"
 }
