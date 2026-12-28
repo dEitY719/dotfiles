@@ -214,7 +214,8 @@ fi
 
 ## Vendoring to skill repos
 
-배너가 `# SSOT: dEitY719/dotfiles ...` 인 파일(예: `functions/devx_pr_verify_live_*.sh`)은 gh-* skill repo 의 `lib/vendor/shell-common/` 아래에 통째로 vendoring 된다.
+gh-* skill repo 는 이 repo 의 파일(예: `functions/devx_pr_verify_live_*.sh`)을 `lib/vendor/shell-common/` 아래에 통째로 vendoring 한다.
+`# SSOT: dEitY719/dotfiles ...` 배너는 vendor 사본 쪽 표시라 원본에는 없다 — 원본만 보고 대상이 아니라고 판단하지 말 것.
 새 항목은 기존 줄을 고치지 말고 관련 항목 옆에 새 줄로 넣는다 — 목록 끝 append 금지 ([`git/doc/README.md`](../../../git/doc/README.md) "충돌 예방 원칙", #2661).
 
 ### 동기화
@@ -232,15 +233,20 @@ fi
 
 `functions/gh_pr_review.sh` · `lib/devx_pr_review_all.sh` (#2382 책임별 분리, runner 는 `_ai_cli_*`):
 
+- `functions/agy_run.sh`
 - `lib/ai_cli_registry.sh`
 - `lib/ai_cli_run.sh`
 - `lib/ai_fanout.sh`
+- `lib/dotfiles_root.sh`
+- `lib/gh_host.sh`
+- `lib/gh_pr_edit_safe.sh`
 - `lib/gh_pr_review_args.sh`
 - `lib/gh_pr_review_comment.sh`
 - `lib/gh_pr_review_material.sh`
 - `lib/gh_pr_review_prompt.sh`
 - `lib/gh_pr_review_run.sh`
 - `lib/gh_pr_review_target.sh`
+- `util/setup_mode_read.sh`
 
 `functions/gh_issue_review.sh` (#2381):
 
@@ -251,7 +257,7 @@ fi
 - `lib/gh_host.sh`
 - `util/setup_mode_read.sh`
 
-`gwt` (#2156 로 4파일 분리):
+`gwt` (#2156 분리):
 
 - `functions/git_worktree.sh`
 - `functions/git_worktree_spawn.sh`
@@ -267,6 +273,6 @@ fi
 
 ## References
 
-- 정책 SSOT: [`/docs/.ssot/command-guidelines.md`](../.ssot/command-guidelines.md)
-- 라우터: [`/shell-common/AGENTS.md`](../../shell-common/AGENTS.md)
-- UX 가이드라인: [`/shell-common/tools/ux_lib/UX_GUIDELINES.md`](../../shell-common/tools/ux_lib/UX_GUIDELINES.md)
+- 정책 SSOT: [`/docs/.ssot/command-guidelines.md`](../../.ssot/command-guidelines.md)
+- 라우터: [`/shell-common/AGENTS.md`](../../../shell-common/AGENTS.md)
+- UX 가이드라인: [`/shell-common/tools/ux_lib/UX_GUIDELINES.md`](../../../shell-common/tools/ux_lib/UX_GUIDELINES.md)

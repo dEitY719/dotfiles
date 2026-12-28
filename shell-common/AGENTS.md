@@ -94,6 +94,6 @@ bash 와 zsh 양쪽 loader 에서 source 되는 파일에서:
 # References
 
 - **[Bash](../bash/AGENTS.md)** · **[Zsh](../zsh/AGENTS.md)** · **[Root](../AGENTS.md)** · **[UX Guidelines](./tools/ux_lib/UX_GUIDELINES.md)** · **[Command UX SSOT](../docs/.ssot/command-guidelines.md)**
-- **Vendoring**: 배너에 `# SSOT: dEitY719/dotfiles` 가 있는 파일은 gh-* skill repo 에 통째로 vendoring 된다 — 고친 뒤 `harness-skills` 의 `scripts/sync-shell-common-vendor.sh` 로 동기화. 함께 옮길 파일·경로 규칙은 [Cheatsheet](../docs/guide/playbooks/shell-common-cheatsheet.md) → "Vendoring to skill repos" 에만 적는다
+- **Vendoring**: gh-* skill repo 가 shell-common 파일을 통째로 vendoring 한다(`# SSOT: dEitY719/dotfiles` 배너는 vendor 사본에만 있다) — 셸 lib 를 고친 뒤 `harness-skills` 의 `scripts/sync-shell-common-vendor.sh --check` 로 확인해 동기화. 대상 파일·경로 규칙은 [Cheatsheet](../docs/guide/playbooks/shell-common-cheatsheet.md) → "Vendoring to skill repos" 에만 적는다
 - **[Cheatsheet](../docs/guide/playbooks/shell-common-cheatsheet.md)** — file-structure 템플릿, shell detection 분기, 흔한 실수,
   Agent View·multi-account 통합(#640), skill repo vendoring 절차
