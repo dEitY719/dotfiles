@@ -159,6 +159,23 @@ _rebase_merge_into_main() {
     assert_failure 1
 }
 
+@test "merge check: diff.relative in a subdirectory does not hide unmerged work (#2650)" {
+    local _wt
+    _wt=$(_add_worktree rel)
+    (
+        cd "$_wt"
+        echo work >work.txt && git add work.txt && git commit -q -m work
+        git config diff.relative true
+        mkdir sub
+    )
+    run_in_bash "cd '$_wt/sub' && _gwt_no_unmerged_content main HEAD"
+    assert_failure 1
+    run_in_bash "cd '$_wt/sub' && _gwt_branch_merged wt/rel/1 main"
+    assert_failure
+    run_in_bash "cd '$_wt/sub' && _gwt_commits_safe false"
+    assert_failure
+}
+
 # gh stub: PR #7 (merged) for wt/pr/1 exists only in repo <where>:
 # "origin" (GH_HOST=github.com --repo acme/app) or "default" (no --repo).
 _install_gh_pr_stub() {
@@ -200,6 +217,15 @@ GH_EOF
 
 @test "ls --remote: falls back to gh's default repo (#2650)" {
     _install_gh_pr_stub default
+    run_in_bash "cd '$MAIN_REPO' && gwt ls --remote"
+    assert_success
+    assert_output --partial "pr-merged"
+}
+
+@test "ls --remote: resolves an insteadOf shorthand origin URL (#2650)" {
+    _install_gh_pr_stub origin
+    git -C "$MAIN_REPO" remote set-url origin gh:acme/app.git
+    git -C "$MAIN_REPO" config url.https://github.com/.insteadOf gh:
     run_in_bash "cd '$MAIN_REPO' && gwt ls --remote"
     assert_success
     assert_output --partial "pr-merged"

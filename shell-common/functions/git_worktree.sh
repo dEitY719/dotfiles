@@ -180,11 +180,14 @@ _gwt_signal_ahead() {
 # by itself and may choose another remote (#2650). Returns 1 when origin is not
 # a known GitHub remote.
 _gwt_gh_origin() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local _lib="${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/gh_host.sh"
     local _url _host _repo
     # shellcheck source=/dev/null
     command -v _gh_host_from_url >/dev/null 2>&1 || { [ -r "$_lib" ] && . "$_lib"; }
     _url="$(git config --get remote.origin.url)" || return 1
+    # A shorthand (url.<base>.insteadOf) only parses once git expands it.
+    _gh_host_from_url "$_url" >/dev/null 2>&1 || _url="$(git remote get-url origin 2>/dev/null)"
     _host="$(_gh_host_from_url "$_url" 2>/dev/null)" || return 1
     _repo="$(_gh_parse_owner_repo_url "$_url" 2>/dev/null)" || return 1
     GH_HOST="$_host" gh "$@" --repo "$_repo" 2>/dev/null
@@ -193,6 +196,7 @@ _gwt_gh_origin() {
 # Same, but fall back to gh's default repo when origin has no result: a fork
 # keeps its PRs in the upstream repo.
 _gwt_gh_origin_first() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local _out
     # Bare `$()`: the naming hook reads a quoted local function as user text.
     _out=$(_gwt_gh_origin "$@")
@@ -1285,14 +1289,16 @@ _gwt_pr_merged_into() {
 # Internal: 0 when <branch> has no content commit missing from <target>.
 # `git cherry` marks empty commits '+' because they have no patch-id; dropping
 # one loses only its message, so it does not count (#2650). A git error is 1.
+# diff-tree, not diff: `diff.relative` would hide changes outside $PWD.
 # Usage: _gwt_no_unmerged_content <target> <branch>
 # ============================================================================
 _gwt_no_unmerged_content() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local cherry_list mark sha
     cherry_list="$(git cherry "$1" "$2" 2>/dev/null)" || return 1
     while read -r mark sha; do
         [ "$mark" = "+" ] || continue
-        git diff --quiet --ignore-submodules=none "${sha}^" "$sha" 2>/dev/null || return 1
+        git diff-tree --quiet --ignore-submodules=none "${sha}^" "$sha" 2>/dev/null || return 1
     done <<EOF
 $cherry_list
 EOF
@@ -1316,7 +1322,7 @@ _gwt_branch_merged() {
     # in target. `--quiet` is fail-closed: exit 0 only on genuine no-diff;
     # bad ref / git error exits non-zero so a failed comparison is not
     # mistaken for "merged".
-    if git diff --quiet "$target" "$branch" 2>/dev/null; then
+    if git diff-tree --quiet --ignore-submodules=none "$target" "$branch" 2>/dev/null; then
         return 0
     fi
     # PR API fallback (issue #315): once target progresses past the squash

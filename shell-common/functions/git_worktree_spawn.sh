@@ -430,7 +430,7 @@ _gwt_commits_safe() {
     # mistake a failed comparison for a clean tree. Loses signal once
     # origin/main progresses past the squash with overlapping changes —
     # step 5 (PR API) covers that broader case.
-    if git diff --quiet "$main_ref" HEAD 2>/dev/null; then
+    if git diff-tree --quiet --ignore-submodules=none "$main_ref" HEAD 2>/dev/null; then
         return 0
     fi
 
