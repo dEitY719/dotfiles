@@ -56,6 +56,10 @@ _step_hint() {
 # them as info, which summary mode would leave in the log only.
 _step_digest() {
     case "$1" in
+    shell-common*) # external PC notices are info, not warnings (#2665)
+        STEP_DETAIL=$(sed -n -e 's/^.*\(Claude account e-mails not set.*\)$/\1/p' \
+            -e 's/^.*\(env\/[^ ]* still has placeholder values.*\)$/\1/p' "$STEP_OUT")
+        ;;
     vscode-settings) STEP_DIGEST=$(sed -n 's/^.*\(VS Code 설정 디렉토리가 없어 건너뜁니다\).*$/\1/p' "$STEP_OUT") ;;
     avatar-watched-repos) STEP_DIGEST=$(sed -n 's/^.*not on this PC (skipped): /이 PC 에 없는 저장소: /p' "$STEP_OUT") ;;
     hermes)
