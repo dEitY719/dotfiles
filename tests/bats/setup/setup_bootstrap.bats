@@ -11,6 +11,7 @@ load '../test_helper'
 _REAL="${_BATS_REAL_DOTFILES_ROOT}"
 # Resolved before setup() narrows PATH to the sandbox bin.
 _JQ="$(command -v jq)"
+_GIT="$(command -v git)"
 # util-linux only: BSD script(1) (macOS) has no -e/-c.
 _SCRIPT="$(script --version 2>/dev/null | grep -q util-linux && command -v script || true)"
 BASE_TOOLS="bash sh cat grep sed dirname date mkdir rm tail head tr wc cut sort tee chmod ln touch id uname readlink mktemp sleep env ls basename cmp diff cp find"
@@ -517,6 +518,71 @@ esac'
         [ "$(readlink "$HOME/.zshrc")" = "$ROOT/zsh/zshrc" ]
         grep -q "verify-config-files.sh" "$TRACE"
     done
+}
+
+@test "#2665 AC-1: every installer bootstrap.sh runs directly is 100755 in the git index" {
+    local scripts s
+    scripts=$(grep -v '^[[:space:]]*#' "$_REAL/shell-common/lib/setup/bootstrap.sh" |
+        grep -oE 'shell-common/tools/custom/[A-Za-z0-9_-]+\.sh' | sort -u)
+    grep -q install_sops_age.sh <<<"$scripts"
+    for s in $scripts; do
+        run "$_GIT" -C "$_REAL" ls-files -s -- "$s"
+        assert_output --regexp "^100755 .*$s$"
+    done
+}
+
+@test "#2665 AC-3: on a TTY a missing locale is installed and generated with the apt packages" {
+    _provisioned_pc
+    rm "$BIN/zsh"
+    _tool locale 'if [ -e "$BIN/locale-made" ]; then echo en_US.utf8; else echo C; fi'
+    _tool sudo 'case "$*" in
+"apt-get install"*) ln -s /bin/true "$BIN/zsh" ;;
+"locale-gen en_US.UTF-8") touch "$BIN/locale-made" ;;
+esac'
+    export BIN
+    _run_setup_tty
+    assert_success
+    assert_output --partial "모두 정상"
+    run grep "tool:sudo" "$TRACE"
+    assert_output "tool:sudo true
+tool:sudo apt-get update
+tool:sudo apt-get install -y zsh locales
+tool:sudo locale-gen en_US.UTF-8"
+}
+
+@test "#2665 AC-3: a failed locale-gen, or no TTY, prints the locale command" {
+    _provisioned_pc
+    _tool locale 'echo C'
+    _tool sudo '[ "$1" != locale-gen ]'
+    export DOTFILES_SETUP_CHOICE=3
+    _run_setup
+    assert_success
+    assert_output --partial "en_US.UTF-8: sudo apt install -y locales && sudo locale-gen en_US.UTF-8"
+    run grep -c "tool:sudo" "$TRACE"
+    assert_output "0"
+    _run_setup_tty
+    assert_success
+    assert_output --partial "en_US.UTF-8: sudo apt install -y locales && sudo locale-gen en_US.UTF-8"
+    grep -q "tool:sudo locale-gen en_US.UTF-8" "$TRACE"
+}
+
+@test "#2665 AC-2: backing up the distro's own ~/.bashrc is no warning, an edited one is" {
+    [ -f /etc/skel/.bashrc ] || skip "no /etc/skel/.bashrc"
+    _provisioned_pc
+    local t
+    for t in realpath mv; do ln -s "$(PATH=/usr/bin:/bin command -v "$t")" "$BIN/$t"; done
+    cp "$_REAL/bash/setup.sh" "$_REAL/bash/main.bash" "$_REAL/bash/profile.bash" "$ROOT/bash/"
+    cp /etc/skel/.bashrc "$HOME/.bashrc"
+    export DOTFILES_SETUP_CHOICE=3
+    _run_setup
+    assert_success
+    assert_output --partial "모두 정상"
+    cmp /etc/skel/.bashrc "$HOME/.bashrc.original"
+    rm "$HOME/.bashrc" "$HOME/.bashrc.original"
+    echo "# mine" >"$HOME/.bashrc"
+    _run_setup
+    assert_success
+    assert_output --partial "⚠️  backed up: $HOME/.bashrc"
 }
 
 @test "#2652 AC-4: on a TTY with nothing missing sudo is never called" {

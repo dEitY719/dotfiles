@@ -74,6 +74,18 @@ warn_for() {
     refute_output --partial "placeholder"
 }
 
+@test "#2665 AC-2: unset e-mails and placeholders are no warning on external, placeholders still are on internal" {
+    cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/env/internal.local.example" \
+        "$_BATS_REAL_DOTFILES_ROOT/shell-common/env/claude.local.example" "$ENV_DIR/"
+    run bash --noprofile --norc -c "cd '$FX/shell-common' && . './setup.sh' && copy_local_files external" </dev/null
+    assert_success
+    assert_output --partial "still has placeholder values"
+    assert_output --partial "Claude account e-mails not set"
+    refute_output --partial "⚠️"
+    warn_for "$ENV_DIR/internal.local.sh" internal
+    assert_output --partial "⚠️"
+}
+
 @test "only the unchanged variables are listed" {
     cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/env/internal.local.example" "$ENV_DIR/internal.local.sh"
     sed -i -e 's/ghes\.example\.invalid/ghes.corp-fake.test/' "$ENV_DIR/internal.local.sh"
