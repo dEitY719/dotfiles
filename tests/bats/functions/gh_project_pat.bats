@@ -18,6 +18,9 @@ case "$*" in
     "api --hostname "*" user") echo '{"login":"me"}' ;;
     "api --hostname "*"user/repos"*"page=1")
         echo '[{"name":"a-skills","full_name":"me/a-skills","private":true},{"name":"misc","full_name":"me/misc","private":false},{"name":"b-skills","full_name":"me/b-skills","private":false}]' ;;
+    *"/contents/.github/workflows/project-board-sync.yml")
+        case "$*" in *me/misc/*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;; *) echo '{}' ;; esac ;;
+    *"/actions/secrets/PROJECT_BOARD_PAT") echo '{"updated_at":"2026-12-28T00:00:00Z"}' ;;
     "secret list --repo me/a-skills"*) echo '[{"name":"PROJECT_BOARD_PAT"}]' ;;
     "secret list --repo me/b-skills"*) echo '[]' ;;
     "secret set"*) exit 0 ;;
@@ -128,6 +131,19 @@ _run() {
     assert_output --partial "rc=1"
     run grep -c "secret set" "$GH_LOG"
     assert_output "0"
+}
+
+@test "set --apply --from-env writes without a TTY and shows updated_at (bash + zsh)" {
+    for sh in bash zsh; do
+        : >"$GH_LOG"
+        _run "$sh" 'export MY_PAT=ghp_FAKE; gh_project_pat set --host github.com --from-env MY_PAT --apply; echo "rc=$?"'
+        assert_output --partial "PAT 유효 (login: me)"
+        assert_output --partial "me/b-skills (secret 기록됨, updated_at: 2026-12-28T00:00:00Z)"
+        assert_output --partial "rc=0"
+        refute_output --partial "ghp_FAKE"
+        run grep -c "secret set PROJECT_BOARD_PAT" "$GH_LOG"
+        assert_output "2"
+    done
 }
 
 @test "status counts present and missing, exit 1" {

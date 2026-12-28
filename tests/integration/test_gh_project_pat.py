@@ -26,7 +26,8 @@ args = sys.argv[1:]
 stdin = "" if sys.stdin.isatty() else sys.stdin.read()
 with open(os.path.join(d, "calls.jsonl"), "a") as f:
     f.write(json.dumps({"argv": args, "host": os.environ.get("GH_HOST"),
-                        "stdin": stdin, "env": sorted(os.environ.values())}) + "\n")
+                        "stdin": stdin, "gh_token": os.environ.get("GH_TOKEN"),
+                        "ghe_token": os.environ.get("GH_ENTERPRISE_TOKEN"), "env": sorted(os.environ.values())}) + "\n")
 def fixture(name):
     p = os.path.join(d, name)
     if os.path.exists(p):
@@ -34,7 +35,15 @@ def fixture(name):
     sys.stderr.write("HTTP 404: Not Found (" + name + ")\n"); sys.exit(1)
 if args[:2] == ["api", "--hostname"]:
     path = args[3]
+    if path in os.environ.get("STUB_API_500", "").split(","):
+        sys.stderr.write("gh: Server Error (HTTP 500)\n"); sys.exit(1)
+    # As real gh: github.com reads GH_TOKEN, a GHES host reads GH_ENTERPRISE_TOKEN.
+    token = os.environ.get("GH_TOKEN" if args[2] == "github.com" else "GH_ENTERPRISE_TOKEN")
+    if path == "user" and token and token == os.environ.get("STUB_BAD_PAT"):
+        sys.stderr.write("gh: Bad credentials (HTTP 401) " + token + "\n"); sys.exit(1)
     fixture("api_" + path.replace("/", "_").replace("?", "_").replace("&", "_").replace("=", "_"))
+if args[:2] == ["auth", "token"]:
+    fixture("auth_token")
 if args[:2] == ["secret", "set"]:
     repo = args[args.index("--repo") + 1]
     if repo in os.environ.get("STUB_FAIL_REPOS", "").split(","):
@@ -68,7 +77,17 @@ def stub(tmp_path, monkeypatch):
     gh.chmod(gh.stat().st_mode | stat.S_IEXEC)
     monkeypatch.setenv("PATH", f"{bindir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("STUB_DIR", str(tmp_path))
-    monkeypatch.delenv("STUB_FAIL_REPOS", raising=False)
+    for var in (
+        "STUB_FAIL_REPOS",
+        "STUB_BAD_PAT",
+        "STUB_API_500",
+        "GH_PROJECT_PAT",
+        "GH_TOKEN",
+        "GITHUB_TOKEN",
+        "GH_ENTERPRISE_TOKEN",
+        "GITHUB_ENTERPRISE_TOKEN",
+    ):
+        monkeypatch.delenv(var, raising=False)
     return tmp_path
 
 
@@ -88,8 +107,17 @@ def secret_set_calls(stub_dir: Path):
     return [c for c in calls(stub_dir) if c["argv"][:2] == ["secret", "set"]]
 
 
-def repo(name, owner="me", private=False):
-    return {"name": name, "full_name": f"{owner}/{name}", "private": private}
+def pat_check_calls(stub_dir: Path):
+    return [c for c in calls(stub_dir) if c["argv"][0] == "api" and c["argv"][-1] == "user" and c["gh_token"]]
+
+
+def repo(name, owner="me", private=False, archived=False):
+    return {"name": name, "full_name": f"{owner}/{name}", "private": private, "archived": archived}
+
+
+def with_workflow(stub_dir: Path, *full_names):
+    for name in full_names:
+        api_fixture(stub_dir, f"repos/{name}/contents/.github/workflows/project-board-sync.yml", {})
 
 
 def user_repos_path(page):
@@ -118,7 +146,7 @@ class TestPlan:
         api_fixture(me, user_repos_path(2), page2)
         monkeypatch.setattr(mod, "read_pat", no_pat_prompt)
 
-        rc = mod.main(["set", "--host", "ghe.example.com"])
+        rc = mod.main(["set", "--host", "ghe.example.com", "--repo-pattern", "*-skills"])
 
         out = capsys.readouterr().out
         recs = records(out)
@@ -148,6 +176,7 @@ class TestPlan:
             "orgs/acme/repos?type=all&per_page=100&page=1",
             [repo("x-skills", "acme", private=True), repo("y", "acme")],
         )
+        with_workflow(me, "acme/x-skills")
         rc = mod.main(["set", "--host", "github.com", "--owner", "acme"])
         recs = records(capsys.readouterr().out)
         assert rc == 0
@@ -159,6 +188,44 @@ class TestPlan:
         recs = records(capsys.readouterr().out)
         assert rc == 0
         assert [r[1] for r in recs if r[0] == "target"] == ["me/tool-x"]
+
+    def test_default_targets_are_repos_with_the_workflow(self, mod, me, capsys):
+        api_fixture(
+            me, user_repos_path(1), [repo("dotfiles"), repo("x-skills"), repo("a-skills"), repo("old", archived=True)]
+        )
+        with_workflow(me, "me/dotfiles", "me/a-skills", "me/old")
+        rc = mod.main(["set", "--host", "github.com"])
+        recs = records(capsys.readouterr().out)
+        assert rc == 0
+        assert [r[1] for r in recs if r[0] == "target"] == ["me/a-skills", "me/dotfiles"]
+        probes = [c["argv"][-1] for c in calls(me) if "/contents/" in c["argv"][-1]]
+        assert len(probes) == 3  # one per non-archived repo
+
+    def test_probe_error_is_not_read_as_absent(self, mod, me, capsys, monkeypatch):
+        api_fixture(me, user_repos_path(1), [repo("a"), repo("dotfiles")])
+        with_workflow(me, "me/a")
+        monkeypatch.setenv("STUB_API_500", "repos/me/dotfiles/contents/.github/workflows/project-board-sync.yml")
+        assert mod.main(["set", "--host", "github.com"]) == 1
+        recs = records(capsys.readouterr().out)
+        assert recs[0][0] == "error" and "me/dotfiles" in recs[0][1]
+        assert not any(r[0] == "target" for r in recs)
+
+    def test_pattern_skips_the_probe(self, mod, me, capsys):
+        api_fixture(me, user_repos_path(1), [repo("a-skills")])
+        assert mod.main(["set", "--host", "github.com", "--repo-pattern", "*"]) == 0
+        assert not any("/contents/" in c["argv"][-1] for c in calls(me))
+
+    @pytest.mark.parametrize(
+        "flags, record",
+        [
+            (["--from-env"], ["from_env", "GH_PROJECT_PAT"]),
+            (["--from-env", "MY_PAT"], ["from_env", "MY_PAT"]),
+            (["--from-gh-auth"], ["from_gh_auth", "yes"]),
+        ],
+    )
+    def test_pat_source_is_handed_to_the_shell(self, mod, me, capsys, flags, record):
+        assert mod.main(["set", "--host", "github.com", *flags, "--repo", "me/a"]) == 0
+        assert record in records(capsys.readouterr().out)
 
     def test_apply_mode_reported(self, mod, me, capsys):
         rc = mod.main(["set", "--host", "github.com", "--repo", "me/a", "--apply"])
@@ -177,6 +244,10 @@ class TestPlan:
             ["set", "--host", "github.com", "--bogus"],
             ["set", "--host", "github.com", "--token", "x"],
             ["status", "--host", "github.com", "--apply"],
+            ["status", "--host", "github.com", "--from-env"],
+            ["set", "--host", "github.com", "--repo", "me/a", "--from-env", "--from-gh-auth"],
+            ["set", "--host", "github.com", "--repo", "me/a", "--from-env", ""],
+            ["set", "--host", "github.com", "--repo", "me/a", "--from-env", "not-a-name"],
         ],
     )
     def test_bad_input_exits_2(self, mod, me, capsys, argv):
@@ -198,6 +269,10 @@ class TestPlan:
 
 
 class TestApply:
+    @pytest.fixture(autouse=True)
+    def _login(self, stub):
+        api_fixture(stub, "user", {"login": "me"})
+
     def test_pat_goes_to_stdin_only(self, mod, stub, capsys, monkeypatch):
         monkeypatch.setattr(mod, "require_tty", lambda: None)
         prompts = []
@@ -217,13 +292,78 @@ class TestApply:
         assert all(c["host"] == "ghe.example.com" for c in sets)
         for c in calls(stub):
             assert PAT not in " ".join(c["argv"])
-            assert not any(PAT in v for v in c["env"])
+            if c["argv"][-1] != "user":  # the validity check is the one call that gets it as env
+                assert not any(PAT in v for v in c["env"])
         assert PAT not in out.out + out.err
         assert PAT not in os.environ.values()
         assert ["set_summary", "2", "0"] in records(out.out)
         assert not any(
             PAT in p.read_text(errors="ignore") for p in stub.iterdir() if p.is_file() and p.name != "calls.jsonl"
         )
+
+    @pytest.mark.parametrize("host", ["github.com", "ghe.example.com"])
+    def test_rejected_pat_writes_nothing(self, mod, stub, capsys, monkeypatch, host):
+        monkeypatch.setenv("GH_PROJECT_PAT", PAT)
+        monkeypatch.setenv("STUB_BAD_PAT", PAT)
+        assert mod.main(["apply", "--host", host, "--from-env", "--repo", "me/a", "--repo", "me/b"]) == 1
+        out = capsys.readouterr()
+        assert records(out.out)[0][0] == "error"
+        assert "401" in out.out
+        assert PAT not in out.out + out.err
+        assert secret_set_calls(stub) == []
+
+    def test_from_env_needs_no_tty_and_checks_once_before_writing(self, mod, stub, capsys, monkeypatch):
+        def no_tty():
+            raise mod.RunError("no tty")
+
+        monkeypatch.setattr(mod, "require_tty", no_tty)
+        monkeypatch.setattr(mod, "read_pat", no_pat_prompt)
+        monkeypatch.setenv("MY_PAT", PAT + "\n")
+        api_fixture(stub, "repos/me/a/actions/secrets/PROJECT_BOARD_PAT", {"updated_at": "2026-12-28T00:00:00Z"})
+
+        rc = mod.main(["apply", "--host", "github.com", "--from-env", "MY_PAT", "--repo", "me/a", "--repo", "me/b"])
+
+        out = capsys.readouterr()
+        recs = records(out.out)
+        assert rc == 0
+        assert len(pat_check_calls(stub)) == 1
+        assert calls(stub)[0] == pat_check_calls(stub)[0]
+        assert calls(stub)[0]["gh_token"] == calls(stub)[0]["ghe_token"] == PAT
+        assert [c["stdin"] for c in secret_set_calls(stub)] == [PAT, PAT]
+        assert ["pat_login", "me"] in recs
+        assert ["result", "me/a", "ok", "2026-12-28T00:00:00Z"] in recs
+        assert ["result", "me/b", "ok", "-"] in recs
+        assert not any(r[0] == "warning" for r in recs)
+        assert PAT not in out.out + out.err
+
+    @pytest.mark.parametrize("value", [None, " "])
+    def test_from_env_unset_falls_back_to_the_prompt(self, mod, stub, capsys, monkeypatch, value):
+        if value is not None:
+            monkeypatch.setenv("GH_PROJECT_PAT", value)
+        monkeypatch.setattr(mod, "require_tty", lambda: None)
+        monkeypatch.setattr(mod, "read_pat", lambda: PAT)
+        assert mod.main(["apply", "--host", "github.com", "--from-env", "--repo", "me/a"]) == 0
+        assert records(capsys.readouterr().out)[0][0] == "warning"
+        assert [c["stdin"] for c in secret_set_calls(stub)] == [PAT]
+
+    def test_login_other_than_owner_warns_but_writes(self, mod, stub, capsys, monkeypatch):
+        monkeypatch.setenv("GH_PROJECT_PAT", PAT)
+        assert mod.main(["apply", "--host", "github.com", "--from-env", "--repo", "acme/a"]) == 0
+        warnings = [r[1] for r in records(capsys.readouterr().out) if r[0] == "warning"]
+        assert len(warnings) == 1
+        assert "me" in warnings[0] and "acme" in warnings[0]
+        assert len(secret_set_calls(stub)) == 1
+
+    def test_from_gh_auth_uses_the_login_token(self, mod, stub, capsys, monkeypatch):
+        monkeypatch.setattr(mod, "read_pat", no_pat_prompt)
+        (stub / "auth_token").write_text("gho_FAKE\n")
+        assert mod.main(["apply", "--host", "github.com", "--from-gh-auth", "--repo", "me/a"]) == 0
+        assert [c["stdin"] for c in secret_set_calls(stub)] == ["gho_FAKE"]
+        assert "gho_FAKE" not in capsys.readouterr().out
+
+    def test_from_gh_auth_without_login_exits_1(self, mod, stub, capsys):
+        assert mod.main(["apply", "--host", "github.com", "--from-gh-auth", "--repo", "me/a"]) == 1
+        assert secret_set_calls(stub) == []
 
     def test_mid_failure_continues_and_exits_1(self, mod, stub, capsys, monkeypatch):
         monkeypatch.setattr(mod, "require_tty", lambda: None)
