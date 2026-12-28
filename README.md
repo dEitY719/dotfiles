@@ -143,7 +143,7 @@ The setup script creates `.local.sh` files based on your environment:
 
 - **Public PC**: No company-specific settings
 - **Internal Company PC**: Uses system CA bundle (Option 2)
-- **External Company PC**: Uses custom certificate (Option 1)
+- **External Company PC**: Uses custom certificate (Option 1); filled in for you when exactly one `.crt` is installed in `/usr/local/share/ca-certificates/`
 
 These files are in `.gitignore` and won't be committed to the repository.
 

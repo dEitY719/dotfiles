@@ -266,6 +266,24 @@ _assert_tracked_rc_clean() {
     refute_output --partial "| bash"
 }
 
+@test "#2664 AC-4: an UnknownIssuer failure points at the CA settings" {
+    _part2_stubs 'echo "cause: invalid peer certificate: UnknownIssuer" >&2; exit 1'
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "cause: invalid peer certificate: UnknownIssuer"
+    assert_output --partial "shell-common/env/security.local.sh"
+    assert_output --partial "UV_NATIVE_TLS=1"
+    refute_output --partial "network or proxy"
+}
+
+@test "#2664: any other install failure keeps the network hint" {
+    _part2_stubs 'exit 1'
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "network or proxy"
+    refute_output --partial "security.local.sh"
+}
+
 @test "install: lines appended through rc symlinks are reverted, with a warning" {
     _part2_stubs
     _tracked_rc_links

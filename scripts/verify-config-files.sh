@@ -28,8 +28,23 @@ fi
 
 ux_header "Verify config files (#594)"
 
+# external/public: each enabled account has its own settings.json (#2664). Not
+# there yet on a PC with unmigrated ~/.claude data, so a missing one only warns.
+_account_targets() (
+    set +u
+    SHELL_COMMON="$DOTFILES_ROOT/shell-common"
+    . "$SHELL_COMMON/util/setup_mode_read.sh"
+    case "$(_dotfiles_setup_mode)" in external | public) ;; *) return 0 ;; esac
+    . "$SHELL_COMMON/env/claude.sh"
+    . "$SHELL_COMMON/tools/custom/lib/claude_accounts_auth.sh"
+    for _acct in $(_claude_resolve_account --list); do
+        printf 'account %s/settings.json\n' "$(_claude_resolve_account "$_acct")"
+    done
+)
+
 # Targets: (kind, path)
 #   kind=json     — full JSON parse + byte scan
+#   kind=account  — same as json, plus a warning when the file is missing
 #   kind=bytes    — byte scan only (TOML/XML 등)
 #   kind=tokenchk — JSON parse + placeholder token warning (settings.local.json)
 _FILES="
@@ -40,6 +55,7 @@ bytes   $HOME/.cargo/config.toml
 bytes   $HOME/.bunfig.toml
 bytes   $HOME/.nuget/NuGet/NuGet.Config
 bytes   $HOME/.config/herdr/config.toml
+$(_account_targets)
 "
 
 # Detect helpers
@@ -96,12 +112,15 @@ while read -r _kind _path; do
             ux_warning "Dangling symlink: $_path → $(readlink "$_path")"
             ux_info "→ Re-run ./setup.sh or restore the symlink target."
             _fail=1
+        elif [ "$_kind" = account ]; then
+            ux_warning "Missing account settings: $_path"
+            ux_info "→ Re-run ./setup.sh (existing ~/.claude data: claude-accounts migrate first)."
         fi
         continue
     fi
 
     case "$_kind" in
-    json | tokenchk)
+    json | account | tokenchk)
         if ! _parse_json "$_path"; then
             ux_error "Invalid JSON: $_path"
             _fail=1

@@ -91,6 +91,78 @@ run_setup_fn() {
     grep -q '^SSL_CERT_FILE="/usr/share/ca-certificates/' "$ENV_DIR/security.local.sh"
 }
 
+# --- #2664: external setup fills in the one installed CA --------------------
+
+_install_ca() { # _install_ca <name>...: fake certificates in the CA dir
+    mkdir -p "$DOTFILES_LOCAL_CA_DIR"
+    local n
+    for n in "$@"; do echo fake >"$DOTFILES_LOCAL_CA_DIR/$n"; done
+}
+
+@test "#2664 AC-1: external fills in the only installed CA, turns on native TLS, and keeps both on a re-run" {
+    _install_ca corp-fake.crt
+    local ca="$DOTFILES_LOCAL_CA_DIR/corp-fake.crt"
+    run_setup_fn _pre_external
+    assert_success
+    assert_output --partial "$ca"
+    refute_output --partial "security.local.sh still has placeholder values"
+    grep -qx "CA_CERT=\"$ca\"" "$ENV_DIR/security.local.sh"
+    grep -qx "SSL_CERT_FILE=\"$ca\"" "$ENV_DIR/security.local.sh"
+    grep -qx "export UV_NATIVE_TLS=1" "$ENV_DIR/security.local.sh"
+    # What a consumer gets, not only what the file says.
+    run env -u SSL_CERT_FILE -u UV_NATIVE_TLS sh -c '. "$1"; echo "$SSL_CERT_FILE $NODE_EXTRA_CA_CERTS $UV_NATIVE_TLS"' _ "$ENV_DIR/security.local.sh"
+    assert_output "$ca $ca 1"
+
+    cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
+    _install_ca second.crt # a later certificate must not undo the choice either
+    run_setup_fn _pre_external
+    assert_success
+    cmp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
+}
+
+@test "#2664 AC-1: a kept local file without the uv line gets it added" {
+    _install_ca corp-fake.crt
+    grep -v UV_NATIVE_TLS "$ENV_DIR/security.local.example" >"$ENV_DIR/security.local.sh"
+    run_setup_fn _pre_external
+    assert_success
+    [ "$(grep -cx "export UV_NATIVE_TLS=1" "$ENV_DIR/security.local.sh")" = 1 ]
+}
+
+@test "#2664 AC-2: no CA, several CAs or an unsafe file name keep the placeholder and the warning" {
+    local names
+    for names in "" "a.crt b.crt" 'a$(id).crt'; do
+        rm -rf "$DOTFILES_LOCAL_CA_DIR" "$ENV_DIR/security.local.sh"
+        # shellcheck disable=SC2086  # word list
+        [ -z "$names" ] || _install_ca $names
+        run_setup_fn setup_local_files external
+        assert_success
+        assert_output --partial "security.local.sh still has placeholder values"
+        grep -q '^CA_CERT=".*/example-ca.crt"' "$ENV_DIR/security.local.sh"
+        grep -q '^SSL_CERT_FILE=".*/example-ca.crt"' "$ENV_DIR/security.local.sh"
+        grep -q '^#export UV_NATIVE_TLS=1' "$ENV_DIR/security.local.sh"
+    done
+}
+
+@test "#2664 AC-2: a value the user filled in is never replaced" {
+    _install_ca corp-fake.crt
+    local var
+    for var in CA_CERT SSL_CERT_FILE; do
+        sed "s|^#*$var=\"/usr/local/.*|$var=\"/usr/local/share/ca-certificates/mine.crt\"|" \
+            "$ENV_DIR/security.local.example" >"$ENV_DIR/security.local.sh"
+        run_setup_fn setup_local_files external
+        assert_success
+        grep -qx "$var=\"/usr/local/share/ca-certificates/mine.crt\"" "$ENV_DIR/security.local.sh"
+        ! grep -q "corp-fake" "$ENV_DIR/security.local.sh" || fail "$var: filled in over a user value"
+    done
+}
+
+@test "#2664: internal setup never fills in the installed CA" {
+    _install_ca corp-fake.crt
+    run_setup_fn setup_local_files internal
+    assert_success
+    ! grep -q "corp-fake" "$ENV_DIR/security.local.sh"
+}
+
 @test "tracked env templates carry only placeholder hosts" {
     run grep -E '^export (http_proxy|https_proxy)=' \
         "$_BATS_REAL_DOTFILES_ROOT/shell-common/env/proxy.local.example"

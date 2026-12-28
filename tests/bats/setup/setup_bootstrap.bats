@@ -678,6 +678,17 @@ global-packages ("
     grep -qx "probe-found" "$TRACE"
 }
 
+@test "#2664 AC-3: the hermes step gets the PC's CA settings, the steps after it do not" {
+    printf 'export SSL_CERT_FILE=/opt/fake-ca.crt\nexport UV_NATIVE_TLS=1\n' >"$ROOT/shell-common/env/security.local.sh"
+    unset DOTFILES_SKIP_LOCAL_ENV SSL_CERT_FILE
+    _stub "$ROOT/hermes/setup.sh" 'echo "hermes-ca=$SSL_CERT_FILE tls=$UV_NATIVE_TLS" >>"$TRACE"'
+    _stub "$ROOT/agy/setup.sh" 'echo "agy-ca=[$SSL_CERT_FILE]" >>"$TRACE"'
+    _run_extras
+    assert_success
+    grep -qx "hermes-ca=/opt/fake-ca.crt tls=1" "$TRACE"
+    grep -qxF "agy-ca=[]" "$TRACE"
+}
+
 @test "#2656 AC-3: setup-extras.sh without a saved mode runs no step and points at setup.sh" {
     unset DOTFILES_SETUP_MODE
     local mode

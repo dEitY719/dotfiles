@@ -51,8 +51,8 @@ main() {
 
     step_run obsidian optional ./obsidian/setup.sh # Obsidian CLI wrapper (#1023)
     step_run herdr optional ./herdr/setup.sh
-    step_run hermes optional ./hermes/setup.sh # 1회 복사 (#1373)
-    step_run agy optional ./agy/setup.sh       # Antigravity CLI 확인 (#1180)
+    step_run hermes optional _setup_with_network ./hermes/setup.sh # 1회 복사 (#1373), CA 적용 (#2664)
+    step_run agy optional ./agy/setup.sh                           # Antigravity CLI 확인 (#1180)
     step_run vscode-extensions optional ./vscode-extensions/setup.sh
     # .vscode/base.json → live VS Code settings (#586); a no-op without VS Code.
     step_run vscode-settings optional ./.vscode/sync-push.sh
