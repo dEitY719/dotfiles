@@ -828,6 +828,24 @@ _run_gwt_standalone() {
     done
 }
 
+@test "standalone: an inherited CLAUDE_ENABLED_ACCOUNTS skips env/claude.sh (#2641)" {
+    _setup_fake_claude
+    _run_gwt_standalone bash "export CLAUDE_ENABLED_ACCOUNTS=work CLAUDE_DOC_GENERATOR=keep
+        gwt spawn --launch --user work --wt-name inherit 2>&1; echo DOC=\$CLAUDE_DOC_GENERATOR"
+    assert_success
+    assert_output --partial "FAKE_CLAUDE dir=$HOME/.claude-work"
+    assert_output --partial "DOC=keep"
+}
+
+@test "standalone: internal (single-account) mode launches with ~/.claude (#2641)" {
+    _setup_fake_claude
+    mkdir -p "$HOME/.claude"
+    printf 'internal\n' >"$HOME/.dotfiles-setup-mode"
+    _run_gwt_standalone bash "gwt spawn --launch --wt-name single 2>&1"
+    assert_success
+    assert_output --partial "FAKE_CLAUDE dir=$HOME/.claude args="
+}
+
 @test "standalone: --launch with no yolo command fails before the worktree exists" {
     _run_gwt_standalone bash "gwt spawn --launch --ai cursor --wt-name noyolo 2>&1"
     assert_failure
