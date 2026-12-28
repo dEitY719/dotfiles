@@ -170,8 +170,28 @@ teardown() {
     assert_failure
 }
 
-# gh stub: PR #7 (merged) for wt/pr/1 exists only in repo <where>:
-# "origin" (GH_HOST=github.com --repo acme/app) or "default" (no --repo).
+@test "merge check: content that exists only in a merge commit is unmerged (#2650)" {
+    local _wt
+    _wt=$(_add_worktree evil)
+    (
+        cd "$_wt"
+        echo work >work.txt && git add work.txt && git commit -q -m work
+        cd "$MAIN_REPO"
+        echo other >other.txt && git add other.txt && git commit -q -m other
+        cd "$_wt"
+        git merge -q --no-commit main
+        echo extra >extra.txt && git add extra.txt && git commit -q -m "merge main"
+        cd "$MAIN_REPO"
+        git cherry-pick wt/evil/1~1 >/dev/null
+    )
+    run_in_bash "cd '$MAIN_REPO' && _gwt_no_unmerged_content main wt/evil/1"
+    assert_failure 1
+}
+
+# gh stub: PR #7 (merged) for wt/pr/1 exists only in repo <where>: "origin"
+# (GH_HOST=github.com --repo acme/app) or "default" (no --repo). "both" adds an
+# open PR #8 of the same branch name in the default repo. A batch query of a
+# repo without the PR fails, as with no auth.
 _install_gh_pr_stub() {
     local _bin="$TEST_TEMP_HOME/mock-bin"
     mkdir -p "$_bin"
@@ -189,7 +209,12 @@ case "$*" in
         else
             printf '[]\n'
         fi ;;
-    "pr list "*) [ "$asked" != "$MOCK_GH_PR_IN" ] || printf 'wt/pr/1 MERGED 7\n' ;;
+    "pr list "*)
+        case "$MOCK_GH_PR_IN:$asked" in
+            origin:origin | default:default | both:origin) printf 'wt/pr/1 MERGED 7\n' ;;
+            both:default) printf 'wt/pr/1 OPEN 8\n' ;;
+            *) exit 1 ;;
+        esac ;;
     *) printf 'Unhandled gh invocation: %s\n' "$*" >&2; exit 1 ;;
 esac
 GH_EOF
@@ -214,6 +239,14 @@ GH_EOF
     run_in_bash "cd '$MAIN_REPO' && gwt ls --remote"
     assert_success
     assert_output --partial "pr-merged"
+}
+
+@test "ls --remote: origin's PR wins over a same-name PR in gh's default repo (#2650)" {
+    _install_gh_pr_stub both
+    run_in_bash "cd '$MAIN_REPO' && gwt ls --remote"
+    assert_success
+    assert_output --partial "pr-merged"
+    refute_output --partial "pr-open"
 }
 
 @test "ls --remote: resolves an insteadOf shorthand origin URL (#2650)" {
