@@ -184,6 +184,7 @@ main() {
     _setup_claude_next_steps
 
     _setup_phase 3 "사전 조건 확인"
+    _setup_install_apt_prereqs # not a step_run: sudo must be able to prompt (#2652)
     step_run "사전 조건" "$SETUP_GATE_LEVEL" _setup_prereq_check
 
     _setup_phase 4 "인증과 키 확인"
@@ -195,7 +196,7 @@ main() {
     source "${DOTFILES_DIR}/shell-common/lib/dotfiles_bats_submodules.sh"
     step_run "bats submodule" optional dotfiles_ensure_bats_submodules "$DOTFILES_DIR"
     step_run bash critical ./bash/setup.sh
-    step_run zsh critical ./zsh/setup.sh
+    step_run zsh critical bash ./zsh/setup.sh # its #!/bin/zsh may not exist yet (#2652)
     step_run git critical ./git/setup.sh
     # symlinks.conf SSOT (#2139); before herdr, which reads its live config (#1855).
     step_run symlinks optional ./shell-common/tools/custom/symlink-manager.sh init

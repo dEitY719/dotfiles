@@ -11,7 +11,7 @@ setup 체인에 편입한다.
 - **멱등**: 재실행해도 수렴 후에는 아무것도 바꾸지 않는다. 먼저 상태를 확인한다
   (파일 존재, 링크 대상 일치 등).
 - **단계 결과 3구분 (#2343 F-9)**: 단계마다 수준을 하나 고른다.
-  - **critical(필수)**: 즉시 중단하고 해결 명령을 출력한다(zsh 없음, Claude Code
+  - **critical(필수)**: 즉시 중단하고 해결 명령을 출력한다(zsh 설치 실패, Claude Code
     설치 실패, `gh` 미인증 — public PC 기준).
   - **optional(선택)**: 사용자가 쓰지 않는 도구면 조용히 건너뛴다(예: VS Code, OpenCode,
     Hermes 초기 설정). 서브스크립트는 `ux_info` 로 알리고, 요약 모드에도 한 줄 보일
@@ -28,6 +28,12 @@ setup 체인에 편입한다.
   플러그인 복원은 모든 모드에서 notice 이고, internal 은 플러그인을 설치하지 않고
   `restore.sh --check` 만 한다(`~/.claude/settings.json` 을 gateway-cli 가 소유).
   캡처된 단계는 프롬프트와 sudo 를 쓰지 않는다 — sudo 명령은 출력만 한다.
+- **apt 사전 조건은 캡처 밖에서 자동 설치 (#2652)**: `setup.sh` 는 3단계 검사 직전에
+  `_setup_install_apt_prereqs` 를 `step_run` 없이 직접 호출해, 빠진 `pkg` 행(`zsh`,
+  `jq`, `gh`, `socat`)을 `sudo apt-get` 으로 설치한다. 모든 모드에 적용하고, 빠진
+  패키지가 없으면 sudo 를 부르지 않는다. TTY 나 `apt-get` 이 없거나 설치에 실패하면
+  이어지는 검사 단계가 명령을 출력한다. locale, `gh auth login`, age 키는 수동이다.
+  `zsh` 스텝은 `zsh` 가 없어도 돌도록 `bash ./zsh/setup.sh` 로 실행한다.
 - **양쪽 모드 반영**: `~/.dotfiles-setup-mode` 를 확인한다. internal PC 는 단일
   계정이며 `~/.claude/settings.json` 을 gateway-cli 가 소유한다
   (`claude/setup.sh` internal 분기는 `_claude_account_setup_one` 을 타지 않는다).
