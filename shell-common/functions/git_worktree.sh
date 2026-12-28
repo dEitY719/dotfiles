@@ -176,19 +176,49 @@ _gwt_signal_ahead() {
     git rev-list --count "$_main_ref..$_branch" 2>/dev/null
 }
 
-# Batch-fetch open/closed/merged PR states for the current repo. Echoes one
-# line per PR: "<branch> <state>". Caller looks up by branch name. Single
-# network call regardless of worktree count — see issue #285 §D.
+# Run `gh <args>` against origin's own repo. Without --repo, gh picks a repo
+# by itself and may choose another remote (#2650). Returns 1 when origin is not
+# a known GitHub remote.
+_gwt_gh_origin() {
+    local _lib="${SHELL_COMMON:-$HOME/dotfiles/shell-common}/lib/gh_host.sh"
+    local _url _host _repo
+    # shellcheck source=/dev/null
+    command -v _gh_host_from_url >/dev/null 2>&1 || { [ -r "$_lib" ] && . "$_lib"; }
+    _url="$(git config --get remote.origin.url)" || return 1
+    _host="$(_gh_host_from_url "$_url" 2>/dev/null)" || return 1
+    _repo="$(_gh_parse_owner_repo_url "$_url" 2>/dev/null)" || return 1
+    GH_HOST="$_host" gh "$@" --repo "$_repo" 2>/dev/null
+}
+
+# Same, but fall back to gh's default repo when origin has no result: a fork
+# keeps its PRs in the upstream repo.
+_gwt_gh_origin_first() {
+    local _out
+    # Bare `$()`: the naming hook reads a quoted local function as user text.
+    _out=$(_gwt_gh_origin "$@")
+    case "$_out" in
+        "" | "[]") gh "$@" 2>/dev/null ;;
+        *) printf '%s\n' "$_out" ;;
+    esac
+}
+
+# Batch-fetch open/closed/merged PR states. Echoes one line per PR:
+# "<branch> <state> <num>", origin's repo first, then gh's default repo.
+# Caller looks up by branch name and takes the first hit. Two network calls
+# regardless of worktree count — see issue #285 §D.
 _gwt_remote_pr_states() {
     command -v gh >/dev/null 2>&1 || return 1
-    gh pr list --state all --limit 50 \
+    set -- pr list --state all --limit 50 \
         --json headRefName,number,state \
-        --jq '.[] | "\(.headRefName) \(.state) \(.number)"' 2>/dev/null
+        --jq '.[] | "\(.headRefName) \(.state) \(.number)"'
+    _gwt_gh_origin "$@"
+    gh "$@" 2>/dev/null
+    return 0 # one failed query must not discard the other's rows
 }
 
 # Look up <branch> in the PR-state table emitted by _gwt_remote_pr_states.
-# Echoes "<state> <num>" on hit, empty on miss. Newest match wins (gh pr
-# list returns newest first, so the first hit is the freshest PR).
+# Echoes "<state> <num>" on hit, empty on miss. First hit wins: origin's repo
+# before gh's default repo, newest PR first within each (gh pr list order).
 # Args: <branch> <pr_states_text>
 _gwt_pr_lookup() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
@@ -807,12 +837,12 @@ _gwt_status_render() {
         _untracked="(none)"
     fi
 
-    # PR lookup for this branch (one network call). gh may be unavailable.
+    # PR lookup for this branch. gh may be unavailable.
     if [ -n "$_branch" ] && [ "$_branch" != "(detached)" ] \
        && command -v gh >/dev/null 2>&1; then
         local _pr_json _pr_date
-        _pr_json="$(gh pr list --head "$_branch" --state all --limit 1 \
-            --json number,state,mergedAt,closedAt 2>/dev/null)"
+        _pr_json=$(_gwt_gh_origin_first pr list --head "$_branch" --state all --limit 1 \
+            --json number,state,mergedAt,closedAt)
         # Bare `$()` for the same reason as in _gwt_list_status: the
         # pre-commit naming hook flags `"...<localfn>..."` as user-text
         # using snake_case. Variable assignment doesn't need outer quotes.
@@ -1234,7 +1264,7 @@ _gwt_pr_merged_into() {
     local branch="$1" main_ref="$2"
     [ -n "$branch" ] && [ -n "$main_ref" ] || return 1
     command -v gh >/dev/null 2>&1 || return 1
-    # One `gh pr view` invocation, both fields. Two separate calls would
+    # One `gh pr view` query, both fields. Two separate queries would
     # mean two forks + two network round-trips per teardown — wasteful in
     # `gwt teardown --all` where this runs once per worktree (PR #316
     # gemini-code-assist review). `.mergeCommit?.oid // ""` is jq's
@@ -1242,14 +1272,31 @@ _gwt_pr_merged_into() {
     # the optional chain emits "" instead of erroring; the MERGED guard
     # below still rejects non-merged states.
     local pr_info pr_state merge_sha
-    pr_info="$(gh pr view "$branch" \
+    pr_info=$(_gwt_gh_origin_first pr view "$branch" \
         --json state,mergeCommit \
-        --jq '.state + " " + (.mergeCommit?.oid // "")' \
-        2>/dev/null)" || return 1
+        --jq '.state + " " + (.mergeCommit?.oid // "")') || return 1
     pr_state="${pr_info%% *}"
     merge_sha="${pr_info#* }"
     [ "$pr_state" = "MERGED" ] && [ -n "$merge_sha" ] || return 1
     git merge-base --is-ancestor "$merge_sha" "$main_ref" 2>/dev/null
+}
+
+# ============================================================================
+# Internal: 0 when <branch> has no content commit missing from <target>.
+# `git cherry` marks empty commits '+' because they have no patch-id; dropping
+# one loses only its message, so it does not count (#2650). A git error is 1.
+# Usage: _gwt_no_unmerged_content <target> <branch>
+# ============================================================================
+_gwt_no_unmerged_content() {
+    local cherry_list mark sha
+    cherry_list="$(git cherry "$1" "$2" 2>/dev/null)" || return 1
+    while read -r mark sha; do
+        [ "$mark" = "+" ] || continue
+        git diff --quiet --ignore-submodules=none "${sha}^" "$sha" 2>/dev/null || return 1
+    done <<EOF
+$cherry_list
+EOF
+    return 0
 }
 
 # ============================================================================
@@ -1261,7 +1308,7 @@ _gwt_branch_merged() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local branch="$1" target="$2"
     # Rebase merge: every commit is patch-id-equivalent to one already in target.
-    if ! git cherry "$target" "$branch" 2>/dev/null | grep -q '^+'; then
+    if _gwt_no_unmerged_content "$target" "$branch"; then
         return 0
     fi
     # Squash merge (narrow case): target collapsed N commits to 1, so

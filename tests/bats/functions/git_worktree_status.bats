@@ -99,6 +99,133 @@ teardown() {
     assert_output --partial "ahead"
 }
 
+# main gets every content commit of wt/<name>/1 by cherry-pick (rebase merge),
+# surrounded by unrelated commits so the trees differ too.
+_rebase_merge_into_main() {
+    (
+        cd "$MAIN_REPO"
+        echo other >other.txt && git add other.txt && git commit -q -m other
+        git cherry-pick "$1" >/dev/null
+        echo later >later.txt && git add later.txt && git commit -q -m later
+    )
+}
+
+@test "ls: rebase-merged branch ending in an empty commit shows 'merged' (#2650)" {
+    local _wt _work
+    _wt=$(_add_worktree tail)
+    (
+        cd "$_wt"
+        echo work >work.txt && git add work.txt && git commit -q -m work
+        git commit -q --allow-empty -m "trigger CI"
+    )
+    _work=$(git -C "$_wt" rev-parse HEAD~1)
+    _rebase_merge_into_main "$_work"
+
+    run_in_bash "cd '$MAIN_REPO' && gwt ls"
+    assert_success
+    assert_output --partial "merged"
+    refute_output --partial "ahead"
+}
+
+@test "ls: unmerged content before an empty commit still shows 'ahead' (#2650)" {
+    local _wt
+    _wt=$(_add_worktree tail)
+    (
+        cd "$_wt"
+        echo work >work.txt && git add work.txt && git commit -q -m work
+        git commit -q --allow-empty -m "trigger CI"
+    )
+    run_in_bash "cd '$MAIN_REPO' && gwt ls"
+    assert_success
+    assert_output --partial "ahead"
+    refute_output --partial "merged"
+}
+
+@test "merge check: git error is not read as merged (#2650)" {
+    run_in_bash "cd '$MAIN_REPO' && _gwt_no_unmerged_content main no-such-branch"
+    assert_failure 1
+}
+
+@test "merge check: a submodule bump is content even with ignoreSubmodules=all (#2650)" {
+    local _wt
+    _wt=$(_add_worktree gitlink)
+    (
+        cd "$_wt"
+        git update-index --add --cacheinfo "160000,$(git rev-parse HEAD),sub"
+        git commit -q -m "bump sub"
+        git config diff.ignoreSubmodules all
+    )
+    run_in_bash "cd '$MAIN_REPO' && _gwt_no_unmerged_content main wt/gitlink/1"
+    assert_failure 1
+}
+
+# gh stub: PR #7 (merged) for wt/pr/1 exists only in repo <where>:
+# "origin" (GH_HOST=github.com --repo acme/app) or "default" (no --repo).
+_install_gh_pr_stub() {
+    local _bin="$TEST_TEMP_HOME/mock-bin"
+    mkdir -p "$_bin"
+    cat >"$_bin/gh" <<'GH_EOF'
+#!/usr/bin/env bash
+asked=default
+case " $* " in
+    *" --repo acme/app "*) [ "${GH_HOST:-}" = github.com ] && asked=origin || asked=wrong-host ;;
+    *" --repo "*) asked=other ;;
+esac
+case "$1 $2 $*" in
+    "pr list "*--head*)
+        if [ "$asked" = "$MOCK_GH_PR_IN" ]; then
+            printf '[{"number":7,"state":"MERGED","mergedAt":"2026-01-02T00:00:00Z","closedAt":null}]\n'
+        else
+            printf '[]\n'
+        fi ;;
+    "pr list "*) [ "$asked" != "$MOCK_GH_PR_IN" ] || printf 'wt/pr/1 MERGED 7\n' ;;
+    *) printf 'Unhandled gh invocation: %s\n' "$*" >&2; exit 1 ;;
+esac
+GH_EOF
+    chmod +x "$_bin/gh"
+    export PATH="$_bin:$PATH" MOCK_GH_PR_IN="$1"
+
+    local _wt
+    _wt=$(_add_worktree pr)
+    git -C "$MAIN_REPO" remote add origin https://github.com/acme/app.git
+    (cd "$_wt" && echo pr >pr.txt && git add pr.txt && git commit -q -m pr)
+}
+
+@test "ls --remote: finds a PR that exists only in origin's repo (#2650)" {
+    _install_gh_pr_stub origin
+    run_in_bash "cd '$MAIN_REPO' && gwt ls --remote"
+    assert_success
+    assert_output --partial "pr-merged"
+}
+
+@test "ls --remote: falls back to gh's default repo (#2650)" {
+    _install_gh_pr_stub default
+    run_in_bash "cd '$MAIN_REPO' && gwt ls --remote"
+    assert_success
+    assert_output --partial "pr-merged"
+}
+
+@test "status: finds a PR that exists only in origin's repo (#2650)" {
+    _install_gh_pr_stub origin
+    run_in_bash "cd '$MAIN_REPO' && gwt status pr"
+    assert_success
+    assert_output --partial "#7 (MERGED, 2026-01-02)"
+}
+
+@test "status: falls back to gh's default repo (#2650)" {
+    _install_gh_pr_stub default
+    run_in_bash "cd '$MAIN_REPO' && gwt status pr"
+    assert_success
+    assert_output --partial "#7 (MERGED, 2026-01-02)"
+}
+
+@test "zsh: ls --remote finds a PR that exists only in origin's repo (#2650)" {
+    _install_gh_pr_stub origin
+    run_in_zsh "cd '$MAIN_REPO' && gwt ls --remote"
+    assert_success
+    assert_output --partial "pr-merged"
+}
+
 @test "ls: --quick preserves legacy output (no STATE column)" {
     _add_worktree feature >/dev/null
     run_in_bash "cd '$MAIN_REPO' && gwt ls --quick"

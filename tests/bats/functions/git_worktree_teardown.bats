@@ -731,6 +731,59 @@ GH_EOF
     assert_failure
 }
 
+@test "teardown: PR found only in origin's repo is safe without --force (#2650)" {
+    (
+        cd "$WORKTREE"
+        git branch --unset-upstream 2>/dev/null || true
+        echo a > a.txt && git add a.txt && git commit -q -m "a"
+        echo b > b.txt && git add b.txt && git commit -q -m "b"
+        echo c > c.txt && git add c.txt && git commit -q -m "c"
+    )
+    _squash_merge_multi_into_origin_main
+    export MOCK_GH_MERGE_SHA
+    MOCK_GH_MERGE_SHA="$(git -C "$CLONE" rev-parse origin/main)"
+    _progress_origin_main_overlapping a.txt "a-progressed-by-other-pr"
+
+    # origin reads as a github.com URL but still fetches from the local bare repo.
+    git -C "$CLONE" config "url.$ORIGIN.insteadOf" https://github.com/acme/app.git
+    git -C "$CLONE" remote set-url origin https://github.com/acme/app.git
+
+    _install_gh_mock
+    mv "$TEST_TEMP_HOME/mock-bin/gh" "$TEST_TEMP_HOME/mock-bin/gh-any"
+    cat >"$TEST_TEMP_HOME/mock-bin/gh" <<'GH_EOF'
+#!/usr/bin/env bash
+case "${GH_HOST:-} $* " in
+    "github.com "*" --repo acme/app "*) exec gh-any "$@" ;;
+esac
+echo "no pull requests found" >&2
+exit 1
+GH_EOF
+    chmod +x "$TEST_TEMP_HOME/mock-bin/gh"
+
+    run_in_bash "cd '$WORKTREE' && gwt teardown 2>&1"
+    assert_success
+    assert_output --partial "rebase-merged"
+    [ ! -d "$WORKTREE" ]
+}
+
+@test "teardown: rebase-merged branch ending in an empty commit is safe without --force (#2650)" {
+    (
+        cd "$WORKTREE"
+        git branch --unset-upstream 2>/dev/null || true
+        echo contentX > feature.txt && git add feature.txt && git commit -q -m "feat: X"
+        git commit -q --allow-empty -m "trigger CI"
+    )
+    _squash_merge_branch_into_origin_main feature.txt contentX
+    _advance_origin_main
+
+    run_in_bash "cd '$WORKTREE' && gwt teardown 2>&1"
+    assert_success
+    assert_output --partial "rebase-merged"
+    [ ! -d "$WORKTREE" ]
+    run git -C "$CLONE" rev-parse --verify --quiet wt/test/1
+    assert_failure
+}
+
 @test "teardown: PR-merged signal ignored when merge_commit not in main_ref (issue #315)" {
     # Defensive: if gh reports MERGED but the merge_commit is unreachable
     # from origin/main (e.g. a typo SHA, wrong remote, unfetched), the helper
