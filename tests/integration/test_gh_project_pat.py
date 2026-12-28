@@ -190,16 +190,31 @@ class TestPlan:
         assert [r[1] for r in recs if r[0] == "target"] == ["me/tool-x"]
 
     def test_default_targets_are_repos_with_the_workflow(self, mod, me, capsys):
+        blocked = dict(repo("blocked"), disabled=True)
         api_fixture(
-            me, user_repos_path(1), [repo("dotfiles"), repo("x-skills"), repo("a-skills"), repo("old", archived=True)]
+            me,
+            user_repos_path(1),
+            [repo("dotfiles"), repo("x-skills"), repo("a-skills"), repo("old", archived=True), blocked],
         )
-        with_workflow(me, "me/dotfiles", "me/a-skills", "me/old")
+        with_workflow(me, "me/dotfiles", "me/a-skills", "me/old", "me/blocked")
         rc = mod.main(["set", "--host", "github.com"])
         recs = records(capsys.readouterr().out)
         assert rc == 0
         assert [r[1] for r in recs if r[0] == "target"] == ["me/a-skills", "me/dotfiles"]
         probes = [c["argv"][-1] for c in calls(me) if "/contents/" in c["argv"][-1]]
-        assert len(probes) == 3  # one per non-archived repo
+        assert len(probes) == 3  # one per repo that is neither archived nor disabled
+
+    def test_pattern_skips_archived(self, mod, me, capsys):
+        api_fixture(me, user_repos_path(1), [repo("a-skills"), repo("old-skills", archived=True)])
+        assert mod.main(["set", "--host", "github.com", "--repo-pattern", "*-skills"]) == 0
+        recs = records(capsys.readouterr().out)
+        assert [r[1] for r in recs if r[0] == "target"] == ["me/a-skills"]
+
+    @pytest.mark.parametrize("apply", [True, False])
+    def test_unset_from_env_warns_in_the_apply_plan(self, mod, me, capsys, apply):
+        flags = ["--apply"] if apply else []
+        assert mod.main(["set", "--host", "github.com", "--repo", "me/a", "--from-env", *flags]) == 0
+        assert any(r[0] == "warning" for r in records(capsys.readouterr().out)) is apply
 
     def test_probe_error_is_not_read_as_absent(self, mod, me, capsys, monkeypatch):
         api_fixture(me, user_repos_path(1), [repo("a"), repo("dotfiles")])
@@ -248,6 +263,7 @@ class TestPlan:
             ["set", "--host", "github.com", "--repo", "me/a", "--from-env", "--from-gh-auth"],
             ["set", "--host", "github.com", "--repo", "me/a", "--from-env", ""],
             ["set", "--host", "github.com", "--repo", "me/a", "--from-env", "not-a-name"],
+            ["set", "--host", "github.com", "--repo", "me/a", "--from-env", "ghp_abc123"],
         ],
     )
     def test_bad_input_exits_2(self, mod, me, capsys, argv):
@@ -343,7 +359,6 @@ class TestApply:
         monkeypatch.setattr(mod, "require_tty", lambda: None)
         monkeypatch.setattr(mod, "read_pat", lambda: PAT)
         assert mod.main(["apply", "--host", "github.com", "--from-env", "--repo", "me/a"]) == 0
-        assert records(capsys.readouterr().out)[0][0] == "warning"
         assert [c["stdin"] for c in secret_set_calls(stub)] == [PAT]
 
     def test_login_other_than_owner_warns_but_writes(self, mod, stub, capsys, monkeypatch):
