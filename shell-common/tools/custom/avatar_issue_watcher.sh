@@ -4091,7 +4091,7 @@ _iw_usage() {
     ux_bullet_sub "  last line exit=<rc>; newest ${_IW_RUN_LOGS_KEEP} logs kept; waits (up to ~30s) for the herdr"
     ux_bullet_sub "  tab or the child's end: failed -> exit 1 (its last error line is printed),"
     ux_bullet_sub "  skipped -> the 'Not dispatched' reason, exit ${_IW_RC_NOT_DISPATCHED}; the account is checked before detaching:"
-    ux_bullet_sub "  logged out -> error + 'claude-yolo --user <NAME>' then /login, exit 1, no detach"
+    ux_bullet_sub "  logged out -> error + 'claude-yolo --user <NAME>' then /login (internal: gateway-cli login), exit 1, no detach"
     ux_bullet_sub "  non-tty (cron, pipe) runs in the foreground as before"
     ux_bullet "concurrency"
     ux_bullet_sub "an issue-<N> (by hand) or iw-<repo>-issue-<N> (by the tick) tab with a live agent"
