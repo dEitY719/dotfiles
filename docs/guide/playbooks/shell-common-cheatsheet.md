@@ -246,6 +246,7 @@ gh-* skill repo 는 이 repo 의 파일(예: `functions/devx_pr_verify_live_*.sh
 - `lib/gh_pr_review_prompt.sh`
 - `lib/gh_pr_review_run.sh`
 - `lib/gh_pr_review_target.sh`
+- `tools/custom/lib/claude_accounts_auth.sh` — `claude` lane 계정 지정(`--user`)용
 - `util/setup_mode_read.sh`
 
 `functions/gh_issue_review.sh` (#2381):
@@ -263,7 +264,9 @@ gh-* skill repo 는 이 repo 의 파일(예: `functions/devx_pr_verify_live_*.sh
 - `functions/git_worktree_spawn.sh`
 - `functions/gwt_help.sh`
 - `lib/agent_launch.sh`
+- `lib/dotfiles_root.sh`
 - `lib/gh_host.sh` — origin PR 조회가 lazy-load 한다. 없으면 gh 기본 저장소만 조회한다 (#2650).
+- `util/setup_mode_read.sh`
 
 ## Known Issues
 
