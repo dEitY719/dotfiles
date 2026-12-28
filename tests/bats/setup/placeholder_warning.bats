@@ -63,6 +63,17 @@ warn_for() {
     assert_output --partial "DOTFILES_OPENCODE_BASE_URL"
 }
 
+@test "#2657: the real template with every external value filled in does not warn" {
+    cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/env/internal.local.example" "$ENV_DIR/internal.local.sh"
+    # Active lines only: the commented examples keep their fake values.
+    sed -i -e '/^export /s/ghes\.example\.invalid/ghes.corp-fake.test/' \
+        -e '/^export /s/id_rsa_example/id_fake_key/' \
+        -e '/^export /s#example-corp/example-model#corp-fake/model-x#' "$ENV_DIR/internal.local.sh"
+    warn_for "$ENV_DIR/internal.local.sh" external
+    assert_success
+    refute_output --partial "placeholder"
+}
+
 @test "only the unchanged variables are listed" {
     cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/env/internal.local.example" "$ENV_DIR/internal.local.sh"
     sed -i -e 's/ghes\.example\.invalid/ghes.corp-fake.test/' "$ENV_DIR/internal.local.sh"

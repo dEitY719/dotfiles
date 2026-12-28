@@ -136,7 +136,7 @@ _setup_install_apt_prereqs() {
 # Prints every missing item at once (F-5): SETUP_FIXES holds one
 # "<name>: <command>" per item, whatever was not fixed by an auto install.
 _setup_prereq_check() {
-    local name kind arg manual
+    local name kind arg manual tried=""
     SETUP_FIXES=()
     while IFS='|' read -r name kind arg manual; do
         case "$kind" in
@@ -152,7 +152,9 @@ _setup_prereq_check() {
             ;;
         auto)
             if _setup_find_tool "$name" >/dev/null; then continue; fi
-            if [ "$SETUP_MODE" != internal ]; then
+            # sops and age share one installer: do not retry it for the second row.
+            if [ "$SETUP_MODE" != internal ] && [[ " $tried " != *" $arg "* ]]; then
+                tried+=" $arg"
                 ux_info "$name 자동 설치"
                 _setup_with_network "$arg" || true
                 if _setup_find_tool "$name" >/dev/null; then continue; fi
@@ -254,6 +256,8 @@ _setup_run_claude() {
         SETUP_CLAUDE_SKIPPED=1
         return 0
     fi
+    # step_run prints this only for a path command, which this wrapper is not.
+    if [ "$rc" -ne 0 ]; then ux_info "상세 재현: bash -x $1"; fi
     return "$rc"
 }
 

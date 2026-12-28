@@ -21,7 +21,8 @@ LOCAL_INTERNAL_ONLY_ERE='DOTFILES_(CLAUDE_USAGE_API_URL|CLAUDE_USAGE_ID|INTERNAL
 # Usage: _warn_if_placeholder FILE [MODE] — external leaves out the variables
 # only internal mode reads (#2657).
 _warn_if_placeholder() {
-    _wip_lines="$(grep -E "$LOCAL_PLACEHOLDER_ERE" "$1" 2>/dev/null || true)"
+    # Commented-out examples are not values someone has to fill in.
+    _wip_lines="$(grep -E "$LOCAL_PLACEHOLDER_ERE" "$1" 2>/dev/null | grep -v '^[[:space:]]*#' || true)"
     if [ "${2-}" = external ]; then
         _wip_lines="$(printf '%s\n' "$_wip_lines" \
             | grep -Ev "^[[:space:]]*(export[[:space:]]+)?${LOCAL_INTERNAL_ONLY_ERE}=" || true)"
