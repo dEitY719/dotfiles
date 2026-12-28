@@ -13,6 +13,7 @@ bash -c "$(curl -fsSL https://raw.githubusercontent.com/dEitY719/dotfiles/main/b
 `git` 설치, `~/dotfiles` clone, Claude Code 설치 후 `claude` 를 실행한다. 이어서 다른 터미널에서
 `cd ~/dotfiles && ./setup.sh` 를 실행한다. internal company PC 에서는 쓰지 않는다(사내 절차로 설치).
 `claude` 로그인은 임시 설정 폴더(`~/.claude-bootstrap`)에 저장되므로 `setup.sh` 뒤에 다시 로그인한다.
+다시 로그인한 뒤에는 임시 폴더에 인증 정보가 남지 않게 `rm -rf ~/.claude-bootstrap` 으로 지운다.
 
 ## ✨ Features
 

@@ -9,6 +9,12 @@ main() {
     set -e
     local repo="$HOME/dotfiles"
 
+    # 2 is the legacy value of internal (pre-#571).
+    if grep -qxE 'internal|2' "$HOME/.dotfiles-setup-mode" 2>/dev/null; then
+        echo "internal PC 에서는 쓰지 않습니다. 사내 절차로 Claude Code 를 설치하세요." >&2
+        exit 1
+    fi
+
     if ! command -v curl >/dev/null; then
         echo "curl 이 없습니다. 먼저 실행하세요: sudo apt update && sudo apt install -y curl" >&2
         exit 1
@@ -22,7 +28,10 @@ main() {
     [ -d "$repo/.git" ] || git clone https://github.com/dEitY719/dotfiles.git "$repo"
 
     export PATH="$HOME/.local/bin:$PATH"
-    command -v claude >/dev/null || "$repo/shell-common/tools/custom/install_claude.sh" --yes
+    # WSL appends the Windows PATH: a Windows npm claude under /mnt does not count.
+    case "$(command -v claude)" in
+        "" | /mnt/*) "$repo/shell-common/tools/custom/install_claude.sh" --yes ;;
+    esac
 
     echo "Next: run 'cd ~/dotfiles && ./setup.sh' in another terminal."
     # A separate config dir: a login in ~/.claude makes claude/setup.sh skip itself.
