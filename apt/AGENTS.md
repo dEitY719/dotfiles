@@ -28,8 +28,8 @@ packages.sh create-pr                     # export -> branch -> commit -> push -
 "local" is the live `apt-mark showmanual` minus `base-<suite>.txt`; a named
 host is its committed snapshot. Sync PC-A -> PC-B: on PC-B run `diff pc-a`,
 `install --from pc-a --dry-run`, `install --from pc-a`. Reverse: the same on
-PC-A. Keep a package everywhere: `promote`, commit, and every PC converges on
-its next `./setup-extras.sh`.
+PC-A. Keep a package everywhere: `promote`, commit, and each PC converges on its
+next `./setup-extras.sh` (root `./setup.sh` alone does not install the list).
 
 ## Rules (global-packages contract)
 
