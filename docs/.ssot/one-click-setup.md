@@ -36,8 +36,10 @@
 - **게이트 단계 (`shell-common/lib/setup/bootstrap.sh`)**: Claude Code 설치, 사전
   조건 표(`_setup_prereq_table` SSOT), 인증과 키는 public 에서 critical,
   internal/external 에서 notice 로 실행한다(사내망 설치 경로 미확정). sudo 가 필요 없는
-  `auto` 행(`mise`, `uv`, `sops`, `age`)은 public 과 external 에서 프록시, CA 설정을
-  적용해 자동 설치하고, internal 은 명령만 출력한다(#2657). 스킬 clone 과
+  `auto` 행(`mise`, `uv`, `sops`, `age`)은 public 과 external 에서 자동 설치하고,
+  internal 은 명령만 출력한다(#2657). 설치는 `env/proxy.sh` 와 `env/security.sh` 를 읽은
+  환경에서 실행한다 — external 은 CA 가 적용되고, `proxy.local.sh` 는 쓰지 않으므로
+  프록시는 호출한 쉘의 값을 따른다. 스킬 clone 과
   플러그인 복원은 모든 모드에서 notice 이고, internal 은 플러그인을 설치하지 않고
   `restore.sh --check` 만 한다(`~/.claude/settings.json` 을 gateway-cli 가 소유).
   캡처된 단계는 프롬프트와 sudo 를 쓰지 않는다 — sudo 명령은 출력만 한다.
