@@ -7,7 +7,7 @@ Keeps global CLI tools in sync across the 5 WSL PCs. Currently uv tools only.
 | File | Role |
 | --- | --- |
 | `uv-tools.txt` | SSOT list: `<spec> [uv tool install options...]` per line, whitespace-separated; `#` comments and blank lines ignored |
-| `setup.sh` | Installs listed tools that are missing, force-reinstalls option drift (called by root `./setup.sh`, step `global-packages`, optional) |
+| `setup.sh` | Installs listed tools that are missing, force-reinstalls option drift (called by root `./setup-extras.sh`, step `global-packages`, optional) |
 
 Tests: `tests/bats/setup/global_packages_setup.bats` (stubbed `uv`, no network).
 
@@ -29,7 +29,7 @@ Tests: `tests/bats/setup/global_packages_setup.bats` (stubbed `uv`, no network).
      match -> skip. Missing receipt or any mismatch -> same install with
      `--force` added (`ux_info` names the options).
 3. Installed tools not in the list are reported in one `ux_warning`.
-4. Always exits 0 — it must never fail the root setup. Root `setup.sh`
+4. Always exits 0 — it must never fail the root setup. Root `setup-extras.sh`
    surfaces the `⚠` lines in its step summary.
 
 `GLOBAL_PACKAGES_LIST` overrides the list path (used by tests).
@@ -37,8 +37,8 @@ Tests: `tests/bats/setup/global_packages_setup.bats` (stubbed `uv`, no network).
 ## Adding a package
 
 Append the spec to `uv-tools.txt` (e.g. `markitdown[all]`, `ruff>=0.5`) and
-run `./global-packages/setup.sh` or `./setup.sh`. Other PCs pick it up on
-their next `./setup.sh`.
+run `./global-packages/setup.sh` or `./setup-extras.sh`. Other PCs pick it up on
+their next `./setup-extras.sh`.
 
 Option syntax: only the space-separated `--python V` and `--with X` forms are
 drift-checked (`--with=X` / `--python=V` are passed to uv but never checked).

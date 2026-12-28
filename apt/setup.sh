@@ -3,7 +3,7 @@
 # apt/setup.sh: converge apt packages to apt/packages.txt (#2558)
 #
 # PURPOSE: Install packages listed in apt/packages.txt that are missing
-# WHEN TO RUN: Via ./setup.sh (idempotent; safe to re-run)
+# WHEN TO RUN: Via ./setup-extras.sh (idempotent; safe to re-run)
 #
 # Never fails the parent setup and never uninstalls. Never prompts for a
 # sudo password: without passwordless sudo it warns with the manual command.

@@ -6,12 +6,12 @@
 #          Shift+Enter by default, indistinguishable from Enter.
 #          (Ctrl+Enter arrives as LF = ctrl+j, which claude/keybindings.json
 #          deliberately binds to chat:sendNow — so Shift+Enter is the newline key.)
-# WHEN TO RUN: Via ./setup.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
 #
 # settings.json is owned by Windows Terminal (it rewrites it from its GUI), so
 # this is a one-time idempotent merge, not a symlink. Any existing shift+enter
 # binding is left untouched. Soft-fail throughout: never abort the parent
-# setup.sh (set -e) — warn and move on.
+# setup-extras.sh (set -e) — warn and move on.
 #
 # Override the target with WT_SETTINGS_FILE (used by tests).
 
