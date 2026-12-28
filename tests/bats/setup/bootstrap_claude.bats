@@ -21,7 +21,7 @@ setup() {
 #!/bin/sh
 echo "sudo $*"
 [ "$2" = install ] || exit 0
-printf '#!/bin/sh\necho "git $*"\nmkdir -p "$3/.git"\n' >"$HOME/bin/git"
+printf '#!/bin/sh\necho "git $*"\nmkdir -p "$3/.git" "$3/shell-common"\n' >"$HOME/bin/git"
 chmod +x "$HOME/bin/git"
 STUB
     cat >"$HOME/dotfiles/shell-common/tools/custom/install_claude.sh" <<'STUB'
@@ -72,6 +72,14 @@ bootstrap() {
     assert_success
     refute_output --partial "git clone"
     refute_output --partial "install --yes"
+}
+
+@test "incomplete checkout: says what to remove and stops" {
+    mkdir -p "$HOME/dotfiles/.git"
+    rm "$HOME/dotfiles/shell-common/tools/custom/install_claude.sh"
+    bootstrap
+    assert_failure
+    assert_output --partial "checkout 이 불완전합니다"
 }
 
 @test "a Windows claude under /mnt does not skip the install" {

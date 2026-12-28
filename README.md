@@ -8,6 +8,7 @@ Opinionated Bash/Zsh dotfiles for reproducible terminal environments across WSL,
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/dEitY719/dotfiles/main/bootstrap-claude.sh)"
 ```
 
+`curl` 이 에러만 내고 아무것도 실행되지 않으면 URL, 프록시, TLS 설정을 확인한다.
 `curl: command not found` 가 나오면 먼저 `sudo apt update && sudo apt install -y curl` 을 실행한다.
 
 `git` 설치, `~/dotfiles` clone, Claude Code 설치 후 `claude` 를 실행한다. 이어서 다른 터미널에서
