@@ -2,7 +2,7 @@
 # tests/bats/setup/herdr_setup.bats
 # Coverage for herdr/setup.sh — the config source check is hard-fail, the plugin
 # and external-tool bootstraps (Parts 2-3) are soft-fail and must never abort
-# the parent `./setup.sh` (which runs under `set -e`).
+# the parent `./setup-extras.sh` (which runs under `set -e`).
 #
 # `gh` and `herdr` are stubbed on PATH so these tests never touch the
 # network. The one exception (@test "external tools: failed install is
