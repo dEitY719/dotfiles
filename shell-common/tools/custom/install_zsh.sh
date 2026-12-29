@@ -70,11 +70,7 @@ main() {
 
     local omz_dir="${HOME}/.oh-my-zsh"
 
-    if [ -d "$omz_dir" ] && [ ! -f "$omz_dir/oh-my-zsh.sh" ]; then
-        # The upstream installer refuses an existing folder, and it may hold user files.
-        ux_error "$omz_dir has no oh-my-zsh.sh. Move it aside and re-run: mv $omz_dir $omz_dir.bak"
-        exit 1
-    elif [ -d "$omz_dir" ]; then
+    if [ -d "$omz_dir" ]; then
         ux_warning "oh-my-zsh is already installed."
         if ux_confirm "Do you want to update oh-my-zsh?" "n"; then
             ux_info "Updating oh-my-zsh..."
@@ -109,10 +105,7 @@ main() {
     # ========================================
     ux_step "4/4" "Setting up zsh plugins (optional)..."
 
-    # Cloning without oh-my-zsh would create a half-filled ~/.oh-my-zsh (#2674).
-    if [ ! -f "$omz_dir/oh-my-zsh.sh" ]; then
-        ux_info "Skipping plugin installation: oh-my-zsh is not installed."
-    elif ux_confirm "Install popular zsh plugins (zsh-autosuggestions, zsh-syntax-highlighting)?" "y"; then
+    if ux_confirm "Install popular zsh plugins (zsh-autosuggestions, zsh-syntax-highlighting)?" "y"; then
         ux_info "Installing zsh plugins..."
 
         local plugins_dir="${HOME}/.oh-my-zsh/custom/plugins"
