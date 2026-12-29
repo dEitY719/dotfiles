@@ -680,7 +680,8 @@ _claude_ensure_skills_map_link() {
     esac
     if [ -L "$link" ]; then
         log_warning "skills-map CLI 링크 깨짐 ($(readlink "$link")) — $fix (#2593)"
-    elif [ "${CLAUDE_SETUP_FROM_ROOT:-}" != 1 ]; then # 루트 setup 은 skills-clone 스텝이 건다 (#2681)
+    # 루트 setup 은 skills-clone 스텝이 clone 하고 링크를 건다. 단 모노레포 pull 은 하지 않는다 (#2681).
+    elif [ "${CLAUDE_SETUP_FROM_ROOT:-}" != 1 ] || [[ "$fix" == skills-sync* ]]; then
         log_dim "skills-map CLI 링크 없음 — $fix (#2502)"
     fi
 }

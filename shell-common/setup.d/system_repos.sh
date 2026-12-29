@@ -63,6 +63,11 @@ setup_rpm_config() {
                 return 0
             fi
 
+            if cmp -s "$_rpm_src" "$repo_target"; then
+                ux_info "Already up to date: $repo_target"
+                return 0
+            fi
+
             _repo_privilege "$repo_target" || return 0
 
             # Ensure target directory exists
@@ -131,6 +136,11 @@ setup_apt_config() {
                 # alphanumeric, so `ls` is fine here (SC2012).
                 # shellcheck disable=SC2012
                 ux_info "Skipped: no apt config for '${_apt_codename:-unknown}' (available: $(ls "${DOTFILES_ROOT}"/apt/sources.list.* 2>/dev/null | sed 's/.*sources\.list\.//' | grep -v '\.internal' | tr '\n' ' ' || echo 'none'))"
+                return 0
+            fi
+
+            if cmp -s "$_apt_source" "$sources_target"; then
+                ux_info "Already up to date: $sources_target"
                 return 0
             fi
 

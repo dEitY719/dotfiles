@@ -188,6 +188,10 @@ _skills_sync_with_dangling_link() {
     assert_success
     refute_output --partial "skills-map CLI 링크"
     refute_output --partial "claudecode-mods 플러그인 미설치"
+    mkdir -p "$HOME/para/project/skills/plugins" # an existing monorepo is never pulled
+    run_in_bash "CLAUDE_SETUP_FROM_ROOT=1 bash '${DOTFILES_ROOT}/claude/setup.sh'"
+    assert_success
+    assert_output --partial "skills-sync --only pull"
     mkdir -p "$HOME/.local/bin"
     ln -sfn "$HOME/gone" "$HOME/.local/bin/skills-map"
     run_in_bash "CLAUDE_SETUP_FROM_ROOT=1 bash '${DOTFILES_ROOT}/claude/setup.sh'"
