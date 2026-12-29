@@ -100,9 +100,23 @@ _zsh_autosuggestions_help_rows_customize() {
 }
 
 _zsh_autosuggestions_help_rows_status() {
-    if [ -d "${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" ]; then
+    local omz_plugin="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions"
+    local system_plugin="/usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+    local clone_plugin="$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
+    local location=""
+
+    if [ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ] && [ -d "$omz_plugin" ]; then
+        location="$omz_plugin"
+    # DOTFILES_HELP_STATIC: generated docs must not depend on this PC's packages.
+    elif [ -z "${DOTFILES_HELP_STATIC-}" ] && [ -f "$system_plugin" ]; then
+        location="$system_plugin"
+    elif [ -f "$clone_plugin" ]; then
+        location="$clone_plugin"
+    fi
+
+    if [ -n "$location" ]; then
         ux_success "zsh-autosuggestions is installed"
-        ux_bullet "Location: ${ZSH_CUSTOM:-~/.oh-my-zsh/custom}/plugins/zsh-autosuggestions"
+        ux_bullet "Location: $location"
     else
         ux_warning "zsh-autosuggestions is not installed"
         ux_bullet "Run: install-zsh-autosuggestions"
