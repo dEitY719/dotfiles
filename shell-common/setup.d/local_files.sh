@@ -88,13 +88,13 @@ _security_use_external() {
 
 # uv >= 0.14 reads only UV_SYSTEM_CERTS, uv < 0.11 only UV_NATIVE_TLS (#2693).
 # Give a file that sets just the old name the new one with the same value; a
-# UV_SYSTEM_CERTS the user wrote is kept.
+# UV_SYSTEM_CERTS the user wrote, now or later, is kept.
 _security_add_uv_system_certs() {
     ! grep -qE '^[^#]*UV_SYSTEM_CERTS=' "$1" || return 0
-    grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_NATIVE_TLS=[^[:space:];#]' "$1" || return 0
+    grep -qE '^[^#]*UV_NATIVE_TLS=[^[:space:];#]' "$1" || return 0
     # A reference, not a parsed copy: quoting, $(...) and conditions stay right.
     # shellcheck disable=SC2016
-    printf '\n%s\n' '[ -z "${UV_NATIVE_TLS-}" ] || export UV_SYSTEM_CERTS="$UV_NATIVE_TLS"' >>"$1"
+    printf '\n%s\n' '[ -z "${UV_NATIVE_TLS-}" ] || export UV_SYSTEM_CERTS="${UV_SYSTEM_CERTS:-$UV_NATIVE_TLS}"' >>"$1"
     ux_success "Added UV_SYSTEM_CERTS (same value as UV_NATIVE_TLS) for uv 0.14+"
 }
 
