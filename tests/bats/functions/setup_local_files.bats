@@ -109,10 +109,9 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
     grep -qx "CA_CERT=\"$ca\"" "$ENV_DIR/security.local.sh"
     grep -qx "SSL_CERT_FILE=\"$ca\"" "$ENV_DIR/security.local.sh"
     grep -qx "export UV_NATIVE_TLS=1" "$ENV_DIR/security.local.sh"
-    grep -qx "export UV_SYSTEM_CERTS=1" "$ENV_DIR/security.local.sh"
     # What a consumer gets, not only what the file says.
-    run env -u SSL_CERT_FILE -u UV_NATIVE_TLS -u UV_SYSTEM_CERTS \
-        sh -c '. "$1"; echo "$SSL_CERT_FILE $NODE_EXTRA_CA_CERTS $UV_NATIVE_TLS $UV_SYSTEM_CERTS"' _ "$ENV_DIR/security.local.sh"
+    run env -u SSL_CERT_FILE \
+        sh -c '. "$1"; echo "$SSL_CERT_FILE $NODE_EXTRA_CA_CERTS $(printenv UV_NATIVE_TLS UV_SYSTEM_CERTS | paste -sd" " -)"' _ "$ENV_DIR/security.local.sh"
     assert_output "$ca $ca 1 1"
 
     cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
@@ -141,9 +140,19 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
     assert_success
     [ "$(grep -cx "export UV_NATIVE_TLS=1" "$ENV_DIR/security.local.sh")" = 1 ]
     [ "$(grep -c 'export UV_SYSTEM_CERTS=' "$ENV_DIR/security.local.sh")" = 1 ]
-    run env -u UV_NATIVE_TLS -u UV_SYSTEM_CERTS \
-        sh -c '. "$1"; echo "$UV_SYSTEM_CERTS"' _ "$ENV_DIR/security.local.sh"
+    run sh -c '. "$1"; printenv UV_SYSTEM_CERTS' _ "$ENV_DIR/security.local.sh"
     assert_output "1"
+}
+
+@test "#2693: filling in the CA follows a UV_NATIVE_TLS=0 the user wrote" {
+    _install_ca corp-fake.crt
+    sed 's/^#export UV_NATIVE_TLS=1/export UV_NATIVE_TLS=0/' \
+        "$ENV_DIR/security.local.example" >"$ENV_DIR/security.local.sh"
+    run_setup_fn _pre_external
+    assert_success
+    assert_output --partial "Using the installed CA"
+    run sh -c '. "$1"; printenv UV_NATIVE_TLS UV_SYSTEM_CERTS | paste -sd" " -' _ "$ENV_DIR/security.local.sh"
+    assert_output "0 0"
 }
 
 # A PC set up before #2693: its own CA is already in place, so the CA fill-in is
@@ -168,8 +177,7 @@ _old_security_local() {
         # Only added to: every line that was there still is, unchanged.
         ! diff "$TEST_TEMP_HOME/before" "$ENV_DIR/security.local.sh" | grep '^<' || fail "$val: changed a line"
         [ "$(grep -c 'export UV_SYSTEM_CERTS=' "$ENV_DIR/security.local.sh")" = 1 ]
-        run env -u UV_NATIVE_TLS -u UV_SYSTEM_CERTS \
-            sh -c '. "$1"; echo "$UV_NATIVE_TLS $(printenv UV_SYSTEM_CERTS)"' _ "$ENV_DIR/security.local.sh"
+        run sh -c '. "$1"; echo "$UV_NATIVE_TLS $(printenv UV_SYSTEM_CERTS)"' _ "$ENV_DIR/security.local.sh"
         [ "${lines[0]% *}" = "${lines[0]#* }" ] || fail "$val: $output"
 
         cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
@@ -180,10 +188,10 @@ _old_security_local() {
 }
 
 @test "#2693: a UV_SYSTEM_CERTS the user wrote, or UV_NATIVE_TLS left off, adds nothing" {
-    local line
-    for line in 'export UV_SYSTEM_CERTS=0' '  export UV_SYSTEM_CERTS=0' '#export UV_NATIVE_TLS=1'; do
-        _old_security_local "$line"
-        [ "$line" = '#export UV_NATIVE_TLS=1' ] || printf 'export UV_NATIVE_TLS=1\n' >>"$ENV_DIR/security.local.sh"
+    local lines_in
+    for lines_in in $'export UV_SYSTEM_CERTS=0\nexport UV_NATIVE_TLS=1' \
+        $'  export UV_SYSTEM_CERTS=0\nexport UV_NATIVE_TLS=1' '#export UV_NATIVE_TLS=1'; do
+        _old_security_local "$lines_in"
         cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
         run_setup_fn _pre_external
         assert_success
