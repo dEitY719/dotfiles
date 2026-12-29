@@ -106,7 +106,7 @@ _run_installer_fn() {
 }
 
 @test "#2680 AC-2: help status ignores a leftover plugin folder without oh-my-zsh.sh (bash + zsh)" {
-    [ ! -e /usr/share/zsh-autosuggestions ] || skip "system zsh-autosuggestions present"
+    export DOTFILES_HELP_STATIC=1 # hides this PC's system package
     mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
     export ZSH_CUSTOM="$HOME/.oh-my-zsh/custom"
     local runner
@@ -117,14 +117,27 @@ _run_installer_fn() {
     done
 }
 
+@test "#2680: help status reports a system package (bash + zsh)" {
+    local system=/usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh
+    [ -f "$system" ] || skip "no system zsh-autosuggestions"
+    unset DOTFILES_HELP_STATIC
+    local runner
+    for runner in run_in_bash run_in_zsh; do
+        "$runner" _zsh_autosuggestions_help_rows_status
+        assert_success
+        assert_output --partial "Location: $system"
+    done
+}
+
 @test "#2680 AC-3: help status finds the ~/.zsh clone (bash + zsh)" {
+    export DOTFILES_HELP_STATIC=1 # or a system package would win over the clone
     mkdir -p "$HOME/.zsh/zsh-autosuggestions"
     : >"$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
     local runner
     for runner in run_in_bash run_in_zsh; do
         "$runner" _zsh_autosuggestions_help_rows_status
         assert_success
-        assert_output --partial "zsh-autosuggestions is installed"
+        assert_output --partial "Location: $HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
     done
 }
 
