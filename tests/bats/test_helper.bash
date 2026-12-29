@@ -92,7 +92,7 @@ setup_isolated_home() {
     # skip flag above and would be printed by secret-run assertions (#2598).
     unset EXA_API_KEY TWITTER_AUTH_TOKEN TWITTER_CT0
     # env/uv.sh exports these on an internal PC (#2495).
-    unset UV_EXTRA_INDEX_URL UV_NATIVE_TLS DOTFILES_UV_EXTRA_INDEX_URL DOTFILES_UV_EXPORTED_INDEX
+    unset UV_EXTRA_INDEX_URL UV_NATIVE_TLS UV_SYSTEM_CERTS DOTFILES_UV_EXTRA_INDEX_URL DOTFILES_UV_EXPORTED_INDEX
     # A developer's exported CA fingerprints and internal domain add rows and
     # warnings to diagnose_internal output (#2637).
     unset DOTFILES_PROXY_CA_FINGERPRINT DOTFILES_EXTRA_CA_FINGERPRINTS DOTFILES_INTERNAL_DOMAIN

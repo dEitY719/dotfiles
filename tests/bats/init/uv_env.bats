@@ -14,10 +14,10 @@ teardown() {
 
 URL="https://registry.corp-fake.test/simple"
 
-# Source uv.sh with extra env assignments; print "<index>|<native-tls>".
+# Source uv.sh with extra env assignments; print "<index>|<system-certs>".
 _source_uv() {
     run env DOTFILES_FORCE_INIT=1 "$@" \
-        bash -c ". '${SHELL_COMMON}/env/uv.sh'; printf '%s|%s' \"\${UV_EXTRA_INDEX_URL-unset}\" \"\${UV_NATIVE_TLS-unset}\""
+        bash -c ". '${SHELL_COMMON}/env/uv.sh'; printf '%s|%s' \"\${UV_EXTRA_INDEX_URL-unset}\" \"\${UV_SYSTEM_CERTS-unset}\""
 }
 
 @test "uv.sh: external/public/no mode export nothing" {
@@ -28,7 +28,7 @@ _source_uv() {
     done
 }
 
-@test "uv.sh: internal exports the index URL and native TLS" {
+@test "uv.sh: internal exports the index URL and system certs" {
     _source_uv DOTFILES_SETUP_MODE=internal DOTFILES_UV_EXTRA_INDEX_URL="$URL"
     assert_success
     assert_output "$URL|1"
@@ -46,7 +46,7 @@ _source_uv() {
 @test "uv.sh: keeps pre-set UV_* values in every mode" {
     for mode in internal external public; do
         _source_uv DOTFILES_SETUP_MODE="$mode" DOTFILES_UV_EXTRA_INDEX_URL="$URL" \
-            UV_EXTRA_INDEX_URL=https://mine.test/simple UV_NATIVE_TLS=0
+            UV_EXTRA_INDEX_URL=https://mine.test/simple UV_SYSTEM_CERTS=0
         assert_output "https://mine.test/simple|0"
     done
 }
@@ -72,7 +72,7 @@ _source_uv() {
         run env -u DOTFILES_SKIP_LOCAL_ENV DOTFILES_FORCE_INIT=1 SHELL_COMMON="$fx" $sh -c "
             . '$fx/util/safe_source.sh'; . '$fx/util/loader.sh'
             load_category env
-            printf '%s|%s' \"\$UV_EXTRA_INDEX_URL\" \"\$UV_NATIVE_TLS\""
+            printf '%s|%s' \"\$UV_EXTRA_INDEX_URL\" \"\$UV_SYSTEM_CERTS\""
         assert_success
         assert_output "$URL|1"
     done
@@ -80,7 +80,27 @@ _source_uv() {
 
 @test "uv.sh: non-interactive source without FORCE_INIT is a no-op" {
     run env -u DOTFILES_FORCE_INIT DOTFILES_SETUP_MODE=internal \
-        bash -c ". '${SHELL_COMMON}/env/uv.sh'; printf '%s' \"\${UV_NATIVE_TLS-unset}\""
+        bash -c ". '${SHELL_COMMON}/env/uv.sh'; printf '%s' \"\${UV_SYSTEM_CERTS-unset}\""
     assert_success
     assert_output "unset"
+}
+
+# uv 0.14 ignores UV_NATIVE_TLS, uv < 0.11 ignores UV_SYSTEM_CERTS (#2687).
+@test "uv.sh: either TLS variable sets the other, so every uv version sees it" {
+    local mode set
+    _tls() {
+        run env DOTFILES_FORCE_INIT=1 "$@" \
+            bash -c ". '${SHELL_COMMON}/env/uv.sh'; env | grep -E '^UV_(NATIVE_TLS|SYSTEM_CERTS)=' | sort"
+    }
+    _tls DOTFILES_SETUP_MODE=internal
+    assert_output "UV_NATIVE_TLS=1
+UV_SYSTEM_CERTS=1"
+    # external PC behind a TLS proxy: security.local.sh sets only the old name (#2664).
+    for mode in internal external; do
+        for set in UV_NATIVE_TLS=true UV_SYSTEM_CERTS=true; do
+            _tls DOTFILES_SETUP_MODE="$mode" "$set"
+            assert_output "UV_NATIVE_TLS=true
+UV_SYSTEM_CERTS=true"
+        done
+    done
 }

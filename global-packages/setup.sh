@@ -81,7 +81,12 @@ main() {
 
     # Tool header lines look like "name vX.Y.Z"; "- entrypoint" lines skipped.
     local installed line spec name listed="" extra
-    local -a toks opts force
+    local -a toks opts force tls=(--system-certs)
+    # uv < 0.11 (mise.toml pins one) rejects the flag; it reads the old variable (#2687).
+    if ! uv --system-certs --version >/dev/null 2>&1; then
+        tls=()
+        export UV_NATIVE_TLS=1
+    fi
     installed="$(uv tool list 2>/dev/null | awk '!/^-/ && $2 ~ /^v/ {print $1}')"
 
     while IFS= read -r line || [ -n "$line" ]; do
@@ -100,7 +105,7 @@ main() {
             ux_info "설치 옵션 불일치 (${opts[*]}), --force 재설치: $name"
             force=(--force)
         fi
-        if uv tool install --native-tls "${force[@]}" "${opts[@]}" "$spec" </dev/null; then
+        if uv tool install "${tls[@]}" "${force[@]}" "${opts[@]}" "$spec" </dev/null; then
             ux_success "설치 완료: $spec"
         else
             ux_warning "설치 실패 (계속 진행): $spec"

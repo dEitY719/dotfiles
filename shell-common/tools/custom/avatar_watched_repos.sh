@@ -35,8 +35,8 @@ avatar_watched_repos_main() {
     _target="${IW_WATCHED_REPOS:-${HOME}/.avatars/issue-watcher/watched-repos.json}"
 
     if ! command -v python3 >/dev/null 2>&1; then
-        ux_error "python3 not found — cannot render the watch list"
-        return 1
+        ux_warning "python3 not found — watch list render skipped"
+        return 0
     fi
 
     _out=$(cd "${DOTFILES_ROOT}/tools/py" && python3 -E -s -m \
