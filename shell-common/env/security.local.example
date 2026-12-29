@@ -48,7 +48,9 @@ fi
 
 # uv ships its own CA store. env/uv.sh turns on the system store for internal
 # mode only; an external PC behind a TLS-inspecting proxy needs it too (#2495).
+# uv >= 0.14 reads only UV_SYSTEM_CERTS, uv < 0.11 only UV_NATIVE_TLS (#2693).
 #export UV_NATIVE_TLS=1
+#export UV_SYSTEM_CERTS=1
 
 # ========================================
 # Notes
