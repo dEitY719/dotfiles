@@ -95,7 +95,9 @@ _run_installer_fn() {
 
 @test "#2680 AC-1: help status finds the oh-my-zsh plugin without ZSH_CUSTOM (bash + zsh)" {
     _install_omz
-    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions" "$HOME/.zsh/zsh-autosuggestions"
+    # The oh-my-zsh plugin wins over a clone, as in zshrc.
+    : >"$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
     local runner
     for runner in run_in_bash run_in_zsh; do
         "$runner" _zsh_autosuggestions_help_rows_status
