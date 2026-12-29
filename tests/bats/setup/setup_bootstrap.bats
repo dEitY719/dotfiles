@@ -454,6 +454,24 @@ _git_ssh_step() { # _git_ssh_step <ssh-add body>
     refute_output --partial "⚠"
 }
 
+@test "#2681: ssh-add never prompts, and a key the agent already holds is not added again" {
+    _provisioned_pc
+    mkdir -p "$HOME/.ssh"
+    echo k >"$HOME/.ssh/id_ed25519"
+    echo "ssh-ed25519 KEYBODY me@pc" >"$HOME/.ssh/id_ed25519.pub"
+    _git_ssh_step 'case "$1" in -l | -L) echo "ssh-ed25519 OTHER x" ;; *) echo "askpass=$SSH_ASKPASS_REQUIRE,$SSH_ASKPASS" >>"$TRACE"; exit 1 ;; esac'
+    _run_setup
+    assert_success
+    grep -qxF "askpass=force,false" "$TRACE"
+    : >"$TRACE"
+    _git_ssh_step 'case "$1" in -l | -L) echo "ssh-ed25519 KEYBODY me@pc" ;; *) exit 1 ;; esac'
+    _run_setup
+    assert_success
+    assert_output --partial "모두 정상"
+    run grep "tool:ssh-add .*id_ed25519" "$TRACE"
+    assert_output ""
+}
+
 @test "#2681: only the run that creates the SSH key says where to register it" {
     _provisioned_pc
     _git_ssh_step 'exit 2'
