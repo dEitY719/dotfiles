@@ -34,12 +34,12 @@ All managed by `shell-common/setup.sh` (environment menu: public / internal / ex
 
 ## Do's & Don'ts
 
-- **DO**: Use `ux_lib` functions (`ux_header`, `ux_success`) for ALL output, and snake_case for all Bash functions and filenames.
+- **DO**: 구현 착수 전에 기록 대상을 선언한다 — "이 작업은 {이슈만 / requirement D-섹션 / ADR} 대상입니다. 근거: {여러 모듈·디렉토리에 파급되는 결정인가}. 문서부터 만들까요?" — 기존 `docs/adr/`·`docs/.ssot/`·`docs/requirement/` D-섹션과 어긋나면 구현을 멈추고 어긋난 조항과 충돌 내용을 알리며, ADR 대상 결정은 코드보다 먼저 `docs/adr/` 에 쓴다. 사소한 국소 변경은 "이슈만 대상" 한 줄로 갈음한다.
+- **DO**: Use `ux_lib` functions (`ux_header`, `ux_success`) for ALL output, and snake_case for all Bash functions and filenames — never raw `echo`/`printf`/`tput`, and never hardcode paths (use `$HOME`/relative paths).
 - **DO**: Run `mise run lint` before committing; the full test suite gates PR creation (`mise run pr-gate`), not commits — see `docs/.ssot/local-test-policy.md`.
 - **DO**: Use environment variables (e.g., `$SHELL_COMMON`) for sourcing files across shell contexts; test scripts in both bash and zsh.
 - **DO**: Follow directory placement rules — see **[Shell Common](./shell-common/AGENTS.md)** (`aliases/` vs `functions/` vs `tools/`, Direct-Exec Guard pattern, Bash/Zsh compatibility rules, diagnostic design standards).
-- **DO**: 구현 전에 `docs/adr/`·`docs/.ssot/` 와 어긋나는지 확인해 사용자에게 알린다. 여러 모듈에 파급되는 새 결정은 코드보다 먼저 `docs/adr/` 에 쓴다.
-- **DON'T**: Use raw `echo`, `printf` or `tput` for user-facing output, or hardcode paths — use `ux_lib` and `$HOME`/relative paths. Never commit secrets or sensitive data.
+- **DON'T**: Commit secrets or sensitive data.
 - **DON'T**: Use `${BASH_SOURCE[0]%/*}` for sourcing (bash-only, fails in zsh); use `${SHELL_COMMON}/path`.
 
 # Standards & References
