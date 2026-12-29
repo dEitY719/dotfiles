@@ -150,7 +150,7 @@ _claude_plugin_tombstone_prune() {
 _claude_plugin_known_marketplaces() {
     jq -c 'map_values(
         ((select(.source.source == "git") | .source.url | strings
-            | capture("^https://github\\.com/(?<r>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$").r) // null) as $r
+            | capture("^https://github\\.com/(?<r>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$"; "i").r) // null) as $r
         | if $r then .source = {source: "github", repo: $r} else . end)' "$1" 2>/dev/null
 }
 

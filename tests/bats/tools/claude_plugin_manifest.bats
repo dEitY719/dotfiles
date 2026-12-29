@@ -90,12 +90,14 @@ JSON
   "ghes":    {"source": {"source": "git", "url": "https://ghes.example.com/own/repo.git"}},
   "suffix":  {"source": {"source": "git", "url": "https://github.com.evil.net/own/repo.git"}},
   "inpath":  {"source": {"source": "git", "url": "https://ghes.example.com/https://github.com/own/repo.git"}},
-  "nourl":   {"source": {"source": "git"}}
+  "nourl":   {"source": {"source": "git"}},
+  "caps":    {"source": {"source": "git", "url": "https://GitHub.com/Own/Repo.git"}}
 }
 JSON
     run bash -c ". '$FILE' 2>/dev/null; _claude_plugin_known_marketplaces '$BATS_TEST_TMPDIR/known.json'"
     assert_success
-    [ "$output" = "$(jq -c '.https.source = {source: "github", repo: "own/re.po"}' "$BATS_TEST_TMPDIR/known.json")" ]
+    [ "$output" = "$(jq -c '.https.source = {source: "github", repo: "own/re.po"}
+        | .caps.source = {source: "github", repo: "Own/Repo"}' "$BATS_TEST_TMPDIR/known.json")" ]
 }
 
 @test "_claude_plugin_known_marketplaces fails on malformed JSON instead of reading it as empty (#2672)" {
