@@ -41,6 +41,13 @@ _install_zsh() {
     refute_output --partial "git "
 }
 
+@test "an existing .oh-my-zsh.bak is not offered as the mv target" {
+    mkdir -p "$HOME/.oh-my-zsh" "$HOME/.oh-my-zsh.bak"
+    _install_zsh y n
+    assert_failure
+    assert_output --partial "mv \"$HOME/.oh-my-zsh\" \"$HOME/.oh-my-zsh.bak."
+}
+
 @test "AC-2: declining oh-my-zsh clones no plugin and creates no ~/.oh-my-zsh" {
     _install_zsh y n n y # proceed, no zsh upgrade, no oh-my-zsh, plugins
     assert_success

@@ -81,6 +81,8 @@ setup_isolated_home() {
     # the host the code under test would resolve from the setup mode (#2469).
     unset GH_HOST
     unset HERDR_PANE_ID
+    # An exported ZSH_CUSTOM points plugin checks at the developer's real folder.
+    unset ZSH_CUSTOM
     # A shell that ran `claude-accounts default` exports the account (#2576);
     # it would beat every fixture claude.local.sh in resolver/pane tests.
     unset CLAUDE_DEFAULT_ACCOUNT CLAUDE_ACCOUNTS_LOCAL_FILE

@@ -81,7 +81,10 @@ main() {
         # Not moved automatically: custom/ may hold the user's own files.
         ux_error "$omz_dir exists but has no oh-my-zsh.sh, so oh-my-zsh is not installed."
         ux_info "Move the folder away, then run this script again:"
-        ux_bullet "mv \"$omz_dir\" \"$omz_dir.bak\""
+        local omz_bak="$omz_dir.bak"
+        # mv into an existing folder would nest the leftover inside it.
+        [ ! -e "$omz_bak" ] || omz_bak="$omz_bak.$(date +%Y%m%d%H%M%S)"
+        ux_bullet "mv \"$omz_dir\" \"$omz_bak\""
         exit 1
     else
         if ux_confirm "Install oh-my-zsh framework for enhanced zsh experience?" "y"; then
@@ -116,7 +119,7 @@ main() {
     elif ux_confirm "Install popular zsh plugins (zsh-autosuggestions, zsh-syntax-highlighting)?" "y"; then
         ux_info "Installing zsh plugins..."
 
-        local plugins_dir="${HOME}/.oh-my-zsh/custom/plugins"
+        local plugins_dir="${ZSH_CUSTOM:-$omz_dir/custom}/plugins"
 
         # zsh-autosuggestions
         if [ -d "$plugins_dir/zsh-autosuggestions" ]; then
