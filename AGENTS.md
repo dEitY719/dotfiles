@@ -34,8 +34,8 @@ All managed by `shell-common/setup.sh` (environment menu: public / internal / ex
 
 ## Do's & Don'ts
 
-- **DO**: 구현 착수 전에 기록 대상을 선언한다 — "이 작업은 {이슈만 / requirement D-섹션 / ADR} 대상입니다. 근거: {여러 모듈·디렉토리에 파급되는 결정인가}. 문서부터 만들까요?" — 기존 `docs/adr/`·`docs/.ssot/`·`docs/requirement/` D-섹션과 어긋나면 구현을 멈추고 어긋난 조항과 충돌 내용을 알리며, ADR 대상 결정은 코드보다 먼저 `docs/adr/` 에 쓴다. 사소한 국소 변경은 "이슈만 대상" 한 줄로 갈음한다.
-- **DO**: Use `ux_lib` functions (`ux_header`, `ux_success`) for ALL output, and snake_case for all Bash functions and filenames — never raw `echo`/`printf`/`tput`, and never hardcode paths (use `$HOME`/relative paths).
+- **DO**: 구현 착수 전에 기록 대상을 선언한다 — "이 작업은 {이슈만 / requirement D-섹션 / ADR} 대상입니다. 근거: {여러 모듈·디렉토리에 파급되는 결정인가}. 문서부터 만들까요?" — 기존 `docs/adr/`·`docs/.ssot/`·`docs/requirement/` D-섹션과 어긋나면 구현을 멈추고 어긋난 조항과 충돌 내용을 알리며, ADR 대상 결정은 코드보다 먼저 `docs/adr/` 에 쓴다. 사소한 국소 변경은 "이슈만 대상" 한 줄로 갈음한다. 이슈에 기록 대상이 적혀 있으면 묻지 않고 따른다. 적혀 있지 않은 자동 생성 이슈(`Spawned-from:`·`Filed-by-run:` 마커)는 ADR 불필요로 판정하고 묻지 않는다. 그 밖에 답할 사용자가 없으면 판정을 이슈·PR 에 기록하고 진행하되, ADR 대상이면 멈추고 사유를 이슈에 남긴다. 기존 결정과 충돌하면 어느 경우든 멈추고 사유를 이슈에 남긴다.
+- **DO**: Use `ux_lib` functions (`ux_header`, `ux_success`) for ALL output, and snake_case for all Bash functions and filenames — never raw `echo`/`printf`/`tput` for user-facing output, and never hardcode paths (use `$HOME`/relative paths).
 - **DO**: Run `mise run lint` before committing; the full test suite gates PR creation (`mise run pr-gate`), not commits — see `docs/.ssot/local-test-policy.md`.
 - **DO**: Use environment variables (e.g., `$SHELL_COMMON`) for sourcing files across shell contexts; test scripts in both bash and zsh.
 - **DO**: Follow directory placement rules — see **[Shell Common](./shell-common/AGENTS.md)** (`aliases/` vs `functions/` vs `tools/`, Direct-Exec Guard pattern, Bash/Zsh compatibility rules, diagnostic design standards).
