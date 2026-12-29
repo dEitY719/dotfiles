@@ -124,7 +124,11 @@ check_ssh_agent_running() {
 # SSH 키를 에이전트에 등록
 register_ssh_key() {
     if check_ssh_key_exists; then
-        if ssh-add "${HOME}/.ssh/id_ed25519" 2>&1; then
+        # 캡처된 스텝은 프롬프트를 띄우지 않는다: 이미 등록된 키는 건너뛰고, passphrase 를
+        # 물어야 하는 키는 SSH_ASKPASS=false 로 바로 실패시켜 아래 경고로 보낸다.
+        if ssh-add -L 2>/dev/null | grep -qF "$(cut -d' ' -f2 "${HOME}/.ssh/id_ed25519.pub" 2>/dev/null || echo '?')"; then
+            ux_info "SSH 키가 이미 에이전트에 있습니다"
+        elif SSH_ASKPASS_REQUIRE=force SSH_ASKPASS=false ssh-add "${HOME}/.ssh/id_ed25519" 2>&1; then
             ux_success "SSH 키가 에이전트에 등록되었습니다"
         else
             ux_warning "SSH 키를 에이전트에 등록하지 못했습니다 — 직접 실행: ssh-add ${HOME}/.ssh/id_ed25519"
