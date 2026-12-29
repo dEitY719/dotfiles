@@ -502,7 +502,7 @@ _provisioned_pc() {
     _run_setup
     assert_success
     run sed -n '/setup 완료/,$p' <<<"$output"
-    assert_output --partial "설치: ./shell-common/tools/custom/install_zsh.sh"
+    assert_output --partial "./shell-common/tools/custom/install_zsh.sh && ./shell-common/tools/custom/install_p10k.sh"
     mkdir -p "$HOME/.oh-my-zsh"
     touch "$HOME/.oh-my-zsh/oh-my-zsh.sh"
     _run_setup
