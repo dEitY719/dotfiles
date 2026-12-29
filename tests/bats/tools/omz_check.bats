@@ -84,6 +84,16 @@ _run_installer_fn() {
     assert_output --partial "already installed via Oh My Zsh"
 }
 
+@test "a removed dpkg package with leftover config does not count as installed" {
+    printf '#!/bin/sh\n[ "$1" = -l ] && echo "rc  zsh-autosuggestions" || echo "Status: deinstall ok config-files"\n' >"$STUB_BIN/dpkg"
+    _run_installer_fn install_zsh_autosuggestions.sh _check_installed
+    assert_failure 1
+    printf '#!/bin/sh\necho "Status: install ok installed"\n' >"$STUB_BIN/dpkg"
+    _run_installer_fn install_zsh_autosuggestions.sh _check_installed
+    assert_success
+    assert_output --partial "already installed via package manager"
+}
+
 @test "AC-3: _zsh_check_omz needs oh-my-zsh.sh and points to install-zsh (bash + zsh)" {
     local runner
     for runner in run_in_bash run_in_zsh; do

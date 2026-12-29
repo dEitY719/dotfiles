@@ -11,7 +11,8 @@ source "$(dirname "$0")/init.sh" || exit 1
 # Check if zsh-autosuggestions is already installed
 _check_installed() {
     # Check if installed via package manager
-    if dpkg -l | grep -q zsh-autosuggestions 2>/dev/null || \
+    # dpkg -s, not -l: -l also lists removed packages that left config behind.
+    if dpkg -s zsh-autosuggestions 2>/dev/null | grep -q '^Status: install ok installed' || \
        rpm -qa | grep -q zsh-autosuggestions 2>/dev/null || \
        pacman -Q zsh-autosuggestions &>/dev/null; then
         ux_warning "zsh-autosuggestions is already installed via package manager."
