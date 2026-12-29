@@ -168,6 +168,17 @@ if ! command -v _claude_plugin_tombstone_prune >/dev/null 2>&1; then
 	}
 fi
 
+# Same contract again (#2672): without it --apply would prune the overlay entry
+# of an HTTPS github.com marketplace as a ghost.
+if ! command -v _claude_plugin_known_marketplaces >/dev/null 2>&1; then
+	_claude_plugin_known_marketplaces() {
+		jq -c 'map_values(
+		    ((select(.source.source == "git") | .source.url | strings
+		        | capture("^https://github\\.com/(?<r>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$").r) // null) as $r
+		    | if $r then .source = {source: "github", repo: $r} else . end)' "$1" 2>/dev/null
+	}
+fi
+
 PUB_DIR="$SCRIPT_DIR"
 PRIV_DIR="$SCRIPT_DIR/company"
 
@@ -206,16 +217,20 @@ done
 
 # --- SSOT → target set (jq rules mirror plugin-sync.sh) -------------------
 
+mp_known=$(_claude_plugin_known_marketplaces "$MP_SRC") || {
+	ux_error "SSOT 파일을 읽을 수 없습니다: $MP_SRC"
+	exit 1
+}
 # github-sourced marketplaces → {name: repo}
-target_common=$(jq -c '
+target_common=$(printf '%s' "$mp_known" | jq -c '
     [to_entries[] | select(.value.source.source == "github")]
     | map({(.key): .value.source.repo}) | add // {}
-' "$MP_SRC") || exit 1
+') || exit 1
 # everything else except source:directory (machine-local) → {name: url|repo|path}
-target_private=$(jq -c '
+target_private=$(printf '%s' "$mp_known" | jq -c '
     [to_entries[] | select(.value.source.source != "github" and .value.source.source != "directory")]
     | map({(.key): (.value.source.repo // .value.source.url // .value.source.path)}) | add // {}
-' "$MP_SRC") || exit 1
+') || exit 1
 
 # scope:user plugins whose marketplace (part after `@`) is a key of $1.
 _target_plugins_for_mp() {

@@ -320,6 +320,59 @@ JSON
     assert_failure
 }
 
+# claude 는 URL 로 add 한 마켓플레이스를 source "git" 으로 기록한다 — restore.sh 가
+# 신규 PC 에서 만드는 상태다 (#2672).
+_https_store() {
+    cat > "$SRC/known_marketplaces.json" <<JSON
+{"restored": {"source": {"source": "git", "url": "$1"}}}
+JSON
+    echo '{"plugins": {"extra@restored": [{"scope": "user"}]}}' > "$SRC/installed_plugins.json"
+    payload='{"tool_name":"Bash","tool_input":{"command":"claude plugin install extra@restored"}}'
+}
+
+@test "install → a github.com marketplace added by HTTPS URL lands in the public overlay as owner/repo (#2672)" {
+    _https_store "https://github.com/own/repo.git"
+    run bash -c "printf '%s' '$payload' | '$HOOK'"
+    assert_success
+    refute_output --partial "사내 GHES 마켓플레이스 감지"
+    run jq -c . "$MAIN_ROOT/claude/plugin/marketplaces.local.json"
+    assert_output '{"restored":"own/repo"}'
+    run jq -c . "$MAIN_ROOT/claude/plugin/plugins.local.json"
+    assert_output '{"plugins":["extra@restored"]}'
+}
+
+@test "install → reinstalling from an HTTPS github.com marketplace cancels its tombstone (#2672)" {
+    _https_store "https://github.com/own/repo.git"
+    echo '{"plugins": ["extra@restored", "gone@restored"], "marketplaces": ["restored"]}' \
+        > "$MAIN_ROOT/claude/plugin/removed.local.json"
+    run bash -c "printf '%s' '$payload' | '$HOOK'"
+    assert_success
+    run jq -c . "$MAIN_ROOT/claude/plugin/removed.local.json"
+    assert_output '{"marketplaces":[],"plugins":["gone@restored"]}'
+}
+
+@test "install → an HTTPS marketplace on another host stays internal (#2672)" {
+    _https_store "https://ghes.example.com/own/repo.git"
+    run bash -c "printf '%s' '$payload' | '$HOOK'"
+    assert_success
+    assert_output --partial "사내 GHES 마켓플레이스 감지"
+    [ ! -e "$MAIN_ROOT/claude/plugin/marketplaces.local.json" ]
+
+    _company_repo
+    run bash -c "printf '%s' '$payload' | '$HOOK'"
+    assert_success
+    run jq -c . "$MAIN_ROOT/claude/plugin/company/marketplaces.json"
+    assert_output '{"restored":"https://ghes.example.com/own/repo.git"}'
+}
+
+@test "install → HTTPS github.com is still public when shell-common is unavailable (#2672)" {
+    _https_store "https://github.com/own/repo.git"
+    run env SHELL_COMMON="$TEST_TEMP_HOME/nowhere" bash -c "printf '%s' '$payload' | '$HOOK'"
+    assert_success
+    run jq -c . "$MAIN_ROOT/claude/plugin/marketplaces.local.json"
+    assert_output '{"restored":"own/repo"}'
+}
+
 @test "marketplace add → treated the same as install (re-sync)" {
     _known_marketplaces
     _installed_plugins
