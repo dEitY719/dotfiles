@@ -305,17 +305,24 @@ _setup_clone_skills() {
 # and restore.sh enables plugins in it (#2343 open question). Every other PC
 # restores all enabled accounts, as skills-sync does (#2681).
 _setup_restore_plugins() {
-    local args=(--all-accounts) rc=0 report n=0 kind item fix first="" retry=0 seen="|" fixes=()
+    local args=(--all-accounts) rc=0 report n=0 kind item fix first="" retry=0 seen="|" items="|" fixes=()
     local rerun="플러그인 복원: ./claude/plugin/restore.sh --all-accounts"
     SETUP_FIXES=("$rerun")
     if [ "$SETUP_MODE" = internal ]; then args=(--check); fi
     # One line per failed item, "<kind><TAB><item>[<TAB><fix>]" (#2668).
     report=$(mktemp "${TMPDIR:-/tmp}/dotfiles-restore-XXXXXX") || report=""
+    # claude/setup.sh re-reads the account list; an exported one from an older
+    # shell would make restore.sh skip accounts (#2681).
     RESTORE_FAILURE_REPORT="$report" \
-        _setup_with_network "${DOTFILES_DIR}/claude/plugin/restore.sh" "${args[@]}" || rc=$?
+        _setup_with_network env -u CLAUDE_ENABLED_ACCOUNTS \
+        "${DOTFILES_DIR}/claude/plugin/restore.sh" "${args[@]}" || rc=$?
     if [ -z "$report" ]; then return "$rc"; fi
     while IFS=$'\t' read -r kind item fix; do
-        n=$((n + 1))
+        # Every account reports the same item again: count it once.
+        if [[ "$items" != *"|$item|"* ]]; then
+            items+="$item|"
+            n=$((n + 1))
+        fi
         first="${first:-$item}"
         # A permanent failure never heals on a re-run (#2453): show its fix, once,
         # and keep the re-run line only when a transient one is left.

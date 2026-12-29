@@ -72,6 +72,9 @@ _run_repo_fn() {
     assert_output --partial "sudo will prompt for password"
     grep -q MANAGED_BY_DOTFILES "$ETC/apt/sources.list"
     [ "$(cat "$ETC"/apt/sources.list.backup.*)" = "deb original" ]
+    _run_repo_fn setup_apt_config internal
+    assert_success
+    refute_output --partial "sudo"
 
     printf 'ID=ubuntu\nVERSION_CODENAME=focal\n' >"$ETC/os-release"
     _run_repo_fn setup_apt_config internal

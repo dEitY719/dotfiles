@@ -291,10 +291,10 @@ _provisioned_pc() {
 
 @test "#2668 AC-7: the summary counts the failed restore items and names the first" {
     _provisioned_pc
-    _stub "$ROOT/claude/plugin/restore.sh" 'printf "transient\tobsidian-skills\npermanent\tnotes@notes-skills\tfix\n" >>"$RESTORE_FAILURE_REPORT"; exit 1'
+    _stub "$ROOT/claude/plugin/restore.sh" 'printf "transient\tobsidian-skills\npermanent\tnotes@notes-skills\tfix\ntransient\tobsidian-skills\n" >>"$RESTORE_FAILURE_REPORT"; exit 1'
     _run_setup
     assert_success
-    assert_output --partial "안내 (exit 1) · 실패 2건"
+    assert_output --partial "안내 (exit 1) · 실패 2건" # a second account's repeat counts once
     assert_output --partial "첫 실패 항목: obsidian-skills"
     assert_output --partial "플러그인 복원: ./claude/plugin/restore.sh --all-accounts"
     assert_output --partial "안내 스텝: plugins(실패 2건)"
@@ -335,7 +335,8 @@ _provisioned_pc() {
 @test "#2681: one run on a new multi-account PC enables the manifest plugins in every account" {
     _provisioned_pc
     export DOTFILES_SETUP_CHOICE=3
-    unset CLAUDE_ENABLED_ACCOUNTS CLAUDE_DEFAULT_ACCOUNT CLAUDE_SHARED_PLUGINS_DIR # no shell rc has run yet
+    unset CLAUDE_DEFAULT_ACCOUNT CLAUDE_SHARED_PLUGINS_DIR
+    export CLAUDE_ENABLED_ACCOUNTS=work # stale, from a shell of another mode
     cp "$_REAL/claude/plugin/restore.sh" "$ROOT/claude/plugin/restore.sh"
     echo '{"demo": "owner/demo"}' >"$ROOT/claude/plugin/marketplaces.json"
     echo '{"plugins": ["p@demo"]}' >"$ROOT/claude/plugin/plugins.json"
