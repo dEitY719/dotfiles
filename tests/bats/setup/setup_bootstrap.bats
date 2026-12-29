@@ -441,7 +441,7 @@ _git_ssh_step() { # _git_ssh_step <ssh-add body>
 
 @test "#2681: a failed ssh-add is a warning on the git step, never a success line" {
     _provisioned_pc
-    _git_ssh_step '[ "$1" = -l ] || exit 1; exit 1'
+    _git_ssh_step 'exit 1'
     _run_setup
     assert_success
     assert_output --partial "경고 스텝: git"

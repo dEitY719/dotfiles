@@ -660,7 +660,7 @@ _phase_provision_bare() {
 # 고칠 수 없으면 알리기만 한다 (soft).
 # shortcut: 4번째 OPTS 필드(mode=, on-mismatch=)는 읽지 않는다 — skills-map 행에 옵션을 붙이면 여기도 반영.
 _claude_ensure_skills_map_link() {
-    local link="$HOME/.local/bin/skills-map" tgt src found="" fix
+    local link="$HOME/.local/bin/skills-map" tgt src found="" fix quiet=""
     while IFS='|' read -r tgt src _; do
         [ "$tgt" = "\${HOME}/.local/bin/skills-map" ] || continue
         src="${src//\$\{HOME\}/$HOME}"
@@ -676,12 +676,15 @@ _claude_ensure_skills_map_link() {
     # 링크 원본은 WORKSPACE_ROOT 를 따르지 않으므로 레이아웃도 기본 경로로 판별한다.
     case "$(_skill_workspace_default)" in
     */plugins) fix="skills-sync --only pull 후 루트 ./setup.sh 재실행" ;;
-    *) fix="claude/plugin/git-clone-skills.sh 실행(레이아웃 전환 안내가 나오면 따른다) 후 루트 ./setup.sh 재실행" ;;
+    *)
+        fix="claude/plugin/git-clone-skills.sh 실행(레이아웃 전환 안내가 나오면 따른다) 후 루트 ./setup.sh 재실행"
+        # 루트 setup 은 skills-clone 스텝이 clone 하고 링크를 건다. 단 모노레포 pull 은 하지 않는다 (#2681).
+        quiet="${CLAUDE_SETUP_FROM_ROOT:-}"
+        ;;
     esac
     if [ -L "$link" ]; then
         log_warning "skills-map CLI 링크 깨짐 ($(readlink "$link")) — $fix (#2593)"
-    # 루트 setup 은 skills-clone 스텝이 clone 하고 링크를 건다. 단 모노레포 pull 은 하지 않는다 (#2681).
-    elif [ "${CLAUDE_SETUP_FROM_ROOT:-}" != 1 ] || [[ "$fix" == skills-sync* ]]; then
+    elif [ "$quiet" != 1 ]; then
         log_dim "skills-map CLI 링크 없음 — $fix (#2502)"
     fi
 }

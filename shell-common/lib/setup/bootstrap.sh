@@ -305,7 +305,7 @@ _setup_clone_skills() {
 # and restore.sh enables plugins in it (#2343 open question). Every other PC
 # restores all enabled accounts, as skills-sync does (#2681).
 _setup_restore_plugins() {
-    local args=(--all-accounts) rc=0 report n=0 kind item fix first="" retry=0 seen="|" items="|" fixes=()
+    local args=(--all-accounts) rc=0 report n kind item fix first="" retry=0 seen="|" fixes=()
     local rerun="플러그인 복원: ./claude/plugin/restore.sh --all-accounts"
     SETUP_FIXES=("$rerun")
     if [ "$SETUP_MODE" = internal ]; then args=(--check); fi
@@ -318,11 +318,6 @@ _setup_restore_plugins() {
         "${DOTFILES_DIR}/claude/plugin/restore.sh" "${args[@]}" || rc=$?
     if [ -z "$report" ]; then return "$rc"; fi
     while IFS=$'\t' read -r kind item fix; do
-        # Every account reports the same item again: count it once.
-        if [[ "$items" != *"|$item|"* ]]; then
-            items+="$item|"
-            n=$((n + 1))
-        fi
         first="${first:-$item}"
         # A permanent failure never heals on a re-run (#2453): show its fix, once,
         # and keep the re-run line only when a transient one is left.
@@ -333,6 +328,8 @@ _setup_restore_plugins() {
             fixes+=("영구 실패 조치: $fix")
         fi
     done <"$report"
+    # Every account reports the same item again: count it once.
+    n=$(($(cut -f2 "$report" | sort -u | wc -l)))
     rm -f "$report"
     if [ "$n" -gt 0 ]; then
         STEP_NOTE="실패 ${n}건"
