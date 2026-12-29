@@ -101,24 +101,14 @@ _zsh_autosuggestions_help_rows_customize() {
 
 _zsh_autosuggestions_help_rows_status() {
     local omz_plugin="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions"
+    local system_plugin="/usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
     local clone_plugin="$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
-    local location="" system_plugin="" candidate
-
-    # DOTFILES_HELP_STATIC: generated docs must not depend on this PC's packages.
-    if [ -z "${DOTFILES_HELP_STATIC-}" ]; then
-        # apt/rpm, pacman, Homebrew (Apple Silicon, Intel)
-        for candidate in \
-            /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
-            /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh \
-            /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
-            /usr/local/share/zsh-autosuggestions/zsh-autosuggestions.zsh; do
-            [ -f "$candidate" ] && system_plugin="$candidate" && break
-        done
-    fi
+    local location=""
 
     if [ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ] && [ -d "$omz_plugin" ]; then
         location="$omz_plugin"
-    elif [ -n "$system_plugin" ]; then
+    # DOTFILES_HELP_STATIC: generated docs must not depend on this PC's packages.
+    elif [ -z "${DOTFILES_HELP_STATIC-}" ] && [ -f "$system_plugin" ]; then
         location="$system_plugin"
     elif [ -f "$clone_plugin" ]; then
         location="$clone_plugin"
