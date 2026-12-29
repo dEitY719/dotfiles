@@ -40,8 +40,9 @@
   internal 은 명령만 출력한다(#2657). 설치는 `env/proxy.sh` 와 `env/security.sh` 를 읽은
   환경에서 실행한다 — external 은 CA 가 적용되고, `proxy.local.sh` 는 쓰지 않으므로
   프록시는 호출한 쉘의 값을 따른다. 스킬 clone 과
-  플러그인 복원은 모든 모드에서 notice 이고, internal 은 플러그인을 설치하지 않고
-  `restore.sh --check` 만 한다(`~/.claude/settings.json` 을 gateway-cli 가 소유).
+  플러그인 복원은 모든 모드에서 notice 이고, public/external 은
+  `restore.sh --all-accounts` 로 전체 활성 계정에 복원한다(#2681). internal 은 플러그인을
+  설치하지 않고 `restore.sh --check` 만 한다(`~/.claude/settings.json` 을 gateway-cli 가 소유).
   캡처된 단계는 프롬프트와 sudo 를 쓰지 않는다 — sudo 명령은 출력만 한다.
 - **apt 사전 조건은 캡처 밖에서 자동 설치 (#2652)**: `setup.sh` 는 3단계 검사 직전에
   `_setup_install_apt_prereqs` 를 `step_run` 없이 직접 호출해, 빠진 `pkg` 행(`zsh`,
@@ -110,6 +111,10 @@
 - **claude 스텝 건너뜀 (#2657)**: `~/.claude/` 에 이관하지 않은 데이터가 있으면
   `claude/setup.sh` 는 설정을 적용하지 않고 끝난다. 루트 `setup.sh` 는 요약 뒤에
   "Claude 설정 미적용"과 `claude-accounts migrate`, `./setup.sh` 재실행을 출력한다.
+- **git 스텝의 SSH 키 (#2681)**: 새 키를 만든 실행에서만 git 줄에 공개키 경로와 등록
+  방법을 붙인다. setup 은 ssh-agent 를 시작하지 않는다 — 이미 실행 중인 agent 가 있을 때만
+  키를 등록하고, 실패하면 경고로 표시한다.
+- **셸 재시작 안내 (#2681)**: 최종 집계 바로 뒤에 `exec bash` / `exec zsh` 를 출력한다.
 - **실패**: 빨강 블록(exit code, 로그 마지막 20줄, `bash -x` 재현 명령). critical
   은 즉시 `exit 1`, optional 은 계속 진행 후 최종 요약에 모은다. notice 는 실패해도
   info 블록 + 힌트만 출력하고 요약의 `안내 스텝:` 줄에 모은다.

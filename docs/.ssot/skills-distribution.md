@@ -64,7 +64,7 @@ GitHub repo ──claude plugin marketplace update + claude plugin update──>
 `--restore`를 지정하면 설치가 필요한 PC에서만 4a `claude/plugin/restore.sh --all-accounts --skip-without-claude`를 update 전에 실행한다. 기본 실행은 설치하지 않고 5/6의 점검만 한다.
 선택 설치·4/6·5/6 이 실패해도 이후 단계는 진행하고, 마지막에 그중 첫 비0 종료 코드로 끝난다.
 `--dry-run` 이면 1/6·2/6·4/6·5/6 을 미리보기/점검으로만 실행하고, `--restore`를 함께 준 경우에만 설치 예정 항목도 출력한다. 3/6·6/6 은 건너뛴다. 설치는 update와 같은 `flock` 파일로 직렬화된다.
-4a·5/6 은 전체 활성 계정(`CLAUDE_ENABLED_ACCOUNTS`, internal 은 `~/.claude` 하나)을 대상으로 한다(#2514). 플러그인 저장소는 계정끼리 공유하므로 설치는 첫 계정에서 한 번만 일어나고, 계정별인 `enabledPlugins` 는 나머지 계정에서 활성화만 한다. 계정에서 의도적으로 꺼 둔 매니페스트 플러그인도 다시 켜진다. 계정이 여럿이면 항목 끝에 `(<account>)` 를 붙인다. `restore.sh` 단독 실행의 기본 대상은 기본 계정 하나 그대로다.
+4a·5/6 은 전체 활성 계정(`CLAUDE_ENABLED_ACCOUNTS`, internal 은 `~/.claude` 하나)을 대상으로 한다(#2514). 플러그인 저장소는 계정끼리 공유하므로 설치는 첫 계정에서 한 번만 일어나고, 계정별인 `enabledPlugins` 는 나머지 계정에서 활성화만 한다. 계정에서 의도적으로 꺼 둔 매니페스트 플러그인도 다시 켜진다. 계정이 여럿이면 항목 끝에 `(<account>)` 를 붙인다. 루트 `./setup.sh` 의 plugins 스텝도 public/external 에서는 `--all-accounts` 로 복원한다(#2681). `restore.sh` 단독 실행의 기본 대상은 기본 계정 하나 그대로다.
 출력은 기본 요약 모드(스텝당 1줄 + 변경 건수 digest, 경고/실패만 상세, 전체 로그는
 `${TMPDIR:-/tmp}/skills-sync-*.log`, 경고/실패 시에만 경로 표시)이고, `-v` 또는 `SKILLS_SYNC_VERBOSE=1` 이면 전부 흘린다 (#2126).
 `--only <step>` 은 한 스텝만 실행한다 (`clone`, `pull`, `subtree-pull`, `setup`, `restore-plugins`, `update-plugins`, `restore-check`, `ssot` — 예: `skills-sync --only restore-check`; 번호는 `1/1`). `--dry-run` 과 합성 스텝(`setup`, `ssot`)은 같이 쓸 수 없다.

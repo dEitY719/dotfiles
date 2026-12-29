@@ -113,22 +113,22 @@ check_ssh_key_exists() {
     [ -f "${HOME}/.ssh/id_ed25519" ]
 }
 
-# SSH 에이전트 실행 여부 확인
+# SSH 에이전트 실행 여부 확인. SSH_AUTH_SOCK 만으로는 알 수 없다 — env/security.sh 가
+# 없을 수도 있는 소켓 경로를 넣는다. ssh-add -l: 0 = 키 있음, 1 = 키 없음, 2 = 연결 불가.
 check_ssh_agent_running() {
-    [ -n "$SSH_AUTH_SOCK" ]
-}
-
-# SSH 에이전트 시작
-start_ssh_agent() {
-    eval "$(ssh-agent -s)" >/dev/null 2>&1
-    ux_info "SSH 에이전트가 시작되었습니다 (PID: $SSH_AGENT_PID)"
+    local rc=0
+    ssh-add -l >/dev/null 2>&1 || rc=$?
+    [ "$rc" -le 1 ]
 }
 
 # SSH 키를 에이전트에 등록
 register_ssh_key() {
     if check_ssh_key_exists; then
-        ssh-add "${HOME}/.ssh/id_ed25519" >/dev/null 2>&1
-        ux_success "SSH 키가 에이전트에 등록되었습니다"
+        if ssh-add "${HOME}/.ssh/id_ed25519" 2>&1; then
+            ux_success "SSH 키가 에이전트에 등록되었습니다"
+        else
+            ux_warning "SSH 키를 에이전트에 등록하지 못했습니다 — 직접 실행: ssh-add ${HOME}/.ssh/id_ed25519"
+        fi
         return 0
     else
         ux_warning "SSH 키를 찾을 수 없습니다: ${HOME}/.ssh/id_ed25519"
@@ -155,6 +155,8 @@ generate_ssh_key() {
     if [ $? -eq 0 ]; then
         ux_success "SSH 키가 생성되었습니다: $key_path"
         ux_info "공개키: $(cat "${key_path}.pub")"
+        # 루트 setup 의 _step_digest 가 이 줄을 요약에 올린다 (#2681).
+        ux_info "새 SSH 키: ${key_path}.pub 내용을 GitHub Settings > SSH and GPG keys 에 등록하세요"
         return 0
     else
         ux_error "SSH 키 생성 실패"
@@ -220,21 +222,18 @@ setup_ssh_auto() {
         ux_success "SSH 키 존재: ${HOME}/.ssh/id_ed25519"
     fi
 
-    # 2. SSH 에이전트 확인 및 시작
-    if ! check_ssh_agent_running; then
-        ux_info "SSH 에이전트가 실행 중이 아니어서 시작합니다"
-        start_ssh_agent || return 1
+    # 2. 실행 중인 SSH 에이전트가 있으면 키를 등록. 여기서 시작하지는 않는다 (#2681):
+    # setup 이 끝나면 소켓 주소가 사라져 사용자 셸이 쓸 수 없는 프로세스만 남는다.
+    if check_ssh_agent_running; then
+        register_ssh_key || return 1
     else
-        ux_success "SSH 에이전트 실행 중"
+        ux_info "SSH 에이전트가 없어 키 등록을 건너뜁니다"
     fi
 
-    # 3. SSH 키를 에이전트에 등록
-    register_ssh_key || return 1
-
-    # 4. Git 리모트를 SSH로 변경 (해당 프로젝트)
+    # 3. Git 리모트를 SSH로 변경 (해당 프로젝트)
     configure_git_remote_ssh "$DOTFILES_REPO_ROOT"
 
-    ux_success "SSH 설정이 완료되었습니다"
+    ux_info "SSH 설정 확인을 마쳤습니다"
 }
 
 # --- Main Script Logic ---

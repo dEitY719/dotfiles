@@ -225,7 +225,7 @@ setup_security_config() {
     esac
     ux_success "CA Certificate: $(_local_value CA_CERT "$security_local")"
     ux_success "SSL Certificate: $(_local_value SSL_CERT_FILE "$security_local")"
-    if [ "$environment" = external ]; then
+    if [ "$environment" = external ] && [ ! -f "$(_local_value CA_CERT "$security_local")" ]; then
         ux_info "Next: Run 'setup_crt.sh' to install the certificate"
     fi
 }

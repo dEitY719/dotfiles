@@ -59,7 +59,7 @@ cd ~/dotfiles
    `claude/setup.sh`, ssh, gh.
 
 6. **스킬 clone, 플러그인 복원** — `claude/plugin/git-clone-skills.sh`,
-   `claude/plugin/restore.sh`(빠진 항목만 설치).
+   `claude/plugin/restore.sh --all-accounts`(전체 활성 계정에 빠진 항목만 설치).
    internal PC 는 `restore.sh --check` 로 누락만 알리고 설치하지 않는다.
 
 7. **검증과 요약** — `scripts/verify-config-files.sh` 와 최종 집계.

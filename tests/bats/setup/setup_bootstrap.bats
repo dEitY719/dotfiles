@@ -260,7 +260,7 @@ _provisioned_pc() {
     assert_output --partial "모두 정상"
     _order "git-clone-skills.sh" "restore.sh"
     grep -qx "clone-proxy=http://proxy.example.com:8080 sock=/keep/me" "$TRACE"
-    grep -qxF "restore-args=[]" "$TRACE"
+    grep -qxF "restore-args=[--all-accounts]" "$TRACE"
     grep -qxF "later-proxy=[]" "$TRACE"
 }
 
@@ -296,7 +296,7 @@ _provisioned_pc() {
     assert_success
     assert_output --partial "안내 (exit 1) · 실패 2건"
     assert_output --partial "첫 실패 항목: obsidian-skills"
-    assert_output --partial "플러그인 복원: ./claude/plugin/restore.sh"
+    assert_output --partial "플러그인 복원: ./claude/plugin/restore.sh --all-accounts"
     assert_output --partial "안내 스텝: plugins(실패 2건)"
     run find "$TMPDIR" -maxdepth 1 -name 'dotfiles-restore-*'
     assert_output ""
@@ -330,6 +330,36 @@ _provisioned_pc() {
     assert_output --partial "안내 스텝: plugins"
     run grep "restore-args" "$TRACE"
     assert_output "restore-args=[--check]"
+}
+
+@test "#2681: one run on a new multi-account PC enables the manifest plugins in every account" {
+    _provisioned_pc
+    export DOTFILES_SETUP_CHOICE=3
+    unset CLAUDE_ENABLED_ACCOUNTS CLAUDE_DEFAULT_ACCOUNT CLAUDE_SHARED_PLUGINS_DIR # no shell rc has run yet
+    cp "$_REAL/claude/plugin/restore.sh" "$ROOT/claude/plugin/restore.sh"
+    echo '{"demo": "owner/demo"}' >"$ROOT/claude/plugin/marketplaces.json"
+    echo '{"plugins": ["p@demo"]}' >"$ROOT/claude/plugin/plugins.json"
+    local acct
+    # What claude/setup.sh leaves: account dirs on one shared plugin store.
+    mkdir -p "$HOME/.claude-shared/plugins"
+    for acct in personal work work1; do
+        mkdir -p "$HOME/.claude-$acct"
+        ln -s "$HOME/.claude-shared/plugins" "$HOME/.claude-$acct/plugins"
+        echo '{}' >"$HOME/.claude-$acct/settings.json"
+    done
+    _tool claude 'store="$HOME/.claude-shared/plugins"
+case "$2 $3" in
+"marketplace add") echo "{\"demo\": {}}" >"$store/known_marketplaces.json" ;;
+install*) echo "{\"plugins\": {\"p@demo\": [{\"scope\": \"user\"}]}}" >"$store/installed_plugins.json" ;;
+esac
+case "$2" in install | enable) echo "{\"enabledPlugins\": {\"p@demo\": true}}" >"$CLAUDE_CONFIG_DIR/settings.json" ;; esac'
+    _run_setup
+    assert_success
+    assert_output --partial "모두 정상"
+    for acct in personal work work1; do
+        run jq -r '.enabledPlugins["p@demo"]' "$HOME/.claude-$acct/settings.json"
+        assert_output "true"
+    done
 }
 
 @test "#2343 F-9: no VS Code is skipped in one line, not failed or warned" {
@@ -379,6 +409,82 @@ _provisioned_pc() {
     assert_output --partial "SSH 키가 생성되었습니다"
     refute_output --partial "⚠"
     [ -f "$HOME/.ssh/id_ed25519" ]
+}
+
+# git/setup.sh reduced to its SSH block, run by the root setup; ssh-add's exit
+# codes: 2 = no agent, 1 = agent without keys.
+_git_ssh_step() { # _git_ssh_step <ssh-add body>
+    _tool ssh-keygen 'while [ $# -gt 0 ]; do [ "$1" = -f ] && { echo PRIVATE-BODY >"$2"; echo k.pub >"$2.pub"; }; shift; done'
+    _tool ssh-agent
+    _tool ssh-add "$1"
+    _tool git
+    _tool hostname
+    {
+        printf '#!%s\n' "$_BASH"
+        echo 'DOTFILES_REPO_ROOT=$PWD; . ./shell-common/tools/ux_lib/ux_lib.sh'
+        sed -n '/^check_ssh_key_exists()/,/^setup_ssh_auto ||/p' "$_REAL/git/setup.sh"
+    } >"$ROOT/git/setup.sh"
+}
+
+@test "#2681: a socket path without an agent starts no agent and claims no registration" {
+    _provisioned_pc
+    _git_ssh_step 'exit 2'
+    export SSH_AUTH_SOCK="$BATS_TEST_TMPDIR/no-agent.socket"
+    _run_setup -v
+    assert_success
+    assert_output --partial "SSH 에이전트가 없어"
+    refute_output --partial "등록되었습니다"
+    run grep -E "tool:ssh-agent|tool:ssh-add .*id_ed25519" "$TRACE"
+    assert_output ""
+}
+
+@test "#2681: a failed ssh-add is a warning on the git step, never a success line" {
+    _provisioned_pc
+    _git_ssh_step '[ "$1" = -l ] || exit 1; exit 1'
+    _run_setup
+    assert_success
+    assert_output --partial "경고 스텝: git"
+    assert_output --partial "ssh-add $HOME/.ssh/id_ed25519"
+    refute_output --partial "등록되었습니다"
+    _git_ssh_step '[ "$1" != -l ] || exit 1'
+    _run_setup -v
+    assert_success
+    assert_output --partial "SSH 키가 에이전트에 등록되었습니다"
+    refute_output --partial "⚠"
+}
+
+@test "#2681: only the run that creates the SSH key says where to register it" {
+    _provisioned_pc
+    _git_ssh_step 'exit 2'
+    _run_setup
+    assert_success
+    assert_line --regexp "^✅ git .*$HOME/.ssh/id_ed25519.pub.*SSH and GPG keys"
+    refute_output --partial "PRIVATE-BODY"
+    run grep -r "PRIVATE-BODY" "$TMPDIR" --include='*.log'
+    assert_output ""
+    _run_setup
+    assert_success
+    refute_output --partial "id_ed25519.pub"
+}
+
+@test "#2681: the final summary says how to reload the shell, in both output modes" {
+    _provisioned_pc
+    local flag
+    for flag in "" -v; do
+        _run_setup $flag
+        assert_success
+        run sed -n '/setup 완료/,$p' <<<"$output"
+        assert_output --partial "exec bash"
+        assert_output --partial "exec zsh"
+    done
+}
+
+@test "#2681: the claude step knows that the root setup runs it" {
+    _provisioned_pc
+    _stub "$ROOT/claude/setup.sh" 'echo "from-root=[$CLAUDE_SETUP_FROM_ROOT]" >>"$TRACE"'
+    _run_setup
+    assert_success
+    grep -qxF "from-root=[1]" "$TRACE"
 }
 
 @test "#2343: internal PC with nothing installed never runs the installer and still finishes" {
