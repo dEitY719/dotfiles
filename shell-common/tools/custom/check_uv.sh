@@ -50,6 +50,8 @@ check_uv_config() {
     system_certs="$(_uv_toml_get system-certs)"
     extra_index="$(_uv_toml_get extra-index-url)"
     _format_setting "system-certs" "${system_certs:-[NOT SET]}"
+    # uv < 0.11 still reads the old key.
+    _format_setting "native-tls" "$(_uv_toml_get native-tls)"
     _format_setting "extra-index-url" "${extra_index:-[NOT SET]}"
     echo ""
 }
@@ -129,6 +131,7 @@ check_uv_environment() {
     _format_setting "UV_INDEX_URL" "${UV_INDEX_URL:-[NOT SET]}"
     _format_setting "UV_EXTRA_INDEX_URL" "${UV_EXTRA_INDEX_URL:-[NOT SET]}"
     _format_setting "UV_SYSTEM_CERTS" "${UV_SYSTEM_CERTS:-[NOT SET]}"
+    _format_setting "UV_NATIVE_TLS" "${UV_NATIVE_TLS:-[NOT SET]}"
     _check_uv_mode_match
     echo ""
 }
