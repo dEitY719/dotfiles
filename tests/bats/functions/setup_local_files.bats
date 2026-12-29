@@ -169,7 +169,7 @@ _old_security_local() {
     local val
     for val in 'export UV_NATIVE_TLS=1' 'export UV_NATIVE_TLS=true' 'export UV_NATIVE_TLS="1" # proxy' \
         'export UV_NATIVE_TLS=$(echo 1)' 'UV_NATIVE_TLS=1; export UV_NATIVE_TLS' \
-        $'if true; then\n    export  UV_NATIVE_TLS=1\nfi'; do
+        $'if true; then\n    export  UV_NATIVE_TLS=1\nfi' '[ -z "" ] && export UV_NATIVE_TLS=1'; do
         _old_security_local "$val"
         cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/before"
         run_setup_fn _pre_external
@@ -185,6 +185,10 @@ _old_security_local() {
         assert_success
         cmp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
     done
+    # A value written above the added line later on still wins.
+    sed -i '1i export UV_SYSTEM_CERTS=0' "$ENV_DIR/security.local.sh"
+    run sh -c '. "$1"; printenv UV_SYSTEM_CERTS' _ "$ENV_DIR/security.local.sh"
+    assert_output "0"
 }
 
 @test "#2693: a UV_SYSTEM_CERTS the user wrote, or UV_NATIVE_TLS left off, adds nothing" {
