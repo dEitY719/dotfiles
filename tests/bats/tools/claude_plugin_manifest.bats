@@ -102,7 +102,18 @@ JSON
 
 @test "_claude_plugin_known_marketplaces fails on malformed JSON instead of reading it as empty (#2672)" {
     echo '{broken' > "$BATS_TEST_TMPDIR/known.json"
-    run bash -c ". '$FILE' 2>/dev/null; _claude_plugin_known_marketplaces '$BATS_TEST_TMPDIR/known.json'"
+    run bash -c ". '$FILE' 2>/dev/null; _claude_plugin_known_marketplaces '$BATS_TEST_TMPDIR/known.json' 2>/dev/null"
     assert_failure
     assert_output ''
+}
+
+@test "the bootstrap copies of _claude_plugin_known_marketplaces match the shared one (#2672)" {
+    local f want got
+    _body() { sed -n '/^[[:space:]]*_claude_plugin_known_marketplaces() {$/,/^[[:space:]]*}$/p' "$1" | tr -d '[:space:]'; }
+    want=$(_body "$FILE")
+    [ -n "$want" ]
+    for f in claude/hooks/plugin-sync.sh claude/plugin/reconcile.sh; do
+        got=$(_body "${_BATS_REAL_DOTFILES_ROOT}/$f")
+        [ "$got" = "$want" ] || { echo "drifted: $f" >&2; return 1; }
+    done
 }
