@@ -5,6 +5,20 @@
 # Sourced by shell-common/setup.sh only (never auto-sourced, no interactive
 # guard): relies on its SHELL_COMMON_DIR / DOTFILES_ROOT / ux_* / constants.
 
+# Set _repo_sudo ("" as root, else "sudo") and announce the password prompt.
+# Called right before the first write, so a run that changes nothing never
+# mentions sudo (#2681). Fails when there is no way to write. Usage: _repo_privilege TARGET
+_repo_privilege() {
+    _repo_sudo=""
+    [ "$(id -u)" != "0" ] || return 0
+    if ! command -v sudo >/dev/null 2>&1; then
+        ux_warning "Skipped: sudo not available and not running as root"
+        return 1
+    fi
+    _repo_sudo="sudo"
+    ux_info "Root privileges required for $1 — sudo will prompt for password"
+}
+
 setup_rpm_config() {
     environment="$1"
     repo_target="/etc/yum.repos.d/ds.repo"
@@ -39,18 +53,6 @@ setup_rpm_config() {
         esac
     fi
 
-    # Gate 3: Verify privilege — use sudo if needed, skip if unavailable
-    _rpm_run_privileged=""
-    if [ "$(id -u)" = "0" ]; then
-        _rpm_run_privileged=""  # already root, no sudo needed
-    elif command -v sudo >/dev/null 2>&1; then
-        _rpm_run_privileged="sudo"
-        ux_info "Root privileges required for /etc/yum.repos.d/ — sudo will prompt for password"
-    else
-        ux_warning "Skipped: sudo not available and not running as root"
-        return 0
-    fi
-
     case "$environment" in
         internal)
             _rpm_src="$(_internal_src rpm/ds.repo.internal)"
@@ -61,29 +63,32 @@ setup_rpm_config() {
                 return 0
             fi
 
+            _repo_privilege "$repo_target" || return 0
+
             # Ensure target directory exists
             if [ ! -d "/etc/yum.repos.d" ]; then
-                $_rpm_run_privileged mkdir -p "/etc/yum.repos.d"
+                $_repo_sudo mkdir -p "/etc/yum.repos.d"
                 ux_info "Created directory: /etc/yum.repos.d"
             fi
 
             # Backup existing repo file if present
             if [ -f "$repo_target" ]; then
                 backup="${repo_target}.backup.$(date +%Y%m%d%H%M%S)"
-                $_rpm_run_privileged mv "$repo_target" "$backup"
+                $_repo_sudo mv "$repo_target" "$backup"
                 ux_info "Backed up existing file: $backup"
             fi
 
             # Copy (not symlink) since this is a system-level config in /etc/
-            $_rpm_run_privileged cp "$_rpm_src" "$repo_target"
+            $_repo_sudo cp "$_rpm_src" "$repo_target"
             ux_success "Copied: rpm/ds.repo.internal → $repo_target"
             ux_info "Using: internal repositories (RHEL 8.6)"
             ;;
         external|public)
             # Only remove if the file was deployed by dotfiles (has marker)
             if [ -f "$repo_target" ] && grep -q "$marker" "$repo_target" 2>/dev/null; then
+                _repo_privilege "$repo_target" || return 0
                 backup="${repo_target}.backup.$(date +%Y%m%d%H%M%S)"
-                $_rpm_run_privileged mv "$repo_target" "$backup"
+                $_repo_sudo mv "$repo_target" "$backup"
                 ux_info "Backed up and removed dotfiles-managed repo: $backup"
             elif [ -f "$repo_target" ]; then
                 ux_info "Existing $repo_target is not managed by dotfiles — leaving untouched"
@@ -102,18 +107,6 @@ setup_apt_config() {
     # Gate 1: Only proceed if apt is available
     if ! command -v apt >/dev/null 2>&1; then
         ux_info "Skipped: apt not found (not a Debian/Ubuntu system)"
-        return 0
-    fi
-
-    # Gate 2: Verify privilege — use sudo if needed, skip if unavailable
-    _apt_run_privileged=""
-    if [ "$(id -u)" = "0" ]; then
-        _apt_run_privileged=""
-    elif command -v sudo >/dev/null 2>&1; then
-        _apt_run_privileged="sudo"
-        ux_info "Root privileges required for /etc/apt/sources.list — sudo will prompt for password"
-    else
-        ux_warning "Skipped: sudo not available and not running as root"
         return 0
     fi
 
@@ -141,16 +134,18 @@ setup_apt_config() {
                 return 0
             fi
 
+            _repo_privilege "$sources_target" || return 0
+
             # Backup existing sources.list if present and not already managed
             if [ -f "$sources_target" ]; then
                 if ! grep -q "$marker" "$sources_target" 2>/dev/null; then
                     backup="${sources_target}.backup.$(date +%Y%m%d%H%M%S)"
-                    $_apt_run_privileged cp "$sources_target" "$backup"
+                    $_repo_sudo cp "$sources_target" "$backup"
                     ux_info "Backed up original: $backup"
                 fi
             fi
 
-            $_apt_run_privileged cp "$_apt_source" "$sources_target"
+            $_repo_sudo cp "$_apt_source" "$sources_target"
             ux_success "Copied: apt/sources.list.${_apt_codename} → $sources_target"
             ux_info "Using: official Ubuntu mirrors (Ubuntu ${_apt_codename})"
             ux_info "Run 'sudo apt update' to refresh package lists"
@@ -159,15 +154,16 @@ setup_apt_config() {
             # Restore path: no codename/OS gate — must always reach here
             # to handle post-upgrade scenarios (e.g., jammy → noble)
             if [ -f "$sources_target" ] && grep -q "$marker" "$sources_target" 2>/dev/null; then
+                _repo_privilege "$sources_target" || return 0
                 # Backup names are generated by this script, so `ls -t` mtime
                 # ordering is safe here (SC2012).
                 # shellcheck disable=SC2012
                 _apt_latest_backup="$(ls -t "${sources_target}".backup.* 2>/dev/null | head -1)"
                 if [ -n "$_apt_latest_backup" ]; then
-                    $_apt_run_privileged cp "$_apt_latest_backup" "$sources_target"
+                    $_repo_sudo cp "$_apt_latest_backup" "$sources_target"
                     ux_success "Restored original: $_apt_latest_backup → $sources_target"
                 else
-                    $_apt_run_privileged rm -f "$sources_target"
+                    $_repo_sudo rm -f "$sources_target"
                     ux_warning "Removed dotfiles-managed sources.list (no backup found to restore)"
                 fi
             elif [ -f "$sources_target" ]; then

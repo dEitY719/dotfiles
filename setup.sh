@@ -157,6 +157,7 @@ main() {
     step_run verify-config critical ./scripts/verify-config-files.sh
 
     step_summary setup
+    ux_info "새 설정과 PATH 적용: exec bash 또는 exec zsh"
     _setup_claude_skip_notice
     _setup_omz_notice
     ux_info "다른 harness 와 편의 도구(선택): ./setup-extras.sh"

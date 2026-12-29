@@ -120,6 +120,18 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
     cmp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
 }
 
+@test "#2681: external points at setup_crt.sh only while the configured CA is missing" {
+    run_setup_fn setup_local_files external
+    assert_success
+    assert_output --partial "Run 'setup_crt.sh'"
+    rm "$ENV_DIR/security.local.sh"
+    _install_ca corp-fake.crt
+    run_setup_fn setup_local_files external
+    assert_success
+    assert_output --partial "Using the installed CA"
+    refute_output --partial "Run 'setup_crt.sh'"
+}
+
 @test "#2664 AC-1: a kept local file without the uv line gets it added" {
     _install_ca corp-fake.crt
     grep -v UV_NATIVE_TLS "$ENV_DIR/security.local.example" >"$ENV_DIR/security.local.sh"

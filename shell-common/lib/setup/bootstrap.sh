@@ -258,9 +258,10 @@ _setup_claude_next_steps() {
 # claude/setup.sh skips itself when ~/.claude holds unmigrated data. It exits 0
 # for its other callers, so ask for a distinct code and keep it for the summary
 # (#2657); 75 so that no failing child command (jq exits 3) can look like a skip.
+# FROM_ROOT leaves out its notices about what phase 6 installs anyway (#2681).
 _setup_run_claude() {
     local rc=0
-    CLAUDE_SETUP_SKIP_RC=75 "$@" || rc=$?
+    CLAUDE_SETUP_SKIP_RC=75 CLAUDE_SETUP_FROM_ROOT=1 "$@" || rc=$?
     if [ "$rc" -eq 75 ]; then
         SETUP_CLAUDE_SKIPPED=1
         return 0
@@ -301,16 +302,17 @@ _setup_clone_skills() {
 # restore.sh is add-only and makes no claude call when nothing is missing, so a
 # re-run changes no file; it exits 1 when an item is left over. internal PCs
 # only get the read-only check: gateway-cli owns ~/.claude/settings.json there
-# and restore.sh enables plugins in it (#2343 open question).
+# and restore.sh enables plugins in it (#2343 open question). Every other PC
+# restores all enabled accounts, as skills-sync does (#2681).
 _setup_restore_plugins() {
-    local args=() rc=0 report n=0 kind item fix first="" retry=0 seen="|" fixes=()
-    local rerun="플러그인 복원: ./claude/plugin/restore.sh"
+    local args=(--all-accounts) rc=0 report n=0 kind item fix first="" retry=0 seen="|" fixes=()
+    local rerun="플러그인 복원: ./claude/plugin/restore.sh --all-accounts"
     SETUP_FIXES=("$rerun")
     if [ "$SETUP_MODE" = internal ]; then args=(--check); fi
     # One line per failed item, "<kind><TAB><item>[<TAB><fix>]" (#2668).
     report=$(mktemp "${TMPDIR:-/tmp}/dotfiles-restore-XXXXXX") || report=""
     RESTORE_FAILURE_REPORT="$report" \
-        _setup_with_network "${DOTFILES_DIR}/claude/plugin/restore.sh" ${args[@]+"${args[@]}"} || rc=$?
+        _setup_with_network "${DOTFILES_DIR}/claude/plugin/restore.sh" "${args[@]}" || rc=$?
     if [ -z "$report" ]; then return "$rc"; fi
     while IFS=$'\t' read -r kind item fix; do
         n=$((n + 1))

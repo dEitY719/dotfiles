@@ -680,7 +680,7 @@ _claude_ensure_skills_map_link() {
     esac
     if [ -L "$link" ]; then
         log_warning "skills-map CLI 링크 깨짐 ($(readlink "$link")) — $fix (#2593)"
-    else
+    elif [ "${CLAUDE_SETUP_FROM_ROOT:-}" != 1 ]; then # 루트 setup 은 skills-clone 스텝이 건다 (#2681)
         log_dim "skills-map CLI 링크 없음 — $fix (#2502)"
     fi
 }
@@ -751,10 +751,10 @@ _phase_verify() {
     # mods (cache-watch·skills-map, #2502) 는 claudecode-mods 마켓 플러그인이다 — setup 은 플러그인을
     # 설치하지 않으므로(claude/plugin/restore.sh 몫) 미설치를 한 줄로 알린다 (soft).
     # CLI 링크는 _claude_ensure_skills_map_link 가 맡는다 (#2593).
-    if command -v jq >/dev/null 2>&1 &&
+    # 루트 setup.sh 는 바로 뒤의 plugins 스텝이 복원하고 남은 누락을 알리므로 생략한다 (#2343 F-8, #2681).
+    if [ "${CLAUDE_SETUP_FROM_ROOT:-}" != 1 ] && command -v jq >/dev/null 2>&1 &&
         ! jq -e '.plugins | has("skills-map@claudecode-mods") and has("cache-watch@claudecode-mods")' \
             "$HOME/.claude-shared/plugins/installed_plugins.json" >/dev/null 2>&1; then
-        # 루트 setup.sh 는 뒤의 plugins 스텝에서 복원하고 남은 누락을 알린다 (#2343 F-8).
         log_info "claudecode-mods 플러그인 미설치 — claude/plugin/restore.sh 실행 (skills-map·cache-watch, #2502)"
     fi
 

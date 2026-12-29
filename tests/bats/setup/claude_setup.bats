@@ -180,6 +180,21 @@ _skills_sync_with_dangling_link() {
     assert_output --partial "git-clone-skills.sh"
 }
 
+@test "#2681: from the root setup, what phase 6 repairs is not announced; a broken link still is" {
+    run_in_bash "bash '${DOTFILES_ROOT}/claude/setup.sh'"
+    assert_success
+    assert_output --partial "claudecode-mods 플러그인 미설치"
+    run_in_bash "CLAUDE_SETUP_FROM_ROOT=1 bash '${DOTFILES_ROOT}/claude/setup.sh'"
+    assert_success
+    refute_output --partial "skills-map CLI 링크"
+    refute_output --partial "claudecode-mods 플러그인 미설치"
+    mkdir -p "$HOME/.local/bin"
+    ln -sfn "$HOME/gone" "$HOME/.local/bin/skills-map"
+    run_in_bash "CLAUDE_SETUP_FROM_ROOT=1 bash '${DOTFILES_ROOT}/claude/setup.sh'"
+    assert_success
+    assert_output --partial "skills-map CLI 링크 깨짐"
+}
+
 @test "#2657: unmigrated ~/.claude skips with 0, or with the code the caller asks for" {
     mkdir -p "$HOME/.claude/projects/some-project" # empty dirs are not data (#2664)
     run_in_bash "bash '${DOTFILES_ROOT}/claude/setup.sh'"
