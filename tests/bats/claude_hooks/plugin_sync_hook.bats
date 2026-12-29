@@ -119,6 +119,21 @@ JSON
     [ ! -f "$MAIN_ROOT/claude/plugin/marketplaces.json" ]
 }
 
+@test "#2668: a github https URL source is public, not company" {
+    cat > "$SRC/known_marketplaces.json" <<'JSON'
+{"restored": {"source": {"source": "git", "url": "https://github.com/own/repo.git"}}}
+JSON
+    echo '{"plugins": {"extra@restored": [{"scope": "user"}]}}' > "$SRC/installed_plugins.json"
+    payload='{"tool_name":"Bash","tool_input":{"command":"claude plugin install extra@restored"}}'
+    run bash -c "printf '%s' '$payload' | '$HOOK'"
+    assert_success
+    refute_output --partial "GHES"
+    run jq -r '.restored' "$MAIN_ROOT/claude/plugin/marketplaces.local.json"
+    assert_output "own/repo"
+    run jq -r '.plugins[]' "$MAIN_ROOT/claude/plugin/plugins.local.json"
+    assert_output "extra@restored"
+}
+
 @test "install → public overlay gets github-sourced scope:user entries only (#1685)" {
     _known_marketplaces
     _installed_plugins

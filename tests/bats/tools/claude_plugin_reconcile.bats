@@ -305,6 +305,14 @@ JSON
     assert_output 'understand'
 }
 
+@test "#2668: a github https URL source is not drift in the public overlay" {
+    _seed_in_sync_manifest
+    sed -i 's#"source": "github", "repo": "Egonex-AI/Understand"#"source": "git", "url": "https://github.com/Egonex-AI/Understand.git"#' \
+        "$CLAUDE_SHARED_PLUGINS_DIR/known_marketplaces.json"
+    run "$SCRIPT" --check
+    assert_success
+}
+
 @test "reconcile.sh --check still works when the plugin_sync_title.sh helper cannot be sourced (half-installed tree)" {
     # --check never builds a commit title, so it must not depend on the helper at all —
     # only --apply's missing-helper guard should fire.
