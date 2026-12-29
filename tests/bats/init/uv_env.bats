@@ -86,7 +86,7 @@ _source_uv() {
 }
 
 # uv 0.14 ignores UV_NATIVE_TLS, uv < 0.11 ignores UV_SYSTEM_CERTS (#2687).
-@test "uv.sh: either TLS variable sets the other, so every uv version sees it" {
+@test "uv.sh: internal exports both TLS variables, other modes neither" {
     local mode set
     _tls() {
         run env DOTFILES_FORCE_INIT=1 "$@" \
@@ -95,12 +95,15 @@ _source_uv() {
     _tls DOTFILES_SETUP_MODE=internal
     assert_output "UV_NATIVE_TLS=1
 UV_SYSTEM_CERTS=1"
-    # external PC behind a TLS proxy: security.local.sh sets only the old name (#2664).
-    for mode in internal external; do
-        for set in UV_NATIVE_TLS=true UV_SYSTEM_CERTS=true; do
-            _tls DOTFILES_SETUP_MODE="$mode" "$set"
-            assert_output "UV_NATIVE_TLS=true
+    for set in UV_NATIVE_TLS=true UV_SYSTEM_CERTS=true; do
+        _tls DOTFILES_SETUP_MODE=internal "$set"
+        assert_output "UV_NATIVE_TLS=true
 UV_SYSTEM_CERTS=true"
-        done
+    done
+    for mode in external public ""; do
+        _tls DOTFILES_SETUP_MODE="$mode"
+        assert_output ""
+        _tls DOTFILES_SETUP_MODE="$mode" UV_NATIVE_TLS=true # the user's own value: kept, not copied
+        assert_output "UV_NATIVE_TLS=true"
     done
 }

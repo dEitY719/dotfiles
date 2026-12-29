@@ -17,7 +17,9 @@ fi
 
 _uv_mode_lib="${SHELL_COMMON:-${DOTFILES_ROOT:-$HOME/dotfiles}/shell-common}/util/setup_mode_read.sh"
 if [ -r "$_uv_mode_lib" ] && . "$_uv_mode_lib" && _dotfiles_setup_mode_is internal; then
-    UV_SYSTEM_CERTS="${UV_SYSTEM_CERTS:-${UV_NATIVE_TLS:-1}}"
+    # uv >= 0.14 reads only UV_SYSTEM_CERTS, uv < 0.11 only UV_NATIVE_TLS (#2687).
+    export UV_SYSTEM_CERTS="${UV_SYSTEM_CERTS:-${UV_NATIVE_TLS:-1}}"
+    export UV_NATIVE_TLS="${UV_NATIVE_TLS:-$UV_SYSTEM_CERTS}"
     case "${DOTFILES_UV_EXTRA_INDEX_URL-}" in
         "" | *example.invalid*) ;; # unset or still the template placeholder
         *)
@@ -29,10 +31,3 @@ if [ -r "$_uv_mode_lib" ] && . "$_uv_mode_lib" && _dotfiles_setup_mode_is intern
     esac
 fi
 unset _uv_mode_lib
-
-# uv >= 0.14 ignores UV_NATIVE_TLS, uv < 0.11 ignores UV_SYSTEM_CERTS (#2687): mirror
-# them in every mode, security.local.sh on an external PC sets only the old name.
-if [ -n "${UV_SYSTEM_CERTS:-${UV_NATIVE_TLS-}}" ]; then
-    export UV_SYSTEM_CERTS="${UV_SYSTEM_CERTS:-$UV_NATIVE_TLS}"
-    export UV_NATIVE_TLS="${UV_NATIVE_TLS:-$UV_SYSTEM_CERTS}"
-fi

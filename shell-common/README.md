@@ -81,7 +81,7 @@ All files in `env/` contain environment variable definitions (POSIX-compatible).
 | `path.sh` | PATH environment with deduplication |
 | `proxy.sh` | Network proxy defaults (http_proxy, https_proxy, no_proxy); help in `functions/proxy_help.sh` |
 | `security.sh` | Security settings (SSH_AUTH_SOCK, GPG_TTY) - POSIX-compatible |
-| `uv.sh` | uv registry settings from the setup mode: `UV_SYSTEM_CERTS` + `UV_EXTRA_INDEX_URL` on internal PCs only; mirrors `UV_SYSTEM_CERTS` and `UV_NATIVE_TLS` for old and new uv |
+| `uv.sh` | uv registry settings from the setup mode: `UV_SYSTEM_CERTS` (plus `UV_NATIVE_TLS` for uv < 0.11) and `UV_EXTRA_INDEX_URL` on internal PCs only |
 | `local.sh.example` | Template for local environment overrides |
 
 **Note:** Help functions for these modules are located in `functions/` (e.g., `proxy_help.sh` for proxy configuration assistance).

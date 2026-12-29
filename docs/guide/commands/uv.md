@@ -53,8 +53,8 @@ uv 의 registry 설정은 파일이 아니라 환경 변수로 온다 (#2495). �
 - `internal` 모드에서만 `UV_SYSTEM_CERTS=1` 과 `UV_EXTRA_INDEX_URL` 을 export 한다. URL 은 gitignored
   `shell-common/env/internal.local.sh` 의 `DOTFILES_UV_EXTRA_INDEX_URL` 에서 읽고, 비었거나 placeholder 면
   export 하지 않는다. external/public 은 아무것도 export 하지 않는다. 이미 설정된 `UV_*` 는 유지한다.
-- `UV_SYSTEM_CERTS` 와 `UV_NATIVE_TLS` 중 하나가 설정돼 있으면 모드와 무관하게 다른 쪽도 같은 값으로 export 한다.
-  uv 0.14 는 `UV_NATIVE_TLS` 를, 0.11 미만은 `UV_SYSTEM_CERTS` 를 무시한다 (#2687).
+- `internal` 모드는 같은 값의 `UV_NATIVE_TLS` 도 export 한다. uv 0.14 이상은 `UV_SYSTEM_CERTS` 만, 0.11 미만은
+  `UV_NATIVE_TLS` 만 읽는다. `global-packages/setup.sh` 의 `--system-certs` 플래그는 이와 별개로 모든 모드에서 쓴다 (#2687).
 - 환경 변수라서 프로젝트 `[tool.uv] extra-index-url` 보다 먼저 조회된다(예전 user `uv.toml` 은 나중이었다).
   `[[tool.uv.index]]` 는 전과 같이 프로젝트 쪽이 먼저다.
 - `~/.config/uv/uv.toml` 은 더 이상 배포하지 않는다. 예전 dotfiles 링크가 남아 있으면 `check-uv files` 가
