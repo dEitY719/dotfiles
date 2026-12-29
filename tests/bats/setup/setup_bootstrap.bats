@@ -371,6 +371,14 @@ case "$2" in install | enable) echo "{\"enabledPlugins\": {\"p@demo\": true}}" >
     [ ! -e "$HOME/.config/Code" ]
 }
 
+@test "#2687: WSL without a runnable cmd.exe says so on the vscode-settings line" {
+    export WSL_DISTRO_NAME=test
+    _tool cmd.exe 'exit 126'
+    _run_extras
+    assert_success
+    assert_line --regexp '^✅ vscode-settings .*cmd\.exe 를 실행할 수 없습니다 — 건너뜁니다$'
+}
+
 @test "#2343 F-9: VS Code present gets the settings, code command on PATH or not" {
     mkdir -p "$HOME/.config/Code/User"
     _run_extras

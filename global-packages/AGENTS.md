@@ -46,7 +46,7 @@ Other options are passed through with no drift check.
 
 Note: a tool without options is never upgraded or re-installed with new
 extras/version. To change those on a PC, run `uv tool install --system-certs
---force <options...> "<spec>"` there manually.
+--force <options...> "<spec>"` there manually (uv < 0.11: `--native-tls`).
 
 ### Why markitdown has `--python 3.12 --with pip-system-certs`
 

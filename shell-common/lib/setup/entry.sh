@@ -80,7 +80,10 @@ _step_digest() {
         STEP_DETAIL=$(sed -n -e 's/^.*\(Claude account e-mails not set.*\)$/\1/p' \
             -e 's/^.*\(env\/[^ ]* still has placeholder values.*\)$/\1/p' "$STEP_OUT")
         ;;
-    vscode-settings) STEP_DIGEST=$(sed -n 's/^.*\(VS Code 설정 디렉토리가 없어 건너뜁니다\).*$/\1/p' "$STEP_OUT") ;;
+    vscode-settings)
+        STEP_DIGEST=$(sed -n -e 's/^.*\(VS Code 설정 디렉토리가 없어 건너뜁니다\).*$/\1/p' \
+            -e 's/^.*\(WSL 에서 cmd\.exe 를 실행할 수 없습니다\).*$/\1 — 건너뜁니다/p' "$STEP_OUT")
+        ;;
     avatar-watched-repos) STEP_DIGEST=$(sed -n 's/^.*not on this PC (skipped): /이 PC 에 없는 저장소: /p' "$STEP_OUT") ;;
     hermes)
         STEP_DIGEST=$(sed -n 's/^.*\(Hermes initial setup is not done.*\)$/\1/p' "$STEP_OUT")

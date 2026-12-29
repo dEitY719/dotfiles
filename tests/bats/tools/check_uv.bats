@@ -63,7 +63,8 @@ teardown() {
     assert_output --partial "Mismatch"
 }
 
-@test "check_uv env: shows the TLS variable current uv reads (#2687)" {
-    run env UV_SYSTEM_CERTS=1 bash "$CHECK_UV" env
+@test "check_uv env: shows both the current and the uv < 0.11 TLS variable (#2687)" {
+    run env UV_SYSTEM_CERTS=1 UV_NATIVE_TLS=true bash "$CHECK_UV" env
     assert_output --regexp 'UV_SYSTEM_CERTS +: 1'
+    assert_output --regexp 'UV_NATIVE_TLS +: true'
 }

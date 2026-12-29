@@ -26,7 +26,7 @@
 - markitdown 은 global-packages 로 관리 — 문서/URL → Markdown 변환 CLI
 - SSOT: global-packages/uv-tools.txt 의 줄 markitdown[all] --python 3.12 --with pip-system-certs
 - 설치: ./global-packages/setup.sh (또는 ./setup-extras.sh)
-- 수동: uv tool install --system-certs --python 3.12 --with pip-system-certs --force 'markitdown[all]'
+- 수동: uv tool install --system-certs --python 3.12 --with pip-system-certs --force 'markitdown[all]' (uv 0.11 미만은 --native-tls)
 - 확인: markitdown --version
 - 이미 설치된 PC: uv receipt 의 --python/--with 가 uv-tools.txt 와 다르면 setup.sh 가 --force 재설치
 
