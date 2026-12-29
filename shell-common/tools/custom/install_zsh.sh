@@ -85,6 +85,7 @@ main() {
         # mv into an existing folder would nest the leftover inside it.
         [ ! -e "$omz_bak" ] || omz_bak="$omz_bak.$(date +%Y%m%d%H%M%S)"
         ux_bullet "mv \"$omz_dir\" \"$omz_bak\""
+        ux_info "After that, copy any plugins or themes of your own back from $omz_bak/custom."
         exit 1
     else
         if ux_confirm "Install oh-my-zsh framework for enhanced zsh experience?" "y"; then

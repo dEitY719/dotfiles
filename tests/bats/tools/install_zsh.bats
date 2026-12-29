@@ -35,6 +35,7 @@ _install_zsh() {
     assert_failure
     refute_output --partial "oh-my-zsh is already installed"
     assert_output --partial "mv \"$HOME/.oh-my-zsh\" \"$HOME/.oh-my-zsh.bak\""
+    assert_output --partial "back from $HOME/.oh-my-zsh.bak/custom"
     # Never moved or removed for the user: custom/ may hold their files.
     [ -d "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions" ]
     run cat "$CALL_LOG"
@@ -66,4 +67,28 @@ _install_zsh() {
     run cat "$CALL_LOG"
     assert_output --partial "git clone https://github.com/zsh-users/zsh-autosuggestions"
     assert_output --partial "git clone https://github.com/zsh-users/zsh-syntax-highlighting"
+}
+
+@test "a fresh oh-my-zsh install goes on to the plugins" {
+    # The downloaded installer only creates oh-my-zsh.sh; $4 is curl's -o file.
+    cat >"$STUB_BIN/curl" <<'EOF'
+#!/bin/sh
+echo 'mkdir -p "$HOME/.oh-my-zsh" && : >"$HOME/.oh-my-zsh/oh-my-zsh.sh"' >"$4"
+EOF
+    _install_zsh y n y y # proceed, no zsh upgrade, oh-my-zsh, plugins
+    assert_success
+    assert_output --partial "oh-my-zsh installed successfully"
+    run cat "$CALL_LOG"
+    assert_output --partial "zsh-autosuggestions $HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+}
+
+@test "an exported ZSH_CUSTOM receives the plugins" {
+    mkdir -p "$HOME/.oh-my-zsh"
+    : >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
+    export ZSH_CUSTOM="$HOME/my-custom"
+    _install_zsh y n n y # proceed, no zsh upgrade, no omz update, plugins
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output --partial "zsh-autosuggestions $HOME/my-custom/plugins/zsh-autosuggestions"
+    assert_output --partial "zsh-syntax-highlighting $HOME/my-custom/plugins/zsh-syntax-highlighting"
 }
