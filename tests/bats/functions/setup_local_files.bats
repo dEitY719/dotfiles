@@ -140,7 +140,10 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
     run_setup_fn _pre_external
     assert_success
     [ "$(grep -cx "export UV_NATIVE_TLS=1" "$ENV_DIR/security.local.sh")" = 1 ]
-    [ "$(grep -cx "export UV_SYSTEM_CERTS=1" "$ENV_DIR/security.local.sh")" = 1 ]
+    [ "$(grep -c 'export UV_SYSTEM_CERTS=' "$ENV_DIR/security.local.sh")" = 1 ]
+    run env -u UV_NATIVE_TLS -u UV_SYSTEM_CERTS \
+        sh -c '. "$1"; echo "$UV_SYSTEM_CERTS"' _ "$ENV_DIR/security.local.sh"
+    assert_output "1"
 }
 
 # A PC set up before #2693: its own CA is already in place, so the CA fill-in is
@@ -155,14 +158,16 @@ _old_security_local() {
 
 @test "#2693 AC-2: a file with only UV_NATIVE_TLS gets UV_SYSTEM_CERTS once, same value" {
     local val
-    for val in 1 true '"1" # proxy'; do
-        _old_security_local "export UV_NATIVE_TLS=$val"
+    for val in 'export UV_NATIVE_TLS=1' 'export UV_NATIVE_TLS=true' 'export UV_NATIVE_TLS="1" # proxy' \
+        'export UV_NATIVE_TLS=$(echo 1)' 'UV_NATIVE_TLS=1; export UV_NATIVE_TLS' \
+        $'if true; then\n    export  UV_NATIVE_TLS=1\nfi'; do
+        _old_security_local "$val"
         cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/before"
         run_setup_fn _pre_external
         assert_success
         # Only added to: every line that was there still is, unchanged.
         ! diff "$TEST_TEMP_HOME/before" "$ENV_DIR/security.local.sh" | grep '^<' || fail "$val: changed a line"
-        [ "$(grep -c '^export UV_SYSTEM_CERTS=' "$ENV_DIR/security.local.sh")" = 1 ]
+        [ "$(grep -c 'export UV_SYSTEM_CERTS=' "$ENV_DIR/security.local.sh")" = 1 ]
         run env -u UV_NATIVE_TLS -u UV_SYSTEM_CERTS \
             sh -c '. "$1"; echo "$UV_NATIVE_TLS $(printenv UV_SYSTEM_CERTS)"' _ "$ENV_DIR/security.local.sh"
         [ "${lines[0]% *}" = "${lines[0]#* }" ] || fail "$val: $output"
