@@ -16,21 +16,22 @@ teardown() {
     [ -f "$HOME/.zshrc.local" ]
 }
 
-@test "#2674 AC-2: zshrc without oh-my-zsh starts without a missing-file error" {
+_home_with_zshrc() { # an isolated $HOME whose .zshrc is this checkout's
     command -v zsh >/dev/null || skip "zsh not installed"
     setup_isolated_home
     ln -s "$_BATS_REAL_DOTFILES_ROOT" "$HOME/dotfiles"
     ln -s "$_BATS_REAL_DOTFILES_ROOT/zsh/zshrc" "$HOME/.zshrc"
+}
+
+@test "#2674 AC-2: zshrc without oh-my-zsh starts without a missing-file error" {
+    _home_with_zshrc
     run zsh -ic true
     assert_success
     refute_output --partial "no such file"
 }
 
 @test "#2674: zshrc still loads oh-my-zsh when it is installed" {
-    command -v zsh >/dev/null || skip "zsh not installed"
-    setup_isolated_home
-    ln -s "$_BATS_REAL_DOTFILES_ROOT" "$HOME/dotfiles"
-    ln -s "$_BATS_REAL_DOTFILES_ROOT/zsh/zshrc" "$HOME/.zshrc"
+    _home_with_zshrc
     mkdir "$HOME/.oh-my-zsh"
     echo 'echo omz-loaded' >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
     run zsh -ic true
