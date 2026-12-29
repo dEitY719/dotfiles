@@ -36,12 +36,7 @@ _install_omz() {
 
 # Source install script $1 without running it, then run $2.
 _run_installer_fn() {
-    PATH="$STUB_BIN:$PATH" run bash -c "
-        cd '$TOOLS_DIR' || exit 99
-        export DOTFILES_TEST_MODE=1
-        . ./$1 >/dev/null || exit 98
-        $2
-    "
+    PATH="$STUB_BIN:$PATH" run_sourced_tool_script "$TOOLS_DIR" "./$1" "$2"
 }
 
 @test "AC-1: install_p10k.sh without oh-my-zsh.sh fails and clones no theme" {
