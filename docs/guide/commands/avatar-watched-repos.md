@@ -33,6 +33,7 @@
 - **tracked-only repo** — Add — Added as $HOME/<rel> when that directory exists, else skipped with a warning
 - **same result** — Idempotent — No write, no backup; on change: watched-repos.json.bak-<ts> then write (0600)
 - **broken JSON** — Abort — Either file unreadable: error, local file left untouched
+- **no python3** — Skip — Warning, nothing rendered, exit 0 (--dry-run too)
 
 ## 엣지케이스 / 의도된 동작
 

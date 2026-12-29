@@ -77,7 +77,7 @@ elif is_wsl; then
         WSL_APPDATA=$(wslpath "$WIN_APPDATA")
         VSCODE_SETTINGS_PATH="$WSL_APPDATA/Code/User/settings.json"
     else
-        echo -e "${RED}✗${NC}  Windows APPDATA 경로를 가져올 수 없습니다" >&2
+        echo -e "${RED}✗${NC}  Windows APPDATA 경로를 가져올 수 없습니다 (cmd.exe 가 PATH 에 없거나 interop 비활성화)" >&2
         exit 1
     fi
 elif [[ "$OSTYPE" == "darwin"* ]]; then

@@ -32,6 +32,7 @@ _avatar_watched_repos_help_rows_rules() {
     ux_table_row "tracked-only repo" "Add" "Added as \$HOME/<rel> when that directory exists, else skipped with a warning"
     ux_table_row "same result" "Idempotent" "No write, no backup; on change: watched-repos.json.bak-<ts> then write (0600)"
     ux_table_row "broken JSON" "Abort" "Either file unreadable: error, local file left untouched"
+    ux_table_row "no python3" "Skip" "Warning, nothing rendered, exit 0 (--dry-run too)"
 }
 
 _avatar_watched_repos_help_full() {
