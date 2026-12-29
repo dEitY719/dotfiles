@@ -289,6 +289,28 @@ _provisioned_pc() {
     refute_output --partial "확인 필요"
 }
 
+@test "#2668 AC-7: the summary counts the failed restore items and names the first" {
+    _provisioned_pc
+    _stub "$ROOT/claude/plugin/restore.sh" 'printf "transient\tobsidian-skills\npermanent\tnotes@notes-skills\tfix\n" >>"$RESTORE_FAILURE_REPORT"; exit 1'
+    _run_setup
+    assert_success
+    assert_output --partial "안내 (exit 1) · 실패 2건"
+    assert_output --partial "첫 실패 항목: obsidian-skills"
+    assert_output --partial "플러그인 복원: ./claude/plugin/restore.sh"
+    assert_output --partial "안내 스텝: plugins(실패 2건)"
+    run find "$TMPDIR" -maxdepth 1 -name 'dotfiles-restore-*'
+    assert_output ""
+}
+
+@test "#2668 AC-9: a restore gap without a failed item keeps the old notice" {
+    _provisioned_pc
+    _stub "$ROOT/claude/plugin/restore.sh" 'exit 1'
+    _run_setup
+    assert_success
+    assert_line "ℹ️  안내 스텝: plugins"
+    refute_output --partial "실패"
+}
+
 @test "#2343 F-8: internal PC only checks plugins, never installs them" {
     _provisioned_pc
     export DOTFILES_SETUP_CHOICE=2
@@ -401,8 +423,9 @@ _provisioned_pc() {
     grep -q "install_uv.sh" "$TRACE"
     assert_output --partial "mise: curl -fsSLo /tmp/mise-install.sh https://mise.run && sh /tmp/mise-install.sh"
     assert_output --partial "uv: ./shell-common/tools/custom/install_uv.sh --yes"
-    assert_output --partial "sops: ./shell-common/tools/custom/install_sops_age.sh"
-    assert_output --partial "안내 스텝: 사전 조건"
+    assert_output --partial "자동 설치 실패 — sops: ./shell-common/tools/custom/install_sops_age.sh"
+    assert_output --partial "자동 설치 실패 — age: ./shell-common/tools/custom/install_sops_age.sh"
+    assert_output --partial "안내 스텝: 사전 조건(자동 설치 실패: mise, uv, sops, age)"
     grep -q "verify-config-files.sh" "$TRACE"
     run grep -c "install_sops_age.sh" "$TRACE"
     assert_output "1"

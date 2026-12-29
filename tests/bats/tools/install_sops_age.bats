@@ -73,3 +73,19 @@ run_sops_tool() {
     assert_success
     refute_output --partial "new shell"
 }
+
+@test "#2668 AC-5: mise use -g runs from \$HOME, not from a repo with an untrusted mise.toml" {
+    mkdir -p "$HOME/stub" "$HOME/repo"
+    : >"$HOME/repo/mise.toml"
+    printf '#!/bin/sh\n[ ! -e mise.toml ] || { echo "not trusted" >&2; exit 1; }\necho "$PWD|$*" >"$HOME/mise-call"\n' >"$HOME/stub/mise"
+    chmod +x "$HOME/stub/mise"
+    run_sops_tool '
+        PATH="$HOME/stub:/usr/bin:/bin"
+        cd "$HOME/repo"
+        install_sops_age_via_mise && pwd
+    '
+    assert_success
+    assert_output "$HOME/repo"
+    run cat "$HOME/mise-call"
+    assert_output --regexp "^$HOME\|use -g sops@[0-9.]+ age@[0-9.]+$"
+}

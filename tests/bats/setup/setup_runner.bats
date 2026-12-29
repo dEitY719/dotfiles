@@ -203,6 +203,14 @@ EOT
     refute_output --partial "확인 필요"
 }
 
+@test "runner: STEP_NOTE of a notice step reaches its line and the summary, not the next step (#2668)" {
+    _runner "_n() { STEP_NOTE='실패 2건'; return 1; }; step_run a notice _n; step_run b notice '$STUBS/bad.sh'; step_summary setup"
+    assert_success
+    assert_line --regexp '^ℹ️  a .*안내 \(exit 1\) · 실패 2건$'
+    assert_line --regexp '^ℹ️  b .*안내 \(exit 3\)$'
+    assert_output --partial "안내 스텝: a(실패 2건) b"
+}
+
 @test "runner: notice step with warning lines is not counted as a warning (#2343)" {
     _runner "step_run n notice '$STUBS/warn.sh'; step_run b critical '$STUBS/ok.sh'; step_run bad optional '$STUBS/bad.sh'; step_summary setup"
     assert_success
