@@ -19,7 +19,8 @@ _check_installed() {
     fi
 
     # Check if installed via Oh My Zsh
-    if [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" ]; then
+    if [ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ] &&
+        [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" ]; then
         ux_warning "zsh-autosuggestions is already installed via Oh My Zsh."
         return 0
     fi
@@ -57,7 +58,7 @@ _install_git_method() {
     fi
 
     # Check if Oh My Zsh is installed
-    if [ -d "$HOME/.oh-my-zsh" ]; then
+    if [ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then
         ux_info "Installing to Oh My Zsh custom plugins..."
         git clone https://github.com/zsh-users/zsh-autosuggestions \
             "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions"

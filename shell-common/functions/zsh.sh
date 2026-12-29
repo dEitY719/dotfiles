@@ -22,7 +22,7 @@ _zsh_check_installed() {
 
 # Check if oh-my-zsh is installed
 _zsh_check_omz() {
-    if [ ! -d "${HOME}/.oh-my-zsh" ]; then
+    if [ ! -f "${HOME}/.oh-my-zsh/oh-my-zsh.sh" ]; then
         ux_warning "oh-my-zsh is not installed."
         ux_info "Install with: ${UX_BOLD}install-zsh${UX_RESET}"
         return 1

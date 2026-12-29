@@ -10,6 +10,7 @@ setup() {
     setup_isolated_home
     printf 'ZSH_THEME="robbyrussell"\n' >"$HOME/.zshrc"
     mkdir -p "$HOME/.oh-my-zsh"
+    : >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
 }
 
 teardown() {

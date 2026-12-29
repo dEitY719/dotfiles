@@ -1,0 +1,100 @@
+#!/usr/bin/env bats
+# tests/bats/tools/omz_check.bats
+# Issue #2678 — a ~/.oh-my-zsh folder without oh-my-zsh.sh is not an installed
+# oh-my-zsh for install_p10k.sh, install_zsh_autosuggestions.sh, _zsh_check_omz.
+
+load '../test_helper'
+
+TOOLS_DIR="${DOTFILES_ROOT}/shell-common/tools/custom"
+
+setup() {
+    setup_isolated_home
+    unset ZSH_CUSTOM
+    STUB_BIN="$BATS_TEST_TMPDIR/bin"
+    export CALL_LOG="$BATS_TEST_TMPDIR/calls"
+    mkdir -p "$STUB_BIN" "$HOME/.oh-my-zsh/custom"
+    : >"$CALL_LOG"
+    # Stubbed so a wrong answer can never reach the network or a package manager.
+    local cmd
+    for cmd in git sudo curl; do
+        printf '#!/bin/sh\necho "%s $*" >>"$CALL_LOG"\n' "$cmd" >"$STUB_BIN/$cmd"
+        chmod +x "$STUB_BIN/$cmd"
+    done
+    # No package manager knows the plugin, whatever this machine has installed.
+    for cmd in dpkg rpm pacman; do
+        printf '#!/bin/sh\nexit 1\n' >"$STUB_BIN/$cmd"
+        chmod +x "$STUB_BIN/$cmd"
+    done
+}
+
+teardown() {
+    teardown_isolated_home
+}
+
+_install_omz() {
+    : >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
+}
+
+# Source install script $1 without running it, then run $2.
+_run_installer_fn() {
+    PATH="$STUB_BIN:$PATH" run bash -c "
+        cd '$TOOLS_DIR' || exit 99
+        export DOTFILES_TEST_MODE=1
+        . ./$1 >/dev/null || exit 98
+        $2
+    "
+}
+
+@test "AC-1: install_p10k.sh without oh-my-zsh.sh fails and clones no theme" {
+    PATH="$STUB_BIN:$PATH" run bash "$TOOLS_DIR/install_p10k.sh" </dev/null
+    assert_failure
+    assert_output --partial "oh-my-zsh is not installed"
+    [ ! -e "$HOME/.oh-my-zsh/custom/themes" ]
+    run cat "$CALL_LOG"
+    refute_output --partial "git clone"
+}
+
+@test "install_p10k.sh dependency check passes with oh-my-zsh.sh" {
+    _install_omz
+    _run_installer_fn install_p10k.sh _check_dependencies
+    assert_success
+}
+
+@test "AC-2: autosuggestions git install without oh-my-zsh.sh clones to ~/.zsh" {
+    _run_installer_fn install_zsh_autosuggestions.sh _install_git_method
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "git clone https://github.com/zsh-users/zsh-autosuggestions $HOME/.zsh/zsh-autosuggestions"
+}
+
+@test "autosuggestions git install with oh-my-zsh.sh clones to the custom plugins" {
+    _install_omz
+    _run_installer_fn install_zsh_autosuggestions.sh _install_git_method
+    assert_success
+    run cat "$CALL_LOG"
+    assert_output "git clone https://github.com/zsh-users/zsh-autosuggestions $HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+}
+
+@test "a leftover custom plugin folder counts as installed only with oh-my-zsh.sh" {
+    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    _run_installer_fn install_zsh_autosuggestions.sh _check_installed
+    assert_failure 1
+    _install_omz
+    _run_installer_fn install_zsh_autosuggestions.sh _check_installed
+    assert_success
+    assert_output --partial "already installed via Oh My Zsh"
+}
+
+@test "AC-3: _zsh_check_omz needs oh-my-zsh.sh and points to install-zsh (bash + zsh)" {
+    local runner
+    for runner in run_in_bash run_in_zsh; do
+        rm -f "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+        "$runner" _zsh_check_omz
+        assert_failure 1
+        assert_output --partial "oh-my-zsh is not installed"
+        assert_output --partial "install-zsh"
+        _install_omz
+        "$runner" _zsh_check_omz
+        assert_success
+    done
+}
