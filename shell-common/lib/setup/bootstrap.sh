@@ -56,6 +56,14 @@ _setup_resolve_gate() {
     if [ "$SETUP_MODE" = public ]; then SETUP_GATE_LEVEL=critical; fi
 }
 
+# Trust this repo's mise.toml and nothing else (#2674): mise shims (sops, age) read
+# the config of the cwd, so inside the repo they stop at an untrusted one.
+_setup_trust_mise() {
+    type -P mise >/dev/null || return 0
+    (cd "$HOME" && mise trust "${DOTFILES_DIR}/mise.toml" </dev/null) ||
+        ux_warning "mise trust 실패 — 직접 실행: mise trust ${DOTFILES_DIR}/mise.toml"
+}
+
 # Print the tool's path, or fail. `mise which` runs from $HOME: inside the repo
 # an untrusted mise.toml could prompt.
 _setup_find_tool() {
@@ -181,6 +189,7 @@ _setup_prereq_check() {
             ;;
         esac
     done < <(_setup_prereq_table)
+    _setup_trust_mise
     STEP_NOTE="${failed:+자동 설치 실패: $failed}"
     [ ${#SETUP_FIXES[@]} -eq 0 ]
 }
@@ -266,6 +275,14 @@ _setup_claude_skip_notice() {
     ux_warning "Claude 설정 미적용: ~/.claude/ 에 이관하지 않은 기존 데이터가 있어 건너뛰었습니다"
     ux_bullet_sub "쉘을 재시작한 뒤 실행: claude-accounts migrate"
     ux_bullet_sub "이어서 다시 실행: ./setup.sh"
+}
+
+# Not installed automatically: running that external script is the user's call (#2674).
+_setup_omz_notice() {
+    if [ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then return 0; fi
+    ux_info "oh-my-zsh 가 없어 zsh 가 기본 프롬프트로 시작합니다"
+    ux_bullet_sub "설치: ./shell-common/tools/custom/install_zsh.sh"
+    ux_bullet_sub "이어서 테마 설치: ./shell-common/tools/custom/install_p10k.sh"
 }
 
 # GIT_TERMINAL_PROMPT / BatchMode: a credential or host-key prompt would wait
