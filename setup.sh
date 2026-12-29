@@ -158,6 +158,7 @@ main() {
 
     step_summary setup
     _setup_claude_skip_notice
+    _setup_omz_notice
     ux_info "다른 harness 와 편의 도구(선택): ./setup-extras.sh"
 }
 

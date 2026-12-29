@@ -468,6 +468,48 @@ _provisioned_pc() {
     refute_output --partial "Claude 설정 미적용"
 }
 
+@test "#2674 AC-1: setup trusts this repo's mise.toml only, from outside the repo, in every mode" {
+    _provisioned_pc
+    _tool mise 'echo "mise-cwd=$PWD" >>"$TRACE"'
+    for DOTFILES_SETUP_CHOICE in 1 2 3; do
+        : >"$TRACE"
+        _run_setup
+        assert_success
+        assert_equal "$(grep "tool:mise trust" "$TRACE")" "tool:mise trust $ROOT/mise.toml"
+        grep -qxF "mise-cwd=$HOME" "$TRACE"
+    done
+}
+
+@test "#2674: a failed mise trust is a warning with the command, and setup continues" {
+    _provisioned_pc
+    _tool mise 'exit 1'
+    _run_setup
+    assert_success
+    assert_output --partial "직접 실행: mise trust $ROOT/mise.toml"
+}
+
+@test "#2674: without mise nothing is trusted and setup still finishes" {
+    _provisioned_pc
+    rm "$BIN/mise"
+    export DOTFILES_SETUP_CHOICE=2
+    _run_setup
+    assert_success
+    refute_output --partial "mise trust"
+}
+
+@test "#2674 AC-3: the summary shows how to install oh-my-zsh only while it is missing" {
+    _provisioned_pc
+    _run_setup
+    assert_success
+    run sed -n '/setup 완료/,$p' <<<"$output"
+    assert_output --partial "설치: ./shell-common/tools/custom/install_zsh.sh"
+    mkdir -p "$HOME/.oh-my-zsh"
+    touch "$HOME/.oh-my-zsh/oh-my-zsh.sh"
+    _run_setup
+    assert_success
+    refute_output --partial "oh-my-zsh"
+}
+
 @test "#2343: non-interactive run with no known mode stops before any step" {
     unset DOTFILES_SETUP_CHOICE
     _run_setup
