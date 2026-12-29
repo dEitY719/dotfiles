@@ -92,7 +92,7 @@ ZSH_THEME="powerlevel10k/powerlevel10k"
 _zsh_plugins=(git)
 
 # Add zsh-autosuggestions only if installed via oh-my-zsh
-if [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" ]; then
+if [ -f "$ZSH/oh-my-zsh.sh" ] && [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions" ]; then
     _zsh_plugins+=(zsh-autosuggestions)
 fi
 
