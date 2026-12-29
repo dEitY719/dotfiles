@@ -70,13 +70,19 @@ main() {
 
     local omz_dir="${HOME}/.oh-my-zsh"
 
-    if [ -d "$omz_dir" ]; then
+    if [ -f "$omz_dir/oh-my-zsh.sh" ]; then
         ux_warning "oh-my-zsh is already installed."
         if ux_confirm "Do you want to update oh-my-zsh?" "n"; then
             ux_info "Updating oh-my-zsh..."
             cd "$omz_dir" && git pull
             ux_success "oh-my-zsh updated."
         fi
+    elif [ -d "$omz_dir" ]; then
+        # Not moved automatically: custom/ may hold the user's own files.
+        ux_error "$omz_dir exists but has no oh-my-zsh.sh, so oh-my-zsh is not installed."
+        ux_info "Move the folder away, then run this script again:"
+        ux_bullet "mv \"$omz_dir\" \"$omz_dir.bak\""
+        exit 1
     else
         if ux_confirm "Install oh-my-zsh framework for enhanced zsh experience?" "y"; then
             ux_info "Installing oh-my-zsh..."
@@ -105,7 +111,9 @@ main() {
     # ========================================
     ux_step "4/4" "Setting up zsh plugins (optional)..."
 
-    if ux_confirm "Install popular zsh plugins (zsh-autosuggestions, zsh-syntax-highlighting)?" "y"; then
+    if [ ! -f "$omz_dir/oh-my-zsh.sh" ]; then
+        ux_info "Skipping plugin installation: oh-my-zsh is not installed."
+    elif ux_confirm "Install popular zsh plugins (zsh-autosuggestions, zsh-syntax-highlighting)?" "y"; then
         ux_info "Installing zsh plugins..."
 
         local plugins_dir="${HOME}/.oh-my-zsh/custom/plugins"
