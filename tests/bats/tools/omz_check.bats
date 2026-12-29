@@ -2,6 +2,7 @@
 # tests/bats/tools/omz_check.bats
 # Issue #2678 — a ~/.oh-my-zsh folder without oh-my-zsh.sh is not an installed
 # oh-my-zsh for install_p10k.sh, install_zsh_autosuggestions.sh, _zsh_check_omz.
+# Issue #2680 — the same goes for zsh-autosuggestions-help status.
 
 load '../test_helper'
 
@@ -89,6 +90,41 @@ _run_installer_fn() {
         _run_installer_fn install_zsh_autosuggestions.sh _check_installed
         assert_success
         assert_output --partial "already installed via package manager"
+    done
+}
+
+@test "#2680 AC-1: help status finds the oh-my-zsh plugin without ZSH_CUSTOM (bash + zsh)" {
+    _install_omz
+    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    local runner
+    for runner in run_in_bash run_in_zsh; do
+        "$runner" _zsh_autosuggestions_help_rows_status
+        assert_success
+        assert_output --partial "zsh-autosuggestions is installed"
+        assert_output --partial "Location: $HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    done
+}
+
+@test "#2680 AC-2: help status ignores a leftover plugin folder without oh-my-zsh.sh (bash + zsh)" {
+    [ ! -e /usr/share/zsh-autosuggestions ] || skip "system zsh-autosuggestions present"
+    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    export ZSH_CUSTOM="$HOME/.oh-my-zsh/custom"
+    local runner
+    for runner in run_in_bash run_in_zsh; do
+        "$runner" _zsh_autosuggestions_help_rows_status
+        assert_success
+        assert_output --partial "zsh-autosuggestions is not installed"
+    done
+}
+
+@test "#2680 AC-3: help status finds the ~/.zsh clone (bash + zsh)" {
+    mkdir -p "$HOME/.zsh/zsh-autosuggestions"
+    : >"$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
+    local runner
+    for runner in run_in_bash run_in_zsh; do
+        "$runner" _zsh_autosuggestions_help_rows_status
+        assert_success
+        assert_output --partial "zsh-autosuggestions is installed"
     done
 }
 
