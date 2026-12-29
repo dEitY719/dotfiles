@@ -908,6 +908,7 @@ JSON
     echo '{"from":"dir"}' >"$HOME/.claude/.claude.json"
     run_in_bash 'export CLAUDE_SKIP_BIND_MOUNT=1; printf "y\n" | claude_accounts_migrate'
     assert_success
+    assert_output --partial "exist and differ"
     grep -q '"dir"' "$HOME/.claude-personal/.claude.json"
 }
 

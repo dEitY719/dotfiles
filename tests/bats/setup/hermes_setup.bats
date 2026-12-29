@@ -276,12 +276,17 @@ _assert_tracked_rc_clean() {
     refute_output --partial "network or proxy"
 }
 
-@test "#2664: curl's certificate error points at the CA settings too" {
-    _part2_stubs 'echo "curl: (60) SSL certificate problem: unable to get local issuer certificate" >&2; exit 60'
-    run bash "${HERMES_SETUP}"
-    assert_success
-    assert_output --partial "shell-common/env/security.local.sh"
-    refute_output --partial "network or proxy"
+@test "#2664: curl, git and Python certificate errors point at the CA settings too" {
+    _part2_stubs 'echo "$TLS_MSG" >&2; exit 1'
+    for TLS_MSG in "curl: (60) SSL certificate problem: unable to get local issuer certificate" \
+        "fatal: unable to access: server certificate verification failed. CAfile: none" \
+        "ssl.SSLError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed"; do
+        export TLS_MSG
+        run bash "${HERMES_SETUP}"
+        assert_success
+        assert_output --partial "shell-common/env/security.local.sh"
+        refute_output --partial "network or proxy"
+    done
 }
 
 @test "#2664: any other install failure keeps the network hint" {
