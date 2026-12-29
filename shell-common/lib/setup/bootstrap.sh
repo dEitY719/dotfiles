@@ -286,7 +286,7 @@ _setup_clone_skills() {
 # only get the read-only check: gateway-cli owns ~/.claude/settings.json there
 # and restore.sh enables plugins in it (#2343 open question).
 _setup_restore_plugins() {
-    local args=() rc=0 report failed=() item
+    local args=() rc=0 report failed=() fixes=() item
     SETUP_FIXES=("플러그인 복원: ./claude/plugin/restore.sh")
     if [ "$SETUP_MODE" = internal ]; then args=(--check); fi
     # One line per failed item, "<kind><TAB><item>[<TAB><fix>]" (#2668).
@@ -295,12 +295,16 @@ _setup_restore_plugins() {
         _setup_with_network "${DOTFILES_DIR}/claude/plugin/restore.sh" ${args[@]+"${args[@]}"} || rc=$?
     if [ -n "$report" ]; then
         mapfile -t failed <"$report"
+        if [ ${#failed[@]} -gt 0 ]; then
+            STEP_NOTE="실패 ${#failed[@]}건"
+            item="${failed[0]#*$'\t'}"
+            # A permanent failure never heals on a re-run (#2453): show its fix,
+            # and keep the re-run line only when a transient one is left.
+            mapfile -t fixes < <(awk -F'\t' '$1 == "permanent" && !seen[$3]++ { print "영구 실패 조치: " $3 }' "$report")
+            if grep -q '^transient' "$report"; then fixes+=("${SETUP_FIXES[@]}"); fi
+            SETUP_FIXES=("첫 실패 항목: ${item%%$'\t'*}" ${fixes[@]+"${fixes[@]}"})
+        fi
         rm -f "$report"
-    fi
-    if [ ${#failed[@]} -gt 0 ]; then
-        STEP_NOTE="실패 ${#failed[@]}건"
-        item="${failed[0]#*$'\t'}"
-        SETUP_FIXES=("첫 실패 항목: ${item%%$'\t'*}" "${SETUP_FIXES[@]}")
     fi
     return "$rc"
 }

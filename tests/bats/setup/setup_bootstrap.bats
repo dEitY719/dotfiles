@@ -302,6 +302,15 @@ _provisioned_pc() {
     assert_output ""
 }
 
+@test "#2668: only permanent failures show their fix, not the re-run line" {
+    _provisioned_pc
+    _stub "$ROOT/claude/plugin/restore.sh" 'printf "permanent\tnotes\tfix-it\npermanent\tx@notes\tfix-it\n" >>"$RESTORE_FAILURE_REPORT"; exit 1'
+    _run_setup
+    assert_success
+    assert_output --partial "영구 실패 조치: fix-it"
+    refute_output --partial "플러그인 복원: ./claude/plugin/restore.sh"
+}
+
 @test "#2668 AC-9: a restore gap without a failed item keeps the old notice" {
     _provisioned_pc
     _stub "$ROOT/claude/plugin/restore.sh" 'exit 1'

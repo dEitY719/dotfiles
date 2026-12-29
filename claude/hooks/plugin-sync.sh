@@ -323,14 +323,21 @@ _resolve_sync_title() {
 if [ "$action" = "add" ]; then
 	[ -f "$MP_SRC" ] && [ -f "$PL_SRC" ] || exit 0
 
+	# restore.sh adds public marketplaces by https URL (#2668), which claude
+	# records as source "git": read those as the github entries they are.
+	mp_known=$(jq -c 'map_values(
+        if .source.source == "git" and ((.source.url // "") | test("^https://github\\.com/[^/]+/[^/]+\\.git$"))
+        then .source = {source: "github", repo: (.source.url | ltrimstr("https://github.com/") | rtrimstr(".git"))}
+        else . end)' "$MP_SRC") || exit 0
+
 	mp_common=$(jq -c '
         [to_entries[] | select(.value.source.source == "github")]
         | map({(.key): .value.source.repo}) | add // {}
-    ' "$MP_SRC") || exit 0
+    ' <<<"$mp_known") || exit 0
 	mp_internal=$(jq -c '
         [to_entries[] | select(.value.source.source != "github" and .value.source.source != "directory")]
         | map({(.key): (.value.source.repo // .value.source.url // .value.source.path)}) | add // {}
-    ' "$MP_SRC") || exit 0
+    ' <<<"$mp_known") || exit 0
 
 	plugins_common=$(_extract_plugins_for_mp "$mp_common") || exit 0
 	plugins_internal=$(_extract_plugins_for_mp "$mp_internal") || exit 0

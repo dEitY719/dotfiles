@@ -206,16 +206,23 @@ done
 
 # --- SSOT → target set (jq rules mirror plugin-sync.sh) -------------------
 
+# restore.sh adds public marketplaces by https URL (#2668), which claude records
+# as source "git": read those as the github entries they are.
+mp_known=$(jq -c 'map_values(
+    if .source.source == "git" and ((.source.url // "") | test("^https://github\\.com/[^/]+/[^/]+\\.git$"))
+    then .source = {source: "github", repo: (.source.url | ltrimstr("https://github.com/") | rtrimstr(".git"))}
+    else . end)' "$MP_SRC") || exit 1
+
 # github-sourced marketplaces → {name: repo}
 target_common=$(jq -c '
     [to_entries[] | select(.value.source.source == "github")]
     | map({(.key): .value.source.repo}) | add // {}
-' "$MP_SRC") || exit 1
+' <<<"$mp_known") || exit 1
 # everything else except source:directory (machine-local) → {name: url|repo|path}
 target_private=$(jq -c '
     [to_entries[] | select(.value.source.source != "github" and .value.source.source != "directory")]
     | map({(.key): (.value.source.repo // .value.source.url // .value.source.path)}) | add // {}
-' "$MP_SRC") || exit 1
+' <<<"$mp_known") || exit 1
 
 # scope:user plugins whose marketplace (part after `@`) is a key of $1.
 _target_plugins_for_mp() {
