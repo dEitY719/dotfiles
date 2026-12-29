@@ -19,7 +19,7 @@ Tests: `tests/bats/setup/global_packages_setup.bats` (stubbed `uv`, no network).
 2. For each line, the first token is the spec, the rest are options. Derive
    the package name from the spec: strip `[extras]`, version specifiers
    (`==`, `>=`, ...) and markers, lowercase, `_`/`.` -> `-`.
-   - Not in `uv tool list` -> `uv tool install --native-tls <options...>
+   - Not in `uv tool list` -> `uv tool install --system-certs <options...>
      "<spec>"` (spec always last). A failure is a `ux_warning`; the loop
      continues.
    - Installed, no options -> skip (`ux_info`).
@@ -45,7 +45,7 @@ drift-checked (`--with=X` / `--python=V` are passed to uv but never checked).
 Other options are passed through with no drift check.
 
 Note: a tool without options is never upgraded or re-installed with new
-extras/version. To change those on a PC, run `uv tool install --native-tls
+extras/version. To change those on a PC, run `uv tool install --system-certs
 --force <options...> "<spec>"` there manually.
 
 ### Why markitdown has `--python 3.12 --with pip-system-certs`
@@ -64,7 +64,8 @@ breaks `markitdown <https url>` twice:
 - **Never uninstall.** Removing a line from `uv-tools.txt` does not remove
   the tool anywhere; unlisted tools only produce a warning. Uninstall
   manually with `uv tool uninstall <name>` on each PC.
-- **Always `--native-tls`.** Internal PCs sit behind a proxy with a private
-  CA in the system trust store; uv's bundled roots reject it. `--native-tls`
-  makes uv use the OS store and is harmless on external PCs.
+- **Always `--system-certs`.** Internal PCs sit behind a proxy with a private
+  CA in the system trust store; uv's bundled roots reject it. `--system-certs`
+  makes uv use the OS store and is harmless on external PCs. uv < 0.11 does
+  not know the flag, so `setup.sh` sets `UV_NATIVE_TLS=1` there instead (#2687).
 - Output only through `ux_lib` (`ux_info` / `ux_success` / `ux_warning`).

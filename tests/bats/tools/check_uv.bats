@@ -22,7 +22,7 @@ teardown() {
     assert_success
     assert_output --partial "Drift"
     mkdir -p "$HOME/dotfiles/uv"
-    printf 'native-tls = true\n' >"$HOME/dotfiles/uv/uv.toml.internal.local"
+    printf 'system-certs = true\n' >"$HOME/dotfiles/uv/uv.toml.internal.local"
     ln -sfn "$HOME/dotfiles/uv/uv.toml.internal.local" "$UV_CONF"
     run bash "$CHECK_UV" files
     assert_output --partial "Drift"
@@ -40,7 +40,7 @@ teardown() {
     run bash "$CHECK_UV" files
     assert_success
     refute_output --partial "Drift"
-    printf 'native-tls = true\n' >"$UV_CONF"
+    printf 'system-certs = true\n' >"$UV_CONF"
     run bash "$CHECK_UV" files
     assert_success
     refute_output --partial "Drift"
@@ -61,4 +61,9 @@ teardown() {
     run env DOTFILES_SETUP_MODE=internal DOTFILES_UV_EXTRA_INDEX_URL="$URL" \
         UV_EXTRA_INDEX_URL=https://other.test/simple bash "$CHECK_UV" env
     assert_output --partial "Mismatch"
+}
+
+@test "check_uv env: shows the TLS variable current uv reads (#2687)" {
+    run env UV_SYSTEM_CERTS=1 bash "$CHECK_UV" env
+    assert_output --regexp 'UV_SYSTEM_CERTS +: 1'
 }

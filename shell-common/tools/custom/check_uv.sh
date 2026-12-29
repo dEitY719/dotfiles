@@ -46,10 +46,10 @@ check_uv_config() {
     fi
 
     ux_section "User Settings (from ~/.config/uv/uv.toml, if any)"
-    local native_tls extra_index
-    native_tls="$(_uv_toml_get native-tls)"
+    local system_certs extra_index
+    system_certs="$(_uv_toml_get system-certs)"
     extra_index="$(_uv_toml_get extra-index-url)"
-    _format_setting "native-tls" "${native_tls:-[NOT SET]}"
+    _format_setting "system-certs" "${system_certs:-[NOT SET]}"
     _format_setting "extra-index-url" "${extra_index:-[NOT SET]}"
     echo ""
 }
@@ -128,7 +128,7 @@ check_uv_environment() {
     ux_section "UV Specific"
     _format_setting "UV_INDEX_URL" "${UV_INDEX_URL:-[NOT SET]}"
     _format_setting "UV_EXTRA_INDEX_URL" "${UV_EXTRA_INDEX_URL:-[NOT SET]}"
-    _format_setting "UV_NATIVE_TLS" "${UV_NATIVE_TLS:-[NOT SET]}"
+    _format_setting "UV_SYSTEM_CERTS" "${UV_SYSTEM_CERTS:-[NOT SET]}"
     _check_uv_mode_match
     echo ""
 }
@@ -158,7 +158,7 @@ check_uv_connectivity() {
                 ux_info "Possible causes:"
                 ux_bullet "Network connectivity issue"
                 ux_bullet "Proxy settings are misconfigured"
-                ux_bullet "native TLS not enabled (UV_NATIVE_TLS, required for corporate CA)"
+                ux_bullet "system certificates not enabled (UV_SYSTEM_CERTS, required for corporate CA)"
                 ;;
         esac
         tested=$((tested + 1))

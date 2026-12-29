@@ -47,12 +47,12 @@ EOF
     chmod +x "${STUB_BIN}/uv"
 }
 
-@test "installs a missing spec with --native-tls" {
+@test "installs a missing spec with --system-certs" {
     stub_uv
     printf 'markitdown[all]\n' >"$GLOBAL_PACKAGES_LIST"
     run bash "$GP_SETUP"
     assert_success
-    run grep -Fx 'tool install --native-tls markitdown[all]' "$UV_LOG"
+    run grep -Fx 'tool install --system-certs markitdown[all]' "$UV_LOG"
     assert_success
 }
 
@@ -70,7 +70,7 @@ EOF
     run env -u DOTFILES_SKIP_LOCAL_ENV DOTFILES_SETUP_MODE=internal bash "$fx/global-packages/setup.sh"
     assert_success
     run grep -F 'tool install' "$UV_LOG"
-    assert_output 'tool install --native-tls browser-use index=https://registry.corp-fake.test/simple'
+    assert_output 'tool install --system-certs browser-use index=https://registry.corp-fake.test/simple'
 }
 
 @test "skips an already-installed tool" {
@@ -100,7 +100,7 @@ EOF
     run bash "$GP_SETUP"
     assert_success
     run grep -F 'tool install' "$UV_LOG"
-    assert_output 'tool install --native-tls browser-use'
+    assert_output 'tool install --system-certs browser-use'
 }
 
 @test "warns about an unlisted installed tool and never uninstalls it" {
@@ -129,7 +129,7 @@ EOF
     run bash "$GP_SETUP"
     assert_success
     assert_output --partial '⚠'
-    run grep -Fx 'tool install --native-tls browser-use' "$UV_LOG"
+    run grep -Fx 'tool install --system-certs browser-use' "$UV_LOG"
     assert_success
 }
 
@@ -138,7 +138,7 @@ EOF
     printf 'markitdown[all] --python 3.12 --with pip-system-certs  # why\n' >"$GLOBAL_PACKAGES_LIST"
     run bash "$GP_SETUP"
     assert_success
-    run grep -Fx 'tool install --native-tls --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
+    run grep -Fx 'tool install --system-certs --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
     assert_success
 }
 
@@ -173,7 +173,7 @@ EOF
     printf 'markitdown v0.1.5\n- markitdown\n' >"$UV_INSTALLED"
     run bash "$GP_SETUP"
     assert_success
-    run grep -Fx 'tool install --native-tls --force --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
+    run grep -Fx 'tool install --system-certs --force --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
     assert_success
 }
 
@@ -184,7 +184,7 @@ EOF
     write_receipt 3.13 pip-system-certs
     run bash "$GP_SETUP"
     assert_success
-    run grep -Fx 'tool install --native-tls --force --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
+    run grep -Fx 'tool install --system-certs --force --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
     assert_success
 }
 
@@ -195,6 +195,23 @@ EOF
     write_receipt 3.12 other-pkg
     run bash "$GP_SETUP"
     assert_success
-    run grep -Fx 'tool install --native-tls --force --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
+    run grep -Fx 'tool install --system-certs --force --python 3.12 --with pip-system-certs markitdown[all]' "$UV_LOG"
     assert_success
+}
+
+@test "uv older than 0.11 rejects --system-certs: installs through UV_NATIVE_TLS (#2687)" {
+    cat >"${STUB_BIN}/uv" <<'EOF'
+#!/bin/sh
+case "$*" in
+    *--system-certs*) echo "error: unexpected argument '--system-certs' found" >&2; exit 2 ;;
+    "tool install"*) echo "$* native_tls=$UV_NATIVE_TLS" >>"$UV_LOG" ;;
+esac
+EOF
+    chmod +x "${STUB_BIN}/uv"
+    printf 'browser-use\n' >"$GLOBAL_PACKAGES_LIST"
+    run bash "$GP_SETUP"
+    assert_success
+    refute_output --partial '⚠'
+    run cat "$UV_LOG"
+    assert_output 'tool install browser-use native_tls=1'
 }

@@ -72,7 +72,7 @@ if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; t
 elif is_wsl; then
     # WSL 환경: Windows의 VS Code 설정 경로 사용
     # Windows APPDATA 경로를 가져와서 WSL 경로로 변환
-    WIN_APPDATA=$(cmd.exe /c "echo %APPDATA%" 2>/dev/null | tr -d '\r')
+    WIN_APPDATA=$(cmd.exe /c "echo %APPDATA%" 2>/dev/null | tr -d '\r') || WIN_APPDATA="" # set -e 로 죽지 않고 아래 안내로 (#2687)
     if [[ -n "$WIN_APPDATA" ]]; then
         WSL_APPDATA=$(wslpath "$WIN_APPDATA")
         VSCODE_SETTINGS_PATH="$WSL_APPDATA/Code/User/settings.json"

@@ -1,6 +1,6 @@
 # Global uv tools synced by global-packages/setup.sh.
 # Line format: <spec> [uv tool install options...]  (whitespace-separated)
-# Installed with `uv tool install --native-tls <options...> <spec>`; never
+# Installed with `uv tool install --system-certs <options...> <spec>`; never
 # uninstalled. `--python V` / `--with X` are also drift-checked against the
 # installed receipt and repaired with --force (see AGENTS.md).
 

@@ -151,3 +151,14 @@ dEitY719/equinest ${HOME}/para/project/equinest"
     run jq -r '[.[].repo | select(endswith("-skills"))] | length' "$TRACKED"
     assert_output "0"
 }
+
+@test "avatar_watched_repos: no python3 is a warning and a skip, not a failure (#2687)" {
+    local bin="${BATS_TEST_TMPDIR}/bin"
+    mkdir -p "$bin"
+    find /usr/bin/ /bin/ -maxdepth 1 ! -type d ! -name 'python3*' -exec ln -sf -t "$bin" {} +
+    run env PATH="$bin" bash "$SCRIPT"
+    assert_success
+    assert_output --partial "⚠"
+    assert_output --partial "python3 not found"
+    [ ! -e "$IW_WATCHED_REPOS" ]
+}
