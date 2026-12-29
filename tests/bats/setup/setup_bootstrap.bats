@@ -535,9 +535,12 @@ esac'
     _provisioned_pc
     rm "$BIN/zsh"
     _tool locale 'if [ -e "$BIN/locale-made" ]; then echo en_US.utf8; else echo C; fi'
+    # Like Debian's: locale-gen makes only what /etc/locale.gen has uncommented.
+    echo "# en_US.UTF-8 UTF-8" >"$BIN/locale.gen"
     _tool sudo 'case "$*" in
 "apt-get install"*) ln -s /bin/true "$BIN/zsh" ;;
-"locale-gen en_US.UTF-8") touch "$BIN/locale-made" ;;
+"sed -i "*) sed -i "$3" "$BIN/locale.gen" ;;
+"locale-gen en_US.UTF-8") if grep -qx "en_US.UTF-8 UTF-8" "$BIN/locale.gen"; then touch "$BIN/locale-made"; fi ;;
 esac'
     export BIN
     _run_setup_tty
@@ -547,15 +550,17 @@ esac'
     assert_output "tool:sudo true
 tool:sudo apt-get update
 tool:sudo apt-get install -y zsh locales
-tool:sudo sed -i s/^# *en_US.UTF-8 /en_US.UTF-8 / /etc/locale.gen
+tool:sudo sed -i s/^# *en_US\.UTF-8 /en_US.UTF-8 / /etc/locale.gen
 tool:sudo locale-gen en_US.UTF-8"
 }
 
 @test "#2665 AC-2: external notices from shell-common reach the summary without a warning" {
     _provisioned_pc
-    _stub "$ROOT/shell-common/setup.sh" 'echo "$2" >"$HOME/.dotfiles-setup-mode"
-echo "i  Claude account e-mails not set — run ./setup.sh -v"
-echo "i  env/security.local.sh still has placeholder values (CA_CERT) — fill in the real ones"'
+    # The real lines, so a reworded setup.d message fails here.
+    _stub "$ROOT/shell-common/setup.sh" "echo \"\$2\" >\"\$HOME/.dotfiles-setup-mode\"
+set -- env/security.local.sh; _wip_vars=CA_CERT; _wip_say=echo; _pcae_file=env/claude.local.sh
+$(grep -hE '^ +(ux_info|"\$_wip_say") .*(e-mails not set|still has placeholder)' "$_REAL/shell-common/setup.d/account_prompts.sh" \
+        "$_REAL/shell-common/setup.d/local_files.sh" | sed 's/ux_info/echo/')"
     export DOTFILES_SETUP_CHOICE=3
     _run_setup
     assert_success
