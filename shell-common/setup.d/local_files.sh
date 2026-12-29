@@ -92,11 +92,11 @@ _security_use_external() {
 # UV_SYSTEM_CERTS the user wrote is kept.
 _security_add_uv_system_certs() {
     ! grep -qE '^[^#]*UV_SYSTEM_CERTS=' "$1" || return 0
-    # The last assignment is the one the shell ends up with.
-    _sau_line="$(sed -n 's/^\(export \)\{0,1\}UV_NATIVE_TLS=\([^[:space:];#]\{1,\}\).*/\1UV_SYSTEM_CERTS=\2/p' "$1" | tail -n 1)"
-    [ -n "$_sau_line" ] || return 0
-    printf '\n%s\n' "$_sau_line" >>"$1"
-    ux_success "Added for uv 0.14+: $_sau_line"
+    grep -qE '^[[:space:]]*(export[[:space:]]+)?UV_NATIVE_TLS=[^[:space:];#]' "$1" || return 0
+    # A reference, not a parsed copy: quoting, $(...) and conditions stay right.
+    # shellcheck disable=SC2016
+    printf '\n%s\n' '[ -z "${UV_NATIVE_TLS-}" ] || export UV_SYSTEM_CERTS="$UV_NATIVE_TLS"' >>"$1"
+    ux_success "Added UV_SYSTEM_CERTS (same value as UV_NATIVE_TLS) for uv 0.14+"
 }
 
 # Install one generated local file without ever clobbering real values:
