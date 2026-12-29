@@ -679,6 +679,8 @@ claude_accounts_migrate() {
     _cam_json="$HOME/.claude/.claude.json"
     if [ ! -e "$_cam_json" ] && [ -f "$HOME/.claude.json" ]; then
         _cam_json="$HOME/.claude.json"
+    elif [ -f "$HOME/.claude.json" ] && ! cmp -s "$_cam_json" "$HOME/.claude.json"; then
+        ux_warning "Both ~/.claude.json and ~/.claude/.claude.json exist and differ — only the one inside ~/.claude is migrated"
     fi
     _cam_pre_size=""
     if [ -f "$_cam_json" ]; then
