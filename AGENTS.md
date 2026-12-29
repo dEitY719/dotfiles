@@ -38,8 +38,8 @@ All managed by `shell-common/setup.sh` (environment menu: public / internal / ex
 - **DO**: Run `mise run lint` before committing; the full test suite gates PR creation (`mise run pr-gate`), not commits — see `docs/.ssot/local-test-policy.md`.
 - **DO**: Use environment variables (e.g., `$SHELL_COMMON`) for sourcing files across shell contexts; test scripts in both bash and zsh.
 - **DO**: Follow directory placement rules — see **[Shell Common](./shell-common/AGENTS.md)** (`aliases/` vs `functions/` vs `tools/`, Direct-Exec Guard pattern, Bash/Zsh compatibility rules, diagnostic design standards).
-- **DON'T**: Use raw `echo`, `printf` or `tput` for user-facing output, or hardcode paths — use `ux_lib` and `$HOME`/relative paths.
-- **DON'T**: Commit secrets or sensitive data.
+- **DO**: 구현 전에 `docs/adr/`·`docs/.ssot/` 와 어긋나는지 확인해 사용자에게 알린다. 여러 모듈에 파급되는 새 결정은 코드보다 먼저 `docs/adr/` 에 쓴다.
+- **DON'T**: Use raw `echo`, `printf` or `tput` for user-facing output, or hardcode paths — use `ux_lib` and `$HOME`/relative paths. Never commit secrets or sensitive data.
 - **DON'T**: Use `${BASH_SOURCE[0]%/*}` for sourcing (bash-only, fails in zsh); use `${SHELL_COMMON}/path`.
 
 # Standards & References
