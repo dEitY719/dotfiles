@@ -80,8 +80,7 @@ _security_use_external() {
     # the shell sourcing this file would interpret.
     case "$_sue_crt" in "" | *[!A-Za-z0-9._/-]*) return 0 ;; esac
     sed -i -e "s|\"$LOCAL_CA_PLACEHOLDER\"|\"$_sue_crt\"|" \
-        -e 's/^#[[:space:]]*export UV_NATIVE_TLS=1/export UV_NATIVE_TLS=1/' \
-        -e 's/^#[[:space:]]*export UV_SYSTEM_CERTS=1/export UV_SYSTEM_CERTS=1/' "$1"
+        -e 's/^#[[:space:]]*export UV_NATIVE_TLS=1/export UV_NATIVE_TLS=1/' "$1"
     # Files created before the template had the line (#2495).
     grep -qE '^(export )?UV_NATIVE_TLS=' "$1" || printf '\nexport UV_NATIVE_TLS=1\n' >>"$1"
     ux_success "Using the installed CA: $_sue_crt"
