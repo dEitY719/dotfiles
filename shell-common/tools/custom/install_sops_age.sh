@@ -31,8 +31,9 @@ sops_age_print_versions() {
     ux_success "age:  $(age --version 2>/dev/null | head -n 1)"
 }
 
+# From $HOME: in the repo, mise stops at the not yet trusted mise.toml (#2668).
 install_sops_age_via_mise() {
-    mise use -g "sops@${SOPS_VERSION}" "age@${AGE_VERSION}"
+    (cd "$HOME" && mise use -g "sops@${SOPS_VERSION}" "age@${AGE_VERSION}")
 }
 
 install_sops_age_via_release() {
@@ -72,7 +73,7 @@ sops_age_shims_hint() {
 
 sops_age_manual_hints() {
     ux_section "Manual install"
-    ux_bullet "mise use -g sops@${SOPS_VERSION} age@${AGE_VERSION}"
+    ux_bullet "(cd ~ && mise use -g sops@${SOPS_VERSION} age@${AGE_VERSION})"
     ux_bullet "https://github.com/getsops/sops/releases/tag/v${SOPS_VERSION}  (sops-v${SOPS_VERSION}.linux.amd64 -> ~/.local/bin/sops)"
     ux_bullet "https://github.com/FiloSottile/age/releases/tag/v${AGE_VERSION}  (age, age-keygen -> ~/.local/bin/)"
     ux_bullet "Debian/Ubuntu: sudo apt install age  (sops is not in apt; use the release binary)"

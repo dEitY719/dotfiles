@@ -146,9 +146,10 @@ _setup_install_apt_prereqs() {
 }
 
 # Prints every missing item at once (F-5): SETUP_FIXES holds one
-# "<name>: <command>" per item, whatever was not fixed by an auto install.
+# "<name>: <command>" per item, whatever was not fixed by an auto install. An
+# item whose auto install ran and failed says so (#2668).
 _setup_prereq_check() {
-    local name kind arg manual tried=""
+    local name kind arg manual tried="" failed=""
     SETUP_FIXES=()
     while IFS='|' read -r name kind arg manual; do
         case "$kind" in
@@ -171,10 +172,16 @@ _setup_prereq_check() {
                 _setup_with_network "$arg" || true
                 if _setup_find_tool "$name" >/dev/null; then continue; fi
             fi
-            SETUP_FIXES+=("$name: $manual")
+            if [[ " $tried " == *" $arg "* ]]; then
+                failed+="${failed:+, }$name"
+                SETUP_FIXES+=("자동 설치 실패 — $name: $manual")
+            else
+                SETUP_FIXES+=("$name: $manual")
+            fi
             ;;
         esac
     done < <(_setup_prereq_table)
+    STEP_NOTE="${failed:+자동 설치 실패: $failed}"
     [ ${#SETUP_FIXES[@]} -eq 0 ]
 }
 
@@ -279,8 +286,21 @@ _setup_clone_skills() {
 # only get the read-only check: gateway-cli owns ~/.claude/settings.json there
 # and restore.sh enables plugins in it (#2343 open question).
 _setup_restore_plugins() {
-    local args=()
+    local args=() rc=0 report failed=() item
     SETUP_FIXES=("플러그인 복원: ./claude/plugin/restore.sh")
     if [ "$SETUP_MODE" = internal ]; then args=(--check); fi
-    _setup_with_network "${DOTFILES_DIR}/claude/plugin/restore.sh" ${args[@]+"${args[@]}"}
+    # One line per failed item, "<kind><TAB><item>[<TAB><fix>]" (#2668).
+    report=$(mktemp "${TMPDIR:-/tmp}/dotfiles-restore-XXXXXX") || report=""
+    RESTORE_FAILURE_REPORT="$report" \
+        _setup_with_network "${DOTFILES_DIR}/claude/plugin/restore.sh" ${args[@]+"${args[@]}"} || rc=$?
+    if [ -n "$report" ]; then
+        mapfile -t failed <"$report"
+        rm -f "$report"
+    fi
+    if [ ${#failed[@]} -gt 0 ]; then
+        STEP_NOTE="실패 ${#failed[@]}건"
+        item="${failed[0]#*$'\t'}"
+        SETUP_FIXES=("첫 실패 항목: ${item%%$'\t'*}" "${SETUP_FIXES[@]}")
+    fi
+    return "$rc"
 }

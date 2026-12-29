@@ -586,8 +586,89 @@ _store() {
     run "$PLUGDIR/restore.sh"
     assert_success
     run cat "$CLAUDE_CALLS"
-    assert_output "plugin marketplace add Egonex-AI/Understand-Anything
+    assert_output "plugin marketplace add https://github.com/Egonex-AI/Understand-Anything.git
 plugin install understand-anything@understand-anything"
+}
+
+@test "#2668 AC-1: only a bare owner/repo becomes an HTTPS URL; other sources pass through" {
+    _fake_claude
+    cat >"$PLUGDIR/marketplaces.json" <<'JSON'
+{"a": "own-er/re.po_1", "b": "git@ghes.example.invalid:team/b.git", "c": "https://ghes.example.invalid/team/c.git", "d": "./local/d", "e": "own/e#v1"}
+JSON
+    echo '{"plugins": []}' >"$PLUGDIR/plugins.json"
+    run "$PLUGDIR/restore.sh"
+    assert_success
+    run cat "$CLAUDE_CALLS"
+    assert_output "plugin marketplace add https://github.com/own-er/re.po_1.git
+plugin marketplace add git@ghes.example.invalid:team/b.git
+plugin marketplace add https://ghes.example.invalid/team/c.git
+plugin marketplace add ./local/d
+plugin marketplace add own/e#v1"
+}
+
+@test "#2668: internal mode keeps owner/repo, so the sync hook does not file it under company/" {
+    _fake_claude
+    echo "internal" >"$TEST_TEMP_HOME/.dotfiles-setup-mode"
+    mkdir -p "$TEST_TEMP_HOME/.claude/plugins"
+    run "$PLUGDIR/restore.sh"
+    assert_success
+    run head -n 1 "$CLAUDE_CALLS"
+    assert_output "plugin marketplace add Egonex-AI/Understand-Anything"
+}
+
+@test "#2668 AC-2: the tracked manifest has no git@github.com: entry" {
+    run jq -r '.[] | select(startswith("git@github.com:"))' "$_BATS_REAL_DOTFILES_ROOT/claude/plugin/marketplaces.json"
+    assert_success
+    assert_output ""
+}
+
+@test "#2668 AC-3: a store recorded from the HTTPS URL needs no add and is no drift" {
+    _fake_claude
+    _store understand-anything -- understand-anything@understand-anything
+    echo '{"understand-anything":{"source":{"source":"git","url":"https://github.com/Egonex-AI/Understand-Anything.git"}}}' >"$STORE/known_marketplaces.json"
+    run "$PLUGDIR/restore.sh"
+    assert_success
+    run "$PLUGDIR/restore.sh" --check
+    assert_success
+    assert_output --partial 'drift 없음'
+    [ ! -s "$CLAUDE_CALLS" ]
+}
+
+@test "#2668: a transient HTTPS add failure is retried once and can recover" {
+    _fake_claude
+    cat >"$FAKEBIN/claude" <<'SH'
+#!/bin/bash
+echo "$*" >>"$CLAUDE_CALLS"
+[ "$(wc -l <"$CLAUDE_CALLS")" -gt 1 ] || { echo "fatal: remote transport reported error" >&2; exit 1; }
+SH
+    run "$PLUGDIR/restore.sh"
+    assert_success
+    assert_output --partial 'Failed: 0'
+    run grep -c "marketplace add" "$CLAUDE_CALLS"
+    assert_output "2"
+}
+
+@test "#2668: a permanent HTTPS add failure is not retried" {
+    _fake_claude
+    CLAUDE_FAIL_ON=https://github.com/Egonex-AI/Understand-Anything.git CLAUDE_FAIL_MSG='Invalid marketplace schema' \
+        run "$PLUGDIR/restore.sh"
+    assert_failure 1
+    run grep -c "marketplace add" "$CLAUDE_CALLS"
+    assert_output "1"
+}
+
+@test "#2668: every counted failure has a report line, a broken store included" {
+    _fake_claude
+    echo broken >"$STORE/known_marketplaces.json"
+    export RESTORE_FAILURE_REPORT="$TEST_TEMP_HOME/report.tsv"
+    run "$PLUGDIR/restore.sh"
+    assert_failure 1
+    assert_output --partial 'Failed: 1'
+    rm -r "$STORE"
+    run "$PLUGDIR/restore.sh"
+    assert_failure 1
+    run cat "$RESTORE_FAILURE_REPORT"
+    assert_output "$(printf 'transient\t%s\ntransient\t%s' "$TEST_TEMP_HOME/.claude-personal" "$STORE")"
 }
 
 @test "restore.sh: marketplace present, plugin missing -> install only (#2344)" {
@@ -638,11 +719,11 @@ JSON
 
 @test "restore.sh: a failed marketplace add fails its plugins without calling install (#2344)" {
     _fake_claude
-    CLAUDE_FAIL_ON=Egonex-AI/Understand-Anything run "$PLUGDIR/restore.sh"
+    CLAUDE_FAIL_ON=https://github.com/Egonex-AI/Understand-Anything.git run "$PLUGDIR/restore.sh"
     assert_failure 1
     assert_output --partial 'Failed: 2'
-    run cat "$CLAUDE_CALLS"
-    assert_output "plugin marketplace add Egonex-AI/Understand-Anything"
+    run sort -u "$CLAUDE_CALLS"
+    assert_output "plugin marketplace add https://github.com/Egonex-AI/Understand-Anything.git"
 }
 
 # --- #2453: permanent vs transient failure classification --------------------

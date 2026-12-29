@@ -373,7 +373,7 @@ _failure_kind() {
 }
 
 # _fail_permanent <msg> <item> <fix> — print the item and its exact fix command, no
-# re-run advice; RESTORE_FAILURE_REPORT (set by skills-sync) gets a
+# re-run advice; RESTORE_FAILURE_REPORT (set by skills-sync and setup.sh) gets a
 # "permanent<TAB>item<TAB>fix" line so the caller can drop its own re-run hint.
 _fail_permanent() {
 	ux_error "  영구 실패: $1 — 재실행으로 해결되지 않음"
@@ -388,10 +388,37 @@ _fail_permanent() {
 # _fail_transient <msg> <item> — the retryable kind; keeps the re-run advice.
 _fail_transient() {
 	ux_error "  실패: $1"
+	_count_transient "$2"
+}
+# _count_transient <item> — count and report a failure whose message is already out.
+_count_transient() {
 	FAILED=$((FAILED + 1))
 	if [ -n "${RESTORE_FAILURE_REPORT:-}" ]; then
-		printf 'transient\t%s\n' "$2" >>"$RESTORE_FAILURE_REPORT"
+		printf 'transient\t%s\n' "$1" >>"$RESTORE_FAILURE_REPORT"
 	fi
+}
+
+# _mp_source <repo> — what `marketplace add` gets: a bare owner/repo as its HTTPS
+# URL, because a new PC has neither an SSH key nor GitHub's host key (#2668).
+# internal PCs keep owner/repo: claude records a URL as source "git", which
+# plugin-sync.sh and reconcile.sh would file under the private company/ manifest.
+_mp_source() {
+	if [ "$MODE" != internal ] && [[ "$1" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
+		printf 'https://github.com/%s.git\n' "${1%.git}"
+	else
+		printf '%s\n' "$1"
+	fi
+}
+
+# _add_marketplace <out-var> <repo> — add it; a transient HTTPS failure gets one retry.
+_add_marketplace() {
+	local src
+	src=$(_mp_source "$2")
+	_claude_run "$1" claude plugin marketplace add "$src" && return 0
+	case "$src" in https://*) ;; *) return 1 ;; esac
+	[ "$(_failure_kind "${!1}")" = transient ] || return 1
+	ux_info "  재시도: $src"
+	_claude_run "$1" claude plugin marketplace add "$src"
 }
 
 # _mp_fix <scope-label> <name> <repo> — the fix command for a marketplace that
@@ -567,7 +594,7 @@ _restore_from() {
 		[ -n "$name" ] || continue
 		if _in_list "$name" "$STORE_MPS"; then
 			PRESENT=$((PRESENT + 1))
-		elif [ "$DRY_RUN" -eq 1 ] || _claude_run out claude plugin marketplace add "$repo"; then
+		elif [ "$DRY_RUN" -eq 1 ] || _add_marketplace out "$repo"; then
 			ux_success "  add: ${name} (${repo})"
 			MP_ADDED=$((MP_ADDED + 1))
 			DRY_MPS="${DRY_MPS}${name}"$'\n'
@@ -750,12 +777,12 @@ _run_for_config_dir() {
 			fi
 		else
 			ux_error "  플러그인 저장소 없음: $STORE_DIR — 먼저 ./claude/setup.sh 를 실행하세요."
-			FAILED=$((FAILED + 1))
+			_count_transient "$STORE_DIR"
 		fi
 		return 0
 	fi
 	if ! _load_store || ! _load_enabled; then
-		FAILED=$((FAILED + 1))
+		_count_transient "$CLAUDE_CONFIG_DIR"
 		return 0
 	fi
 	if [ "$CHECK" -eq 1 ]; then
