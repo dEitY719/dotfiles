@@ -38,3 +38,11 @@ _home_with_zshrc() { # an isolated $HOME whose .zshrc is this checkout's
     assert_success
     assert_output --partial "omz-loaded"
 }
+
+@test "#2674: a leftover zsh-autosuggestions folder without oh-my-zsh is not listed as a plugin" {
+    _home_with_zshrc
+    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    run zsh -ic 'echo "plugins=[$plugins]"'
+    assert_success
+    assert_output --partial "plugins=[git]"
+}

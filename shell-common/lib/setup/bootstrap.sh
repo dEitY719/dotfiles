@@ -281,8 +281,8 @@ _setup_claude_skip_notice() {
 _setup_omz_notice() {
     if [ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ]; then return 0; fi
     ux_info "oh-my-zsh 가 없어 zsh 가 기본 프롬프트로 시작합니다"
-    ux_bullet_sub "설치: ./shell-common/tools/custom/install_zsh.sh"
-    ux_bullet_sub "이어서 테마 설치: ./shell-common/tools/custom/install_p10k.sh"
+    # One command: install_zsh.sh clears the screen, so a second line would be lost.
+    ux_bullet_sub "설치 (테마 포함): ./shell-common/tools/custom/install_zsh.sh && ./shell-common/tools/custom/install_p10k.sh"
 }
 
 # GIT_TERMINAL_PROMPT / BatchMode: a credential or host-key prompt would wait
