@@ -79,3 +79,28 @@ JSON
     assert_success
     assert_output '{"kept":"org/kept"}'
 }
+
+@test "_claude_plugin_known_marketplaces rewrites only https://github.com/<owner>/<repo>.git git sources (#2672)" {
+    cat > "$BATS_TEST_TMPDIR/known.json" <<'JSON'
+{
+  "https":   {"source": {"source": "git", "url": "https://github.com/own/re.po.git"}, "installLocation": "/x"},
+  "github":  {"source": {"source": "github", "repo": "a/b"}},
+  "dir":     {"source": {"source": "directory", "path": "/opt/x"}},
+  "ssh":     {"source": {"source": "git", "url": "git@github.com:own/repo.git"}},
+  "ghes":    {"source": {"source": "git", "url": "https://ghes.example.com/own/repo.git"}},
+  "suffix":  {"source": {"source": "git", "url": "https://github.com.evil.net/own/repo.git"}},
+  "inpath":  {"source": {"source": "git", "url": "https://ghes.example.com/https://github.com/own/repo.git"}},
+  "nourl":   {"source": {"source": "git"}}
+}
+JSON
+    run bash -c ". '$FILE' 2>/dev/null; _claude_plugin_known_marketplaces '$BATS_TEST_TMPDIR/known.json'"
+    assert_success
+    [ "$output" = "$(jq -c '.https.source = {source: "github", repo: "own/re.po"}' "$BATS_TEST_TMPDIR/known.json")" ]
+}
+
+@test "_claude_plugin_known_marketplaces fails on malformed JSON instead of reading it as empty (#2672)" {
+    echo '{broken' > "$BATS_TEST_TMPDIR/known.json"
+    run bash -c ". '$FILE' 2>/dev/null; _claude_plugin_known_marketplaces '$BATS_TEST_TMPDIR/known.json'"
+    assert_failure
+    assert_output ''
+}

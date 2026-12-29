@@ -127,6 +127,40 @@ _activate_company() {
     assert_output --partial 'no drift'
 }
 
+# restore.sh 가 신규 PC 에서 만드는 저장소: 'understand' 가 HTTPS URL 로 add 됨 (#2672).
+_understand_added_by_url() {
+    local f="$CLAUDE_SHARED_PLUGINS_DIR/known_marketplaces.json"
+    jq --arg u "$1" '.understand.source = {source: "git", url: $u}' "$f" > "$f.tmp" && mv "$f.tmp" "$f"
+}
+
+@test "reconcile.sh --check: a github.com HTTPS git source matches its owner/repo overlay entry (#2672)" {
+    _seed_in_sync_manifest
+    _understand_added_by_url "https://github.com/Egonex-AI/Understand.git"
+    run "$SCRIPT" --check
+    assert_success
+    assert_output --partial 'no drift'
+}
+
+@test "reconcile.sh: a github.com HTTPS git source is still public when shell-common is unavailable (#2672)" {
+    _seed_in_sync_manifest
+    _understand_added_by_url "https://github.com/Egonex-AI/Understand.git"
+    run env SHELL_COMMON="$TEST_TEMP_HOME/nowhere" "$SCRIPT" --check
+    assert_success
+    assert_output --partial 'no drift'
+}
+
+@test "reconcile.sh --apply: an HTTPS git source on another host goes to company/ (#2672)" {
+    _seed_in_sync_manifest
+    _activate_company
+    _understand_added_by_url "https://ghes.example.com/Egonex-AI/Understand.git"
+    run "$SCRIPT" --apply
+    assert_success
+    run jq -c . "$REPO/claude/plugin/company/marketplaces.json"
+    assert_output '{"understand":"https://ghes.example.com/Egonex-AI/Understand.git"}'
+    run jq -c . "$REPO/claude/plugin/marketplaces.local.json"
+    assert_output '{}'
+}
+
 @test "reconcile.sh --check on drift prints a table and exits non-zero" {
     _seed_drifted_manifest
     run "$SCRIPT" --check

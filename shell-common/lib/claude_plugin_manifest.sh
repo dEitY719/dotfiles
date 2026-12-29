@@ -138,6 +138,22 @@ _claude_plugin_tombstone_prune() {
           plugins:      (($old.plugins // []) - $pl)}' 2>/dev/null
 }
 
+# _claude_plugin_known_marketplaces <known_marketplaces.json>
+#
+# Emit the store's marketplaces as compact JSON, with an
+# https://github.com/<owner>/<repo>.git git source rewritten to the github
+# source it equals (#2672): claude records a marketplace added by URL as
+# source "git", and restore.sh adds public ones by URL. Without this the two
+# classifiers (claude/hooks/plugin-sync.sh, claude/plugin/reconcile.sh) would
+# file it as a private one. git@github.com: stays "git" — it may be a private
+# repo. Fails on malformed JSON, so a broken store never reads as an empty one.
+_claude_plugin_known_marketplaces() {
+    jq -c 'map_values(
+        ((select(.source.source == "git") | .source.url | strings
+            | capture("^https://github\\.com/(?<r>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$").r) // null) as $r
+        | if $r then .source = {source: "github", repo: $r} else . end)' "$1" 2>/dev/null
+}
+
 # _claude_plugin_git_url <url>
 #
 # The URL form a manifest stores (#2453). `claude plugin marketplace add` reads

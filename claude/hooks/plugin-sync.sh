@@ -158,6 +158,17 @@ if ! command -v _claude_plugin_tombstone_prune >/dev/null 2>&1; then
 	}
 fi
 
+# Same contract again (#2672): without it an HTTPS github.com marketplace would
+# be filed as an internal one.
+if ! command -v _claude_plugin_known_marketplaces >/dev/null 2>&1; then
+	_claude_plugin_known_marketplaces() {
+		jq -c 'map_values(
+		    ((select(.source.source == "git") | .source.url | strings
+		        | capture("^https://github\\.com/(?<r>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$").r) // null) as $r
+		    | if $r then .source = {source: "github", repo: $r} else . end)' "$1" 2>/dev/null
+	}
+fi
+
 SRC="$HOME/.claude-shared/plugins"
 MP_SRC="$SRC/known_marketplaces.json"
 PL_SRC="$SRC/installed_plugins.json"
@@ -323,14 +334,15 @@ _resolve_sync_title() {
 if [ "$action" = "add" ]; then
 	[ -f "$MP_SRC" ] && [ -f "$PL_SRC" ] || exit 0
 
-	mp_common=$(jq -c '
+	mp_known=$(_claude_plugin_known_marketplaces "$MP_SRC") || exit 0
+	mp_common=$(printf '%s' "$mp_known" | jq -c '
         [to_entries[] | select(.value.source.source == "github")]
         | map({(.key): .value.source.repo}) | add // {}
-    ' "$MP_SRC") || exit 0
-	mp_internal=$(jq -c '
+    ') || exit 0
+	mp_internal=$(printf '%s' "$mp_known" | jq -c '
         [to_entries[] | select(.value.source.source != "github" and .value.source.source != "directory")]
         | map({(.key): (.value.source.repo // .value.source.url // .value.source.path)}) | add // {}
-    ' "$MP_SRC") || exit 0
+    ') || exit 0
 
 	plugins_common=$(_extract_plugins_for_mp "$mp_common") || exit 0
 	plugins_internal=$(_extract_plugins_for_mp "$mp_internal") || exit 0
