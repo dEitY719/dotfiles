@@ -80,10 +80,23 @@ _security_use_external() {
     # the shell sourcing this file would interpret.
     case "$_sue_crt" in "" | *[!A-Za-z0-9._/-]*) return 0 ;; esac
     sed -i -e "s|\"$LOCAL_CA_PLACEHOLDER\"|\"$_sue_crt\"|" \
-        -e 's/^#[[:space:]]*export UV_NATIVE_TLS=1/export UV_NATIVE_TLS=1/' "$1"
+        -e 's/^#[[:space:]]*export UV_NATIVE_TLS=1/export UV_NATIVE_TLS=1/' \
+        -e 's/^#[[:space:]]*export UV_SYSTEM_CERTS=1/export UV_SYSTEM_CERTS=1/' "$1"
     # Files created before the template had the line (#2495).
     grep -qE '^(export )?UV_NATIVE_TLS=' "$1" || printf '\nexport UV_NATIVE_TLS=1\n' >>"$1"
     ux_success "Using the installed CA: $_sue_crt"
+}
+
+# uv >= 0.14 reads only UV_SYSTEM_CERTS, uv < 0.11 only UV_NATIVE_TLS (#2693).
+# Give a file that sets just the old name the new one with the same value; a
+# UV_SYSTEM_CERTS the user wrote is kept.
+_security_add_uv_system_certs() {
+    ! grep -qE '^[^#]*UV_SYSTEM_CERTS=' "$1" || return 0
+    # The last assignment is the one the shell ends up with.
+    _sau_line="$(sed -n 's/^\(export \)\{0,1\}UV_NATIVE_TLS=\([^[:space:];#]\{1,\}\).*/\1UV_SYSTEM_CERTS=\2/p' "$1" | tail -n 1)"
+    [ -n "$_sau_line" ] || return 0
+    printf '\n%s\n' "$_sau_line" >>"$1"
+    ux_success "Added for uv 0.14+: $_sau_line"
 }
 
 # Install one generated local file without ever clobbering real values:
@@ -216,6 +229,7 @@ setup_security_config() {
             ux_info "Configuring security for external company PC (Custom Certificate)"
             if [ -f "$security_local" ]; then
                 _security_use_external "$security_local"
+                _security_add_uv_system_certs "$security_local"
             fi
             ;;
         *)

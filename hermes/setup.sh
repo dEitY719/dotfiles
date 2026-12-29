@@ -166,7 +166,7 @@ _hermes_install_cli() {
 		ux_info "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
 	elif grep -qE 'UnknownIssuer|CERTIFICATE_VERIFY_FAILED|certificate (problem|verification failed)' "${install_log}"; then
 		ux_warning "Hermes CLI install failed: TLS certificate not trusted — check the CA settings in shell-common/env/security.local.sh"
-		ux_bullet "Set CA_CERT and SSL_CERT_FILE there to the installed .crt, and enable: export UV_NATIVE_TLS=1"
+		ux_bullet "Set CA_CERT and SSL_CERT_FILE there to the installed .crt, and enable: export UV_SYSTEM_CERTS=1 UV_NATIVE_TLS=1"
 		ux_bullet "Retry: ./setup-extras.sh (it applies those settings; ./hermes/setup.sh needs a new shell first)"
 	else
 		ux_warning "Hermes CLI install failed (network or proxy is the usual cause)"

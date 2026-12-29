@@ -272,7 +272,7 @@ _assert_tracked_rc_clean() {
     assert_success
     assert_output --partial "cause: invalid peer certificate: UnknownIssuer"
     assert_output --partial "shell-common/env/security.local.sh"
-    assert_output --partial "UV_NATIVE_TLS=1"
+    assert_output --partial "export UV_SYSTEM_CERTS=1 UV_NATIVE_TLS=1"
     refute_output --partial "network or proxy"
 }
 

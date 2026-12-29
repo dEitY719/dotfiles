@@ -109,9 +109,11 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
     grep -qx "CA_CERT=\"$ca\"" "$ENV_DIR/security.local.sh"
     grep -qx "SSL_CERT_FILE=\"$ca\"" "$ENV_DIR/security.local.sh"
     grep -qx "export UV_NATIVE_TLS=1" "$ENV_DIR/security.local.sh"
+    grep -qx "export UV_SYSTEM_CERTS=1" "$ENV_DIR/security.local.sh"
     # What a consumer gets, not only what the file says.
-    run env -u SSL_CERT_FILE -u UV_NATIVE_TLS sh -c '. "$1"; echo "$SSL_CERT_FILE $NODE_EXTRA_CA_CERTS $UV_NATIVE_TLS"' _ "$ENV_DIR/security.local.sh"
-    assert_output "$ca $ca 1"
+    run env -u SSL_CERT_FILE -u UV_NATIVE_TLS -u UV_SYSTEM_CERTS \
+        sh -c '. "$1"; echo "$SSL_CERT_FILE $NODE_EXTRA_CA_CERTS $UV_NATIVE_TLS $UV_SYSTEM_CERTS"' _ "$ENV_DIR/security.local.sh"
+    assert_output "$ca $ca 1 1"
 
     cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
     _install_ca second.crt # a later certificate must not undo the choice either
@@ -132,12 +134,56 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
     refute_output --partial "Run 'setup_crt.sh'"
 }
 
-@test "#2664 AC-1: a kept local file without the uv line gets it added" {
+@test "#2664 AC-1: a kept local file without the uv lines gets them added" {
     _install_ca corp-fake.crt
-    grep -v UV_NATIVE_TLS "$ENV_DIR/security.local.example" >"$ENV_DIR/security.local.sh"
+    grep -v '^#export UV_' "$ENV_DIR/security.local.example" >"$ENV_DIR/security.local.sh"
     run_setup_fn _pre_external
     assert_success
     [ "$(grep -cx "export UV_NATIVE_TLS=1" "$ENV_DIR/security.local.sh")" = 1 ]
+    [ "$(grep -cx "export UV_SYSTEM_CERTS=1" "$ENV_DIR/security.local.sh")" = 1 ]
+}
+
+# A PC set up before #2693: its own CA is already in place, so the CA fill-in is
+# skipped, and only the variable uv 0.14 ignores is on.
+_old_security_local() {
+    {
+        printf 'CA_CERT="/usr/local/share/ca-certificates/mine.crt"\n'
+        printf 'SSL_CERT_FILE="/usr/local/share/ca-certificates/mine.crt"\n'
+        printf '%s\n' "$@"
+    } >"$ENV_DIR/security.local.sh"
+}
+
+@test "#2693 AC-2: a file with only UV_NATIVE_TLS gets UV_SYSTEM_CERTS once, same value" {
+    local val
+    for val in 1 true '"1" # proxy'; do
+        _old_security_local "export UV_NATIVE_TLS=$val"
+        cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/before"
+        run_setup_fn _pre_external
+        assert_success
+        # Only added to: every line that was there still is, unchanged.
+        ! diff "$TEST_TEMP_HOME/before" "$ENV_DIR/security.local.sh" | grep '^<' || fail "$val: changed a line"
+        [ "$(grep -c '^export UV_SYSTEM_CERTS=' "$ENV_DIR/security.local.sh")" = 1 ]
+        run env -u UV_NATIVE_TLS -u UV_SYSTEM_CERTS \
+            sh -c '. "$1"; echo "$UV_NATIVE_TLS $(printenv UV_SYSTEM_CERTS)"' _ "$ENV_DIR/security.local.sh"
+        [ "${lines[0]% *}" = "${lines[0]#* }" ] || fail "$val: $output"
+
+        cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
+        run_setup_fn _pre_external
+        assert_success
+        cmp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
+    done
+}
+
+@test "#2693: a UV_SYSTEM_CERTS the user wrote, or UV_NATIVE_TLS left off, adds nothing" {
+    local line
+    for line in 'export UV_SYSTEM_CERTS=0' '  export UV_SYSTEM_CERTS=0' '#export UV_NATIVE_TLS=1'; do
+        _old_security_local "$line"
+        [ "$line" = '#export UV_NATIVE_TLS=1' ] || printf 'export UV_NATIVE_TLS=1\n' >>"$ENV_DIR/security.local.sh"
+        cp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
+        run_setup_fn _pre_external
+        assert_success
+        cmp "$ENV_DIR/security.local.sh" "$TEST_TEMP_HOME/expected"
+    done
 }
 
 @test "#2664 AC-2: no CA, several CAs or an unsafe file name keep the placeholder and the warning" {
@@ -152,6 +198,7 @@ _install_ca() { # _install_ca <name>...: fake certificates in the CA dir
         grep -q '^CA_CERT=".*/example-ca.crt"' "$ENV_DIR/security.local.sh"
         grep -q '^SSL_CERT_FILE=".*/example-ca.crt"' "$ENV_DIR/security.local.sh"
         grep -q '^#export UV_NATIVE_TLS=1' "$ENV_DIR/security.local.sh"
+        grep -q '^#export UV_SYSTEM_CERTS=1' "$ENV_DIR/security.local.sh"
     done
 }
 
