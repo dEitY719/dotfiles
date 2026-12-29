@@ -174,7 +174,7 @@ if ! command -v _claude_plugin_known_marketplaces >/dev/null 2>&1; then
 	_claude_plugin_known_marketplaces() {
 		jq -c 'map_values((select(.source.source == "git")
 		    | .source = {source: "github"} + (.source.url | strings
-		        | capture("^https://github\\.com/(?<repo>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$"; "i"))) // .)' "$1" 2>/dev/null
+		        | capture("^https://github\\.com/(?<repo>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$"; "i"))) // .)' "$1"
 	}
 fi
 

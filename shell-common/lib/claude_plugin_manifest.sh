@@ -145,12 +145,15 @@ _claude_plugin_tombstone_prune() {
 # source it equals (#2672): claude records a marketplace added by URL as
 # source "git", and restore.sh adds public ones by URL. Without this the two
 # classifiers (claude/hooks/plugin-sync.sh, claude/plugin/reconcile.sh) would
-# file it as a private one. git@github.com: stays "git" — it may be a private
-# repo. Fails on malformed JSON, so a broken store never reads as an empty one.
+# file it as a private one. A URL does not say whether the repo is private, so
+# every one on github.com counts as public, as owner/repo and register.sh do; on
+# an internal PC, reconcile.sh --apply moves such an entry out of company/.
+# git@github.com: stays "git" — it may be a private repo. Fails on malformed
+# JSON, so a broken store never reads as an empty one.
 _claude_plugin_known_marketplaces() {
     jq -c 'map_values((select(.source.source == "git")
         | .source = {source: "github"} + (.source.url | strings
-            | capture("^https://github\\.com/(?<repo>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$"; "i"))) // .)' "$1" 2>/dev/null
+            | capture("^https://github\\.com/(?<repo>[A-Za-z0-9._-]+/[A-Za-z0-9._-]+)\\.git$"; "i"))) // .)' "$1"
 }
 
 # _claude_plugin_git_url <url>
