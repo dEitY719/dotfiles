@@ -400,8 +400,8 @@ _count_transient() {
 
 # _mp_source <repo> — what `marketplace add` gets: a bare owner/repo as its HTTPS
 # URL, because a new PC has neither an SSH key nor GitHub's host key (#2668).
-# internal PCs keep owner/repo, as before #2668. claude records the URL as source
-# "git"; plugin-sync.sh and reconcile.sh read it back as github.
+# internal PCs keep owner/repo: claude records a URL as source "git", which
+# plugin-sync.sh and reconcile.sh would file under the private company/ manifest.
 _mp_source() {
 	if [ "$MODE" != internal ] && [[ "$1" =~ ^[A-Za-z0-9-]+/[A-Za-z0-9._-]+$ ]]; then
 		printf 'https://github.com/%s.git\n' "${1%.git}"
