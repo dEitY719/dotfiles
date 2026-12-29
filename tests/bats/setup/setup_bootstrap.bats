@@ -14,7 +14,7 @@ _JQ="$(command -v jq)"
 _GIT="$(command -v git)"
 # util-linux only: BSD script(1) (macOS) has no -e/-c.
 _SCRIPT="$(script --version 2>/dev/null | grep -q util-linux && command -v script || true)"
-BASE_TOOLS="bash sh awk cat grep sed dirname date mkdir rm tail head tr wc cut sort tee chmod ln touch id uname readlink mktemp sleep env ls basename cmp diff cp find"
+BASE_TOOLS="bash sh cat grep sed dirname date mkdir rm tail head tr wc cut sort tee chmod ln touch id uname readlink mktemp sleep env ls basename cmp diff cp find"
 
 _stub() { # _stub <path> [extra shell lines]
     mkdir -p "$(dirname "$1")"
@@ -308,6 +308,7 @@ _provisioned_pc() {
     _run_setup
     assert_success
     assert_output --partial "영구 실패 조치: fix-it"
+    assert_equal "$(grep -c "fix-it" <<<"$output")" 1
     refute_output --partial "플러그인 복원: ./claude/plugin/restore.sh"
 }
 

@@ -286,25 +286,32 @@ _setup_clone_skills() {
 # only get the read-only check: gateway-cli owns ~/.claude/settings.json there
 # and restore.sh enables plugins in it (#2343 open question).
 _setup_restore_plugins() {
-    local args=() rc=0 report failed=() fixes=() item
-    SETUP_FIXES=("플러그인 복원: ./claude/plugin/restore.sh")
+    local args=() rc=0 report n=0 kind item fix first="" retry=0 seen="|" fixes=()
+    local rerun="플러그인 복원: ./claude/plugin/restore.sh"
+    SETUP_FIXES=("$rerun")
     if [ "$SETUP_MODE" = internal ]; then args=(--check); fi
     # One line per failed item, "<kind><TAB><item>[<TAB><fix>]" (#2668).
     report=$(mktemp "${TMPDIR:-/tmp}/dotfiles-restore-XXXXXX") || report=""
     RESTORE_FAILURE_REPORT="$report" \
         _setup_with_network "${DOTFILES_DIR}/claude/plugin/restore.sh" ${args[@]+"${args[@]}"} || rc=$?
-    if [ -n "$report" ]; then
-        mapfile -t failed <"$report"
-        if [ ${#failed[@]} -gt 0 ]; then
-            STEP_NOTE="실패 ${#failed[@]}건"
-            item="${failed[0]#*$'\t'}"
-            # A permanent failure never heals on a re-run (#2453): show its fix,
-            # and keep the re-run line only when a transient one is left.
-            mapfile -t fixes < <(awk -F'\t' '$1 == "permanent" && !seen[$3]++ { print "영구 실패 조치: " $3 }' "$report")
-            if grep -q '^transient' "$report"; then fixes+=("${SETUP_FIXES[@]}"); fi
-            SETUP_FIXES=("첫 실패 항목: ${item%%$'\t'*}" ${fixes[@]+"${fixes[@]}"})
+    if [ -z "$report" ]; then return "$rc"; fi
+    while IFS=$'\t' read -r kind item fix; do
+        n=$((n + 1))
+        first="${first:-$item}"
+        # A permanent failure never heals on a re-run (#2453): show its fix, once,
+        # and keep the re-run line only when a transient one is left.
+        if [ "$kind" != permanent ]; then
+            retry=1
+        elif [[ "$seen" != *"|$fix|"* ]]; then
+            seen+="$fix|"
+            fixes+=("영구 실패 조치: $fix")
         fi
-        rm -f "$report"
+    done <"$report"
+    rm -f "$report"
+    if [ "$n" -gt 0 ]; then
+        STEP_NOTE="실패 ${n}건"
+        SETUP_FIXES=("첫 실패 항목: $first" ${fixes[@]+"${fixes[@]}"})
+        if [ "$retry" = 1 ]; then SETUP_FIXES+=("$rerun"); fi
     fi
     return "$rc"
 }
