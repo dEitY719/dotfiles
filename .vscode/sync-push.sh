@@ -80,7 +80,7 @@ if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OSTYPE" == "win32" ]]; t
 elif is_wsl; then
     # 실행해 본다: interop 이 꺼지면 cmd.exe 가 PATH 에 있어도 실행되지 않는다 (#2687).
     if ! cmd.exe /c exit >/dev/null 2>&1; then
-        log_info "WSL 에서 cmd.exe 를 실행할 수 없습니다 (interop 비활성화?) — VS Code 설정 동기화를 건너뜁니다"
+        log_info "WSL 에서 cmd.exe 를 실행할 수 없습니다 (PATH 에 없거나 interop 비활성화) — VS Code 설정 동기화를 건너뜁니다"
         exit 0
     fi
     # WSL 환경: Windows의 VS Code 설정 경로 사용
