@@ -9,7 +9,6 @@ TOOLS_DIR="${DOTFILES_ROOT}/shell-common/tools/custom"
 
 setup() {
     setup_isolated_home
-    unset ZSH_CUSTOM
     STUB_BIN="$BATS_TEST_TMPDIR/bin"
     export CALL_LOG="$BATS_TEST_TMPDIR/calls"
     mkdir -p "$STUB_BIN" "$HOME/.oh-my-zsh/custom"
