@@ -56,6 +56,18 @@ EOF
     assert_success
 }
 
+@test "--system-certs is passed in every setup mode, not only internal (#2687)" {
+    stub_uv
+    printf 'browser-use\n' >"$GLOBAL_PACKAGES_LIST"
+    for mode in public external internal; do
+        : >"$UV_LOG"
+        run env DOTFILES_SETUP_MODE="$mode" bash "$GP_SETUP"
+        assert_success
+        run grep 'tool install' "$UV_LOG"
+        assert_output 'tool install --system-certs browser-use'
+    done
+}
+
 @test "internal: installs see the registry URL though the calling shell never loaded it (#2495)" {
     stub_uv
     sed -i 's|^echo "\$\*"|echo "$* index=${UV_EXTRA_INDEX_URL-}"|' "${STUB_BIN}/uv"

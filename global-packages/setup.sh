@@ -82,7 +82,8 @@ main() {
     # Tool header lines look like "name vX.Y.Z"; "- entrypoint" lines skipped.
     local installed line spec name listed="" extra
     local -a toks opts force tls=(--system-certs)
-    # uv < 0.11 (mise.toml pins one) rejects the flag; it reads the old variable (#2687).
+    # Every setup mode gets the flag; only uv < 0.11 (mise.toml pins one), which
+    # rejects it, gets the old variable instead (#2687).
     if ! uv --system-certs --version >/dev/null 2>&1; then
         tls=()
         export UV_NATIVE_TLS=1

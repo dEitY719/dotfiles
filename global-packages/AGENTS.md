@@ -64,7 +64,7 @@ breaks `markitdown <https url>` twice:
 - **Never uninstall.** Removing a line from `uv-tools.txt` does not remove
   the tool anywhere; unlisted tools only produce a warning. Uninstall
   manually with `uv tool uninstall <name>` on each PC.
-- **Always `--system-certs`.** Internal PCs sit behind a proxy with a private
+- **Always `--system-certs`, in every setup mode.** Internal PCs sit behind a proxy with a private
   CA in the system trust store; uv's bundled roots reject it. `--system-certs`
   makes uv use the OS store and is harmless on external PCs. uv < 0.11 does
   not know the flag, so `setup.sh` sets `UV_NATIVE_TLS=1` there instead (#2687).

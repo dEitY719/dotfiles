@@ -158,7 +158,7 @@ check_uv_connectivity() {
                 ux_info "Possible causes:"
                 ux_bullet "Network connectivity issue"
                 ux_bullet "Proxy settings are misconfigured"
-                ux_bullet "system certificates not enabled (UV_SYSTEM_CERTS, required for corporate CA)"
+                ux_bullet "system certificates not enabled (UV_SYSTEM_CERTS: internal mode exports it, for the corporate CA)"
                 ;;
         esac
         tested=$((tested + 1))
