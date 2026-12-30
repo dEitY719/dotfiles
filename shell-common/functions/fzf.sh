@@ -108,7 +108,7 @@ _fzf_help_rows_config() {
     ux_bullet "FZF_CTRL_T_COMMAND - Ctrl+T command"
     ux_bullet "FZF_CTRL_R_OPTS - Ctrl+R options"
     ux_bullet "FZF_ALT_C_COMMAND - Alt+C command"
-    ux_info "Example: Add to ~/.bashrc or ~/.zshrc"
+    ux_info "Example: Add to ~/.bashrc.local or ~/.zshrc.local"
     ux_bullet "export FZF_DEFAULT_OPTS='--multi --preview \"head -20 {}\"'"
 }
 

@@ -29,7 +29,7 @@ _zsh_autosuggestions_help_summary() {
     ux_bullet_sub "example: example usage"
     ux_bullet_sub "env: ZSH_AUTOSUGGEST_* variables"
     ux_bullet_sub "strategies: history | completion | match_prev_cmd"
-    ux_bullet_sub "customize: ~/.zshrc snippets"
+    ux_bullet_sub "customize: ~/.zshrc.local snippets"
     ux_bullet_sub "status: installation status"
     ux_bullet_sub "details: zsh-autosuggestions-help <section>"
 }
@@ -88,10 +88,10 @@ _zsh_autosuggestions_help_rows_strategies() {
 }
 
 _zsh_autosuggestions_help_rows_customize() {
-    ux_info "Add to ~/.zshrc (before sourcing zsh-autosuggestions):"
+    ux_info "Add to ~/.zshrc.local, then run: exec zsh"
     echo "  # Accept suggestion with Tab key"
     # printf, not echo: `\t` must stay a literal two-character sequence for the
-    # user to paste into ~/.zshrc (zsh's echo would expand it to a real tab).
+    # user to paste into ~/.zshrc.local (zsh's echo would expand it to a real tab).
     printf '%s\n' "  bindkey '\\t' autosuggest-accept"
     echo "  # Change suggestion highlight color"
     echo "  export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=10'"
@@ -201,13 +201,13 @@ zsh_autosuggestions_install_help() {
     ux_header "zsh-autosuggestions Installation"
     ux_info "Installing command history suggestions for zsh"
     ux_section "Installation"
-    ux_bullet "Step 1: Clone plugin from GitHub"
-    ux_bullet "Step 2: Register in Oh-My-Zsh plugins array"
-    ux_bullet "Step 3: Configure key bindings"
-    ux_section "During Installation"
-    ux_bullet "You will see step-by-step progress indicators"
-    ux_bullet "Any existing plugin references will be cleaned up"
-    ux_bullet "Automatic backups are created if needed"
+    ux_bullet "Run: install-zsh-autosuggestions"
+    ux_bullet "Installs the system package (apt, pacman or brew)"
+    ux_bullet "No package manager with the package: git clone from GitHub"
+    ux_section "After Installation"
+    ux_bullet "Your rc files are never edited"
+    ux_bullet "Oh My Zsh plugin or /usr/share/zsh-autosuggestions package: loads automatically. Run: exec zsh"
+    ux_bullet "Installed anywhere else: add the source line the installer prints to ~/.zshrc.local"
 }
 
 # ═══════════════════════════════════════════════════════════════
