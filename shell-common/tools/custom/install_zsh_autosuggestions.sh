@@ -88,6 +88,9 @@ _show_usage() {
     ux_bullet "Oh My Zsh plugin or /usr/share/zsh-autosuggestions package: automatic. Run: exec zsh"
     ux_bullet "Installed anywhere else: add its source line to ~/.zshrc.local, then run: exec zsh"
     ux_bullet_sub "source ~/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh (manual clone)"
+    # shellcheck disable=SC2016 # the user's shell expands it, not this one
+    ux_bullet_sub 'source "$(brew --prefix)/share/zsh-autosuggestions/zsh-autosuggestions.zsh" (Homebrew)'
+    ux_bullet_sub "source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh (pacman)"
     ux_info ""
     ux_info "Tips:"
     ux_bullet "Suggestions based on command history"
@@ -119,7 +122,7 @@ install-zsh-autosuggestions() {
     fi
 
     if _check_installed; then
-        ux_info "zsh-autosuggestions is ready to use!"
+        ux_info "Nothing to install."
         _show_usage
         return 0
     fi
