@@ -151,17 +151,24 @@ _write_key() {
     refute_output --regexp '(cp|install) [^#~]*(\./)?\.env +(\./)?\.env'
 }
 
-@test "every 'senv dec -f' step carries an overwrite warning (#2086)" {
+@test "the new PC flow is key setup and never writes a plaintext .env (#2697)" {
     run_in_bash "sops_help --all; sops_help"
     assert_success
-    local line seen=0
-    while IFS= read -r line; do
-        case "$line" in *"senv dec -f"*)
-            seen=$((seen + 1))
-            case "$line" in *덮어*) ;; *) echo "no warning: $line"; return 1 ;; esac ;;
-        esac
-    done <<<"$output"
-    [ "$seen" -gt 0 ]
+    assert_output --partial "gh auth login -> senv key setup"
+    refute_output --partial "senv dec -f"
+}
+
+@test "newpc covers a changed or forgotten passphrase (#2697)" {
+    run_in_bash "sops_help newpc"
+    assert_success
+    assert_output --partial "passphrase 변경/분실 (keys.txt 가 남아 있는 PC 가 있어야 한다)"
+    assert_output --partial "cd ~/para/project/vault && git pull --rebase"
+    assert_output --partial "senv key export -f"
+    assert_output --partial "cp ~/senv-key.age secrets/senv-key.age"
+    assert_output --partial 'git commit -m "chore: relock senv key"'
+    assert_output --partial "rm ~/senv-key.age"
+    assert_output --partial "새 PC 이면: senv key setup"
+    assert_output --partial "모든 PC 에서 keys.txt 와 passphrase 를 함께 잃으면 복구 불가"
 }
 
 @test "newpc states why the locked key may live in the git vault (#2086)" {
