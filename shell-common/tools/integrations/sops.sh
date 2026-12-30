@@ -84,6 +84,9 @@ alias sops-status='sops_age_status'
 #
 # `senv vault-push` copies .enc.env (+ .sops.yaml) into the private vault repo
 # and commits/pushes only those paths; plaintext .env never leaves $PWD.
+#
+# `senv ssh backup|restore` keep ~/.ssh/id_ed25519 in the same vault, encrypted
+# to the age key, so a new PC reuses the registered SSH key (#2698).
 # ---------------------------------------------------------------------------
 
 _senv_usage() {
@@ -92,7 +95,7 @@ _senv_usage() {
     ux_bullet_sub "키가 있는 PC: senv init -> senv enc -> git commit (vault 보관: senv vault-push)"
     ux_bullet_sub "시크릿 저장·추출 (dotfiles .enc.env): senv set KEY -> 자동 commit+push, senv get KEY / senv keys"
     ux_bullet_sub "키 백업: senv key export -> cp ~/senv-key.age ~/para/project/vault/secrets/ -> vault 에서 git commit && git push"
-    ux_bullet_sub "새 PC: gh auth login -> senv key setup (passphrase 만 입력)"
+    ux_bullet_sub "새 PC: gh auth login -> senv key setup (passphrase 만 입력) -> senv ssh restore"
     ux_bullet_sub "  수동: git clone https://github.com/dEitY719/vault.git ~/para/project/vault"
     ux_bullet_sub "    -> senv key import ~/para/project/vault/secrets/senv-key.age"
     ux_bullet_sub "    -> cd ~/dotfiles && senv check"
@@ -112,6 +115,7 @@ _senv_usage() {
     ux_bullet "key show          your public key + whether .sops.yaml lists it"
     ux_bullet "key export [-o file] [-f]   lock the private key with a passphrase (~/senv-key.age)"
     ux_bullet "key import [file] [-f]      unlock it into the sops key file (mode 600)"
+    ux_bullet "ssh backup [-f] | restore   ~/.ssh/id_ed25519 <-> vault secrets/ssh/ (encrypted to your age key)"
     ux_info "Details: sops-help usage"
 }
 
@@ -536,9 +540,25 @@ _senv_key_import() {
     return 0
 }
 
+# Clone the vault, or pull it when it is already a clone. $1 = vault dir,
+# $2 = the command to retry. Authentication stays with the user: a failed
+# clone/pull stops with a hint.
+_senv_vault_sync() {
+    # No git username prompt: missing credentials must fail, not wait.
+    # .git, not the directory: pull in a plain directory would hit a parent repo.
+    if [ -e "$1/.git" ]; then
+        GIT_TERMINAL_PROMPT=0 git -C "$1" pull --ff-only
+    else
+        GIT_TERMINAL_PROMPT=0 git clone https://github.com/dEitY719/vault.git "$1"
+    fi || {
+        ux_error "cannot clone or pull the vault: $1"
+        ux_info "Next: see the git error above. Authentication: gh auth login (already logged in: gh auth setup-git), then: $2"
+        return 1
+    }
+}
+
 # New PC in one step (#2697): vault clone/pull -> key import -> check in the
 # dotfiles root. An existing key is never replaced; then only the check runs.
-# Authentication stays with the user: a failed clone/pull stops with a hint.
 _senv_key_setup() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local vault="${SENV_VAULT_DIR:-$HOME/para/project/vault}" key root
@@ -557,21 +577,18 @@ _senv_key_setup() {
     fi
     _senv_need_tty setup || return 1
 
-    # No git username prompt: missing credentials must fail, not wait.
-    # .git, not the directory: pull in a plain directory would hit a parent repo.
-    if [ -e "$vault/.git" ]; then
-        GIT_TERMINAL_PROMPT=0 git -C "$vault" pull --ff-only
-    else
-        GIT_TERMINAL_PROMPT=0 git clone https://github.com/dEitY719/vault.git "$vault"
-    fi || {
-        ux_error "cannot clone or pull the vault: ${vault}"
-        ux_info "Next: see the git error above. Authentication: gh auth login (already logged in: gh auth setup-git), then: senv key setup"
-        return 1
-    }
+    _senv_vault_sync "$vault" "senv key setup" || return 1
     # Absolute, because a relative SENV_VAULT_DIR would not survive the cd.
     vault=$(CDPATH='' cd -- "$vault" && pwd) || return 1
     # In the dotfiles root, so import compares the key with its .sops.yaml.
     (cd "$root" && _senv_key_import "$vault/secrets/senv-key.age" && _senv_check)
+}
+
+_senv_need_age() {
+    command -v age >/dev/null 2>&1 && command -v age-keygen >/dev/null 2>&1 && return 0
+    ux_error "age is not installed"
+    ux_info "Install: install-sops-age"
+    return 1
 }
 
 _senv_key() {
@@ -585,11 +602,7 @@ _senv_key() {
             ;;
     esac
     shift
-    if ! command -v age >/dev/null 2>&1 || ! command -v age-keygen >/dev/null 2>&1; then
-        ux_error "age is not installed"
-        ux_info "Install: install-sops-age"
-        return 1
-    fi
+    _senv_need_age || return 1
     "_senv_key_${sub}" "$@"
 }
 
@@ -1140,6 +1153,160 @@ _senv_vault_push() {
     ux_success "pushed ${branch:-HEAD} to origin"
 }
 
+# ---------------------------------------------------------------------------
+# senv ssh backup/restore (#2698): ~/.ssh/id_ed25519 <-> the vault's
+# secrets/ssh/id_ed25519.age, encrypted to the public key(s) of keys.txt, so no
+# passphrase is asked. The plaintext key is only ever written inside ~/.ssh.
+# ---------------------------------------------------------------------------
+
+# Public key line of a private key file; fails for anything that is not an SSH
+# private key without a passphrase (-P "" keeps ssh-keygen from asking).
+_senv_ssh_pub() {
+    ssh-keygen -y -P "" -f "$1" 2>/dev/null
+}
+
+_senv_ssh_backup() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local vault="$1" key="$2" ssh="$HOME/.ssh/id_ed25519" force="" dest pub tmp
+    shift 2
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -f | --force) force=1 ;;
+            *)
+                ux_error "usage: senv ssh backup [-f]"
+                return 2
+                ;;
+        esac
+        shift
+    done
+    if [ ! -f "$ssh" ]; then
+        ux_error "SSH key not found: ${ssh}"
+        return 1
+    fi
+    if ! pub=$(_senv_ssh_pub "$ssh"); then
+        ux_error "not an SSH private key without a passphrase: ${ssh}"
+        return 1
+    fi
+    # Pull first, so a key another PC pushed is compared, not overwritten.
+    _senv_vault_sync "$vault" "senv ssh backup" || return 1
+    _senv_git_guard "$vault" 'secrets/ssh/id_ed25519\.(age|pub)' || return 1
+
+    dest="$vault/secrets/ssh/id_ed25519"
+    if [ -e "$dest.age" ] && age -d -i "$key" "$dest.age" 2>/dev/null | cmp -s - "$ssh"; then
+        ux_info "no change: the vault already holds this SSH key"
+    else
+        if [ -e "$dest.age" ] && [ -z "$force" ]; then
+            ux_error "the vault holds a different SSH key (or one your age key cannot open): ${dest}.age"
+            ux_info "Use the vault key here: senv ssh restore   Replace it: senv ssh backup -f"
+            return 1
+        fi
+        mkdir -p "$vault/secrets/ssh" && tmp=$(mktemp "$dest.age.XXXXXX") || return 1
+        # -a: text output, so git autocrlf cannot corrupt it. The round trip
+        # proves this PC can open what it is about to push.
+        if ! _senv_pubkeys "$key" | age -a -R - -o "$tmp" "$ssh" ||
+            ! age -d -i "$key" "$tmp" | cmp -s - "$ssh"; then
+            rm -f "$tmp"
+            ux_error "age failed to encrypt ${ssh}; vault unchanged"
+            return 1
+        fi
+        mv -f "$tmp" "$dest.age" || return 1
+    fi
+    printf '%s\n' "$pub" >"$dest.pub" || return 1
+
+    set -- secrets/ssh/id_ed25519.age secrets/ssh/id_ed25519.pub
+    git -C "$vault" add -- "$@" || return 1
+    if ! git -C "$vault" diff --cached --quiet -- "$@"; then
+        if ! git -C "$vault" commit -m "chore: back up SSH key id_ed25519" -- "$@" >/dev/null; then
+            ux_error "commit failed (files stay staged in ${vault})"
+            return 1
+        fi
+        ux_success "committed: secrets/ssh/id_ed25519.age, .pub"
+    fi
+    # Also when nothing changed: an earlier push may have failed.
+    if ! git -C "$vault" push origin HEAD; then
+        ux_error "push failed (the commit stays local)"
+        ux_info "Next: see the git error above, then: senv ssh backup"
+        return 1
+    fi
+    ux_success "SSH key is in the vault. New PC: senv ssh restore"
+}
+
+_senv_ssh_restore() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local vault="$1" key="$2" ssh="$HOME/.ssh/id_ed25519" src bak ext pub tmp
+    if [ $# -gt 2 ]; then
+        ux_error "senv ssh restore takes no arguments"
+        return 2
+    fi
+    _senv_vault_sync "$vault" "senv ssh restore" || return 1
+    src="$vault/secrets/ssh/id_ed25519.age"
+    if [ ! -f "$src" ]; then
+        ux_error "no SSH key in the vault: ${src}"
+        ux_info "Next: on the PC that has the key: senv ssh backup"
+        return 1
+    fi
+    # Decrypt once to nowhere: a failure must not touch ~/.ssh at all.
+    if ! age -d -i "$key" "$src" >/dev/null; then
+        ux_error "age failed to decrypt ${src}; ~/.ssh unchanged"
+        return 1
+    fi
+    if [ -f "$ssh" ] && age -d -i "$key" "$src" | cmp -s - "$ssh"; then
+        ux_info "no change: ${ssh} is already the vault key"
+        return 0
+    fi
+
+    [ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh" || return 1
+    tmp=$(mktemp "$ssh.XXXXXX") || return 1
+    if ! age -d -i "$key" "$src" >"$tmp" || ! chmod 600 "$tmp" || ! pub=$(_senv_ssh_pub "$tmp"); then
+        rm -f "$tmp"
+        ux_error "${src} does not hold a usable SSH private key; existing key kept"
+        return 1
+    fi
+    bak="$ssh.bak-$(date +%Y%m%d-%H%M%S)"
+    for ext in "" .pub; do
+        [ -e "$ssh$ext" ] || continue
+        if [ -e "$bak$ext" ] || ! command cp -p "$ssh$ext" "$bak$ext"; then
+            rm -f "$tmp"
+            ux_error "cannot back up ${ssh}${ext}; existing key kept"
+            return 1
+        fi
+        ux_info "existing file kept as ${bak}${ext}"
+    done
+    # The private key goes last: until then a rerun starts over.
+    if ! printf '%s\n' "$pub" >"$ssh.pub" || ! mv -f "$tmp" "$ssh"; then
+        rm -f "$tmp"
+        ux_error "cannot write ${ssh}"
+        return 1
+    fi
+    ux_success "SSH key installed: ${ssh} (mode 600)"
+    ux_info "Next: ssh -T git@github.com"
+}
+
+_senv_ssh() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local sub="${1:-}" key
+    case "$sub" in
+        backup | restore) ;;
+        *)
+            ux_error "usage: senv ssh backup [-f] | restore"
+            return 2
+            ;;
+    esac
+    shift
+    _senv_need_age || return 1
+    if ! command -v ssh-keygen >/dev/null 2>&1; then
+        ux_error "ssh-keygen is not installed"
+        return 1
+    fi
+    key=$(_senv_key_file)
+    if [ ! -f "$key" ]; then
+        ux_error "key file not found: ${key}"
+        ux_info "Next: senv key setup"
+        return 1
+    fi
+    "_senv_ssh_${sub}" "${SENV_VAULT_DIR:-$HOME/para/project/vault}" "$key" "$@"
+}
+
 # GH_HOST for gh: shared resolver (internal vs external PC), else empty so gh
 # falls back to its own default host. lib/ is never auto-sourced (#2154, #2225).
 _senv_gh_host() {
@@ -1158,7 +1325,7 @@ senv() {
             _senv_usage
             return 0
             ;;
-        init | enc | dec | edit | run | check | key | create-pr | set | get | push | keys | vault-push) ;;
+        init | enc | dec | edit | run | check | key | create-pr | set | get | push | keys | vault-push | ssh) ;;
         *)
             ux_error "unknown senv command: ${cmd}"
             _senv_usage

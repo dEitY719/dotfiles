@@ -15,12 +15,12 @@
 - quick start (senv, 현재 디렉터리 기준)
     - 키가 있는 PC: senv init -> senv enc -> git commit
     - 키 백업: senv key export -> cp ~/senv-key.age ~/para/project/vault/secrets/ -> vault 에서 git commit && git push
-    - 새 PC: gh auth login -> senv key setup (passphrase 만 입력)
+    - 새 PC: gh auth login -> senv key setup (passphrase 만 입력) -> senv ssh restore
 - sections
     - overview: 공개키=자물쇠 | 개인키=열쇠 | .env -> .enc.env 커밋
     - setup: install-sops-age | age-keygen | sops-status
     - newproject: senv init | senv enc | 커밋
-    - usage: senv init|enc|dec|edit|run|check|key|set|get|push|keys|vault-push + senv 가 실행하는 sops 명령
+    - usage: senv init|enc|dec|edit|run|check|key|set|get|push|keys|vault-push|ssh + senv 가 실행하는 sops 명령
     - newpc: senv key export -> senv key setup | passphrase 변경/분실
     - risks: 분실=복구 불가 | 유출=원본 비밀값 교체
     - trouble: unmarshal 오류 | no master key | 권한
@@ -81,6 +81,8 @@
 - **senv key show** — 공개키 + .sops.yaml 일치 여부 — 비밀 출력 없음
 - **senv key export [-o f] [-f]** — 개인키를 비밀번호로 잠금 (~/senv-key.age) — git 작업트리 안 거절, 되풀어 검증
 - **senv key import [f] [-f]** — 잠금 파일 -> keys.txt (600) — 기존 keys.txt 는 -f 없이 안 덮어씀
+- **senv ssh backup [-f]** — SSH 개인키(~/.ssh/id_ed25519)를 age 로 암호화 -> vault secrets/ssh/ -> commit -> push — vault 에 다른 키가 있으면 -f 없이 안 덮어씀, 평문 개인키는 vault 에 쓰지 않음
+- **senv ssh restore** — vault pull -> 복호화 -> ~/.ssh/id_ed25519 (600) — 다른 기존 키는 id_ed25519.bak-<시각> 으로 보관, 같은 키면 no-op
 - 암호문 파일: 인자 [file] 우선, 없으면 .enc.env, 그것도 없으면 옛 이름 .env.enc
 - senv 가 실행하는 sops 명령 (옛 이름 .env.enc 도 열도록 타입 플래그를 늘 붙인다)
     - sops -e --input-type dotenv --output-type dotenv .env > .enc.env
@@ -100,7 +102,9 @@
     -   #   (age -p 에서 비워 두면 age 가 강한 passphrase 를 생성. 직접 정하면 diceware 단어 6개 이상, 약 77bit)
     -   # 유출 의심(계정 침해, 실수로 공개) 시 passphrase 교체로는 부족 -> 새 age 키로 교체 (sops-help risks)
     -   # export 가드는 실수로 프로젝트 repo 에 넣는 것만 막는다
-    - 새 PC: gh auth login -> senv key setup   # vault clone/pull -> key import -> senv check
+    - 새 PC: gh auth login -> senv key setup -> senv ssh restore
+    -   # key setup: vault clone/pull -> key import -> senv check
+    -   # ssh restore: 키가 있는 PC 에서 senv ssh backup 을 먼저 1회 실행해 둔다
     -   수동: git clone https://github.com/dEitY719/vault.git ~/para/project/vault
     -     -> senv key import ~/para/project/vault/secrets/senv-key.age
     -     -> cd ~/dotfiles && senv check
@@ -155,6 +159,7 @@
 
 - **개인키 분실** — 복구 불가 — keys.txt 백업 필수 (잠금 파일/오프라인 보관)
 - **개인키 유출** — 재암호화만으로 부족 — 원본 비밀값(DB 암호, API 키) 자체를 교체
+- senv ssh backup 의 SSH 키에는 passphrase 가 없다: keys.txt 와 vault 접근 권한이 함께 유출되면 SSH 키도 교체
 - 유출 대응: 새 키 생성 -> .sops.yaml 공개키 교체 -> 비밀값 교체 -> 재암호화
     - sops updatekeys 는 수신자만 바꾼다. 옛 키로 git 이력의 .enc.env 는 여전히 열린다
 - 평문 .env 커밋 사고: .gitignore 확인, 이미 push 했다면 비밀값 교체
