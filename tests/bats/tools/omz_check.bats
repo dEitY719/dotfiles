@@ -3,6 +3,7 @@
 # Issue #2678 — a ~/.oh-my-zsh folder without oh-my-zsh.sh is not an installed
 # oh-my-zsh for install_p10k.sh, install_zsh_autosuggestions.sh, _zsh_check_omz.
 # Issue #2680 — the same goes for zsh-autosuggestions-help status.
+# Issue #2705 — install_zsh_autosuggestions.sh never tells to edit ~/.zshrc.
 
 load '../test_helper'
 
@@ -68,6 +69,32 @@ _run_installer_fn() {
     assert_success
     run cat "$CALL_LOG"
     assert_output "git clone https://github.com/zsh-users/zsh-autosuggestions $HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+}
+
+# Run the whole installer; $1 is the exit status of pkg_install (2 = no package).
+_run_autosuggestions_installer() {
+    _run_installer_fn install_zsh_autosuggestions.sh \
+        "pkg_install() { return $1; }; install-zsh-autosuggestions"
+    assert_success
+    # ~/.zshrc is a tracked symlink (#2705); only ~/.zshrc.local may be named.
+    refute_output --partial "plugins=("
+    refute_output --regexp '~/\.zshrc([^.]|$)'
+    assert_output --partial "exec zsh"
+}
+
+@test "#2705 AC-1: oh-my-zsh and package installs say exec zsh, not edit ~/.zshrc" {
+    _run_autosuggestions_installer 0
+    _install_omz
+    _run_autosuggestions_installer 2
+    assert_output --partial "Installing to Oh My Zsh custom plugins"
+}
+
+@test "#2705 AC-2: a ~/.zsh clone puts its source line in ~/.zshrc.local" {
+    _run_installer_fn install_zsh_autosuggestions.sh _install_git_method
+    assert_success
+    assert_output --partial "~/.zshrc.local"
+    assert_output --partial "source ~/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
+    _run_autosuggestions_installer 2
 }
 
 @test "a leftover custom plugin folder counts as installed only with oh-my-zsh.sh" {
