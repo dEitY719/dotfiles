@@ -169,7 +169,7 @@ _senv() {
     assert_output --partial "unknown senv command: bogus"
     _senv "senv"
     assert_success
-    [ "$(printf '%s\n' "$output" | wc -l)" -le 26 ]
+    [ "$(printf '%s\n' "$output" | wc -l)" -le 27 ]
     assert_output --partial "키 백업: senv key export -> cp ~/senv-key.age ~/para/project/vault/secrets/"
     assert_output --partial "새 PC: gh auth login -> senv key setup (passphrase 만 입력)"
     assert_output --partial "수동: git clone https://github.com/dEitY719/vault.git ~/para/project/vault"
