@@ -132,7 +132,7 @@ _hermes_install_cli() {
 
 	if ! command -v curl >/dev/null 2>&1; then
 		ux_warning "curl not on PATH — Hermes CLI install skipped"
-		ux_bullet "Install curl, then re-run: ./setup-extras.sh"
+		ux_bullet "Install curl, then re-run: ./hermes/setup.sh"
 		return 0
 	fi
 
@@ -230,7 +230,7 @@ _hermes_configure_endpoint() {
 		ux_info "No custom LLM endpoint configured — skipping"
 		ux_bullet "To wire one up: add HERMES_LLM_BASE_URL / HERMES_LLM_API_KEY to .enc.env (sops-help secrets)"
 		ux_bullet "  or: cp hermes/llm_endpoint.local.example hermes/llm_endpoint.local.sh, fill it in"
-		ux_bullet "Then re-run ./setup-extras.sh"
+		ux_bullet "Then re-run ./hermes/setup.sh"
 		return 0
 	else
 		# shellcheck source=/dev/null
@@ -357,12 +357,13 @@ _hermes_install_browser
 #
 # Which CA this PC uses is decided by _setup_ca_cert_path, shared with setup.sh,
 # which installs certutil on the same condition (#2709).
+DOTFILES_DIR="${DOTFILES_ROOT}" # read by bootstrap.sh
 # shellcheck source=shell-common/lib/setup/bootstrap.sh
 source "${SHELL_COMMON}/lib/setup/bootstrap.sh"
 
 _hermes_import_ca() {
 	local cert_path
-	cert_path=$(DOTFILES_DIR="${DOTFILES_ROOT}" _setup_ca_cert_path) || {
+	cert_path=$(_setup_ca_cert_path) || {
 		# The common case on a normal network: nothing to do, and no sudo
 		# prompt (F-4).
 		return 0
@@ -413,7 +414,7 @@ _hermes_import_ca
 # stdlib dir. A new pinned Python needs a re-run of this script.
 # Only runs when a corporate CA is configured.
 _hermes_install_sitecustomize() {
-	{ [ -n "${SSL_CERT_FILE:-}" ] || DOTFILES_DIR="${DOTFILES_ROOT}" _setup_ca_cert_path >/dev/null; } || return 0
+	{ [ -n "${SSL_CERT_FILE:-}" ] || _setup_ca_cert_path >/dev/null; } || return 0
 
 	local lib_dir
 	for lib_dir in "${HERMES_CONFIG_DIR}"/tools/python-*/lib/python3.*; do
