@@ -46,3 +46,22 @@ _home_with_zshrc() { # an isolated $HOME whose .zshrc is this checkout's
     assert_success
     assert_output --partial "plugins=[git]"
 }
+
+@test "#2703 AC-1: an installed zsh-syntax-highlighting is the last plugin" {
+    _home_with_zshrc
+    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/"{zsh-autosuggestions,zsh-syntax-highlighting}
+    : >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
+    run zsh -ic 'echo "plugins=[$plugins]"'
+    assert_success
+    assert_output --partial "plugins=[git zsh-autosuggestions zsh-syntax-highlighting]"
+}
+
+@test "#2703 AC-2: a missing zsh-syntax-highlighting is not listed and gives no error" {
+    _home_with_zshrc
+    mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
+    : >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
+    run zsh -ic 'echo "plugins=[$plugins]"'
+    assert_success
+    assert_output --partial "plugins=[git zsh-autosuggestions]"
+    refute_output --partial "no such file"
+}

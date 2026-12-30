@@ -64,6 +64,9 @@ _install_zsh() {
     _install_zsh y n n y # proceed, no zsh upgrade, no omz update, plugins
     assert_success
     assert_output --partial "oh-my-zsh is already installed"
+    # #2703 AC-3: ~/.zshrc is a tracked symlink and loads the plugins by itself.
+    assert_output --partial "exec zsh"
+    refute_output --partial "plugins=("
     run cat "$CALL_LOG"
     assert_output --partial "git clone https://github.com/zsh-users/zsh-autosuggestions"
     assert_output --partial "git clone https://github.com/zsh-users/zsh-syntax-highlighting"
