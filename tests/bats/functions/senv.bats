@@ -398,6 +398,7 @@ _key_setup() {
     rm "$KEY_FILE"
     _key_setup "export GIT_STUB_FAIL=1;"
     assert_failure
+    assert_output --partial "see the git error above"
     assert_output --partial "gh auth login"
     [ ! -e "$KEY_FILE" ]
 
@@ -421,7 +422,43 @@ _key_setup() {
     _key_setup "export SOPS_STUB_FAIL=1;"
     assert_failure
     assert_output --partial "cannot decrypt"
-    assert_output --partial "Keep a backup"
+    refute_output --partial "keys.txt.bak"
+
+    # Only a key that is not a recipient gets the replace-the-key hint.
+    printf 'creation_rules:\n  - age: age1other\n' >"$DOT/.sops.yaml"
+    _key_setup
+    assert_failure
+    assert_output --partial "mv -n $KEY_FILE $KEY_FILE.bak"
+}
+
+@test "key setup rejects arguments and needs a terminal before any git call" {
+    _key_setup_env
+    rm "$KEY_FILE"
+    _senv "senv key setup extra"
+    [ "$status" -eq 2 ]
+    _senv "senv key setup </dev/null"
+    assert_failure
+    assert_output --partial "no terminal"
+    [ ! -s "$GIT_LOG" ]
+}
+
+@test "key setup never pulls in a vault directory that is not a clone" {
+    _key_setup_env
+    rm "$KEY_FILE"
+    mkdir -p "$VAULT"
+    _key_setup
+    assert_success
+    [ "$(cat "$GIT_LOG")" = "clone https://github.com/dEitY719/vault.git $VAULT" ]
+}
+
+@test "zsh: key setup clones, imports and checks" {
+    command -v zsh >/dev/null 2>&1 || skip "zsh not installed"
+    _key_setup_env
+    rm "$KEY_FILE"
+    run_in_zsh "PATH='$STUB_BIN:/usr/bin:/bin'; cd '$PROJ' && $TTY_OK export SHELL_COMMON='$DOT/shell-common'; senv key setup"
+    assert_success
+    [ "$(cat "$KEY_FILE")" = "AGE-SECRET-KEY-1NEW" ]
+    assert_output --partial "decrypts: .enc.env"
 }
 
 @test "key export guards: git work tree, existing file, no tty" {

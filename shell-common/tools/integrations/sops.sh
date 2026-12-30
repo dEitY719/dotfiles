@@ -551,7 +551,8 @@ _senv_key_setup() {
     if [ -f "$key" ]; then
         ux_info "key already installed, not replaced: ${key}"
         (cd "$root" && _senv_check) && return 0
-        ux_info "Wrong key? Keep a backup (mv ${key} ${key}.bak), then: senv key setup"
+        (cd "$root" && _senv_key_matches "$key") ||
+            ux_info "Wrong key? Move it away: mv -n ${key} ${key}.bak, then: senv key setup"
         return 1
     fi
     _senv_need_tty setup || return 1
@@ -564,7 +565,7 @@ _senv_key_setup() {
         GIT_TERMINAL_PROMPT=0 git clone https://github.com/dEitY719/vault.git "$vault"
     fi || {
         ux_error "cannot clone or pull the vault: ${vault}"
-        ux_info "Next: gh auth login  (authentication error while logged in: gh auth setup-git), then: senv key setup"
+        ux_info "Next: see the git error above. Authentication: gh auth login (already logged in: gh auth setup-git), then: senv key setup"
         return 1
     }
     # Absolute, because a relative SENV_VAULT_DIR would not survive the cd.
