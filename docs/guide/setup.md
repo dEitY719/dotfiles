@@ -47,7 +47,7 @@ cd ~/dotfiles
 
 3. **사전 조건 확인** — 표 하나(`shell-common/lib/setup/bootstrap.sh` 의
    `_setup_prereq_table`, SSOT)로 `zsh`, `en_US.UTF-8`, `jq`, `gh`, `socat`, `mise`,
-   `uv`, `sops`, `age` 를 확인한다(public 이 아니고 CA 파일이 있는 PC 는 `certutil` 도). sudo 없이 되는 항목(`mise`, `uv`, `sops`, `age`)은
+   `uv`, `sops`, `age` 를 확인한다. sudo 없이 되는 항목(`mise`, `uv`, `sops`, `age`)은
    자동 설치하고, sudo 가 필요한 항목은 명령만 출력한다. 빠진 항목은 **한 번에 모두**
    출력한 뒤 중단한다.
 
