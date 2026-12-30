@@ -552,6 +552,28 @@ _after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
     assert_line --regexp '^ℹ️  plugins .*안내 \(exit 1\)'
 }
 
+@test "#2701: a critical failure after the new SSH key still says how to register it" {
+    _provisioned_pc
+    _git_ssh_step 'exit 2'
+    _stub "$ROOT/claude/setup.sh" 'exit 1'
+    _run_setup
+    assert_failure 1
+    assert_output --partial "senv ssh restore"
+    assert_output --partial "$HOME/.ssh/id_ed25519.pub"
+}
+
+@test "#2701: an internal PC without zsh and age is told to reload bash and install age" {
+    export DOTFILES_SETUP_CHOICE=2
+    _provisioned_pc
+    rm "$HOME/.config/sops/age/keys.txt" "$BIN/age" "$BIN/zsh"
+    _run_setup
+    assert_success
+    _after_summary
+    assert_line --regexp '^ +1\. exec bash'
+    assert_line --regexp '^ +2\. install-sops-age'
+    assert_line --regexp '^ +3\. senv key setup'
+}
+
 @test "#2681: only the run that creates the SSH key says where to register it" {
     _provisioned_pc
     _git_ssh_step 'exit 2'

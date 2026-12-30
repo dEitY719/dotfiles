@@ -223,7 +223,7 @@ _setup_auth_check() {
     if [ "$SETUP_GATE_LEVEL" = critical ]; then
         if [ "$SETUP_NEED_GH" = 1 ]; then SETUP_FIXES+=("gh 로그인: gh auth login --insecure-storage"); fi
         if [ "$SETUP_NEED_AGE" = 1 ]; then
-            SETUP_FIXES+=("age 키 (vault 에서 설치, passphrase 입력): bash --rcfile ${DOTFILES_DIR}/bash/main.bash -ic 'senv key setup'")
+            SETUP_FIXES+=("age 키 (vault 에서 설치, passphrase 입력): bash --rcfile $(printf '%q' "${DOTFILES_DIR}/bash/main.bash") -ic 'senv key setup'")
         fi
         return 1
     fi
@@ -241,12 +241,22 @@ _setup_auth_check() {
 _setup_next_steps() {
     local n=1 key
     ux_info "다음 할 일 (순서대로)"
-    ux_numbered 1 "exec zsh   # 새 설정과 PATH 적용 (bash 사용자는 exec bash)"
+    # A notice-level PC can finish without zsh.
+    if type -P zsh >/dev/null; then
+        ux_numbered 1 "exec zsh   # 새 설정과 PATH 적용 (bash 사용자는 exec bash)"
+    else
+        ux_numbered 1 "exec bash   # 새 설정과 PATH 적용"
+    fi
     if [ "$SETUP_NEED_GH" = 1 ]; then
         n=$((n + 1))
         ux_numbered "$n" "gh auth login --insecure-storage"
     fi
     if [ "$SETUP_NEED_AGE" = 1 ]; then
+        # internal PCs do not auto-install these, and senv stops without them.
+        if ! _setup_find_tool age >/dev/null || ! _setup_find_tool sops >/dev/null; then
+            n=$((n + 1))
+            ux_numbered "$n" "install-sops-age   # senv 에 필요한 age, sops 설치"
+        fi
         n=$((n + 1))
         ux_numbered "$n" "senv key setup   # vault 에서 age 키 설치 (passphrase 입력)"
         # Whether internal PCs reach the vault is unconfirmed: keep the manual copy.
