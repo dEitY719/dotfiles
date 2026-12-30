@@ -149,10 +149,21 @@ _hermes_install_cli() {
 	# tee keeps the output visible and lets the failure branch tell a CA problem
 	# from a network one (#2664). -i: a tee killed by Ctrl-C would SIGPIPE the
 	# rc-file restore halfway.
-	local install_log
+	local install_log attempt rc tls_failed=0
 	install_log=$(mktemp) || install_log=/dev/null
-	run_remote_installer_keep_rc "${HERMES_INSTALL_URL}" --non-interactive 2>&1 | tee -i "${install_log}"
-	if [ "${PIPESTATUS[0]}" -eq 0 ]; then
+	for attempt in 1 2; do
+		run_remote_installer_keep_rc "${HERMES_INSTALL_URL}" --non-interactive 2>&1 | tee -i "${install_log}"
+		rc=${PIPESTATUS[0]}
+		if grep -qE 'UnknownIssuer|CERTIFICATE_VERIFY_FAILED|certificate (problem|verification failed)' "${install_log}"; then
+			tls_failed=1
+		fi
+		# One retry covers a transient failure the installer does not retry itself
+		# (#2709). A bad CA fails the same way again; 130/143 is the user stopping it.
+		if [ "${attempt}" -eq 2 ] || [ "${tls_failed}" -eq 1 ]; then break; fi
+		case "${rc}" in 0 | 130 | 143) break ;; esac
+		ux_info "Hermes CLI installer exited with ${rc} — retrying once"
+	done
+	if [ "${rc}" -eq 0 ]; then
 		if command -v hermes >/dev/null 2>&1; then
 			ux_success "installed: $(hermes --version 2>&1 | head -1)"
 		else
@@ -164,13 +175,13 @@ _hermes_install_cli() {
 		# greps both lines to show them in summary mode.
 		ux_info "Hermes initial setup is not done — run it yourself: hermes setup"
 		ux_info "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
-	elif grep -qE 'UnknownIssuer|CERTIFICATE_VERIFY_FAILED|certificate (problem|verification failed)' "${install_log}"; then
+	elif [ "${tls_failed}" -eq 1 ]; then
 		ux_warning "Hermes CLI install failed: TLS certificate not trusted — check the CA settings in shell-common/env/security.local.sh"
 		ux_bullet "Set CA_CERT and SSL_CERT_FILE there to the installed .crt, and enable: export UV_SYSTEM_CERTS=1 UV_NATIVE_TLS=1"
 		ux_bullet "Retry: ./setup-extras.sh (it applies those settings; ./hermes/setup.sh needs a new shell first)"
 	else
 		ux_warning "Hermes CLI install failed (network or proxy is the usual cause)"
-		ux_bullet "Retry: ./hermes/setup.sh"
+		ux_bullet "Retry: ./setup-extras.sh"
 		ux_bullet "Details: hermes-help install"
 	fi
 	[ "${install_log}" = /dev/null ] || rm -f -- "${install_log}"
@@ -344,31 +355,14 @@ _hermes_install_browser
 # system CA bundle. Behind a TLS-intercepting proxy that makes every navigation
 # fail with an SSL error while curl/pip/uv keep working (pitfall 3).
 #
-# Fallback source: a machine that already configured a corporate CA has the
-# path in shell-common/env/security.local.sh as $CA_CERT. Read it in a subshell
-# so that file's other exports (proxy vars, NODE_EXTRA_CA_CERTS) do not leak
-# into this setup run.
-_hermes_resolve_ca_cert() {
-	if [ -n "${HERMES_CORP_CA_CERT:-}" ]; then
-		printf '%s' "${HERMES_CORP_CA_CERT}"
-		return 0
-	fi
-
-	local security_local="${SHELL_COMMON}/env/security.local.sh"
-	[ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ] && [ -f "${security_local}" ] || return 1
-
-	local from_security
-	# shellcheck source=/dev/null
-	from_security=$(DOTFILES_FORCE_INIT=1 sh -c '. "$1" >/dev/null 2>&1; printf "%s" "${CA_CERT:-}"' _ "${security_local}" 2>/dev/null)
-	[ -n "${from_security}" ] || return 1
-
-	printf '%s' "${from_security}"
-	return 0
-}
+# Which CA this PC uses is decided by _setup_ca_cert_path, shared with setup.sh,
+# which installs certutil on the same condition (#2709).
+# shellcheck source=shell-common/lib/setup/bootstrap.sh
+source "${SHELL_COMMON}/lib/setup/bootstrap.sh"
 
 _hermes_import_ca() {
 	local cert_path
-	cert_path=$(_hermes_resolve_ca_cert) || {
+	cert_path=$(DOTFILES_DIR="${DOTFILES_ROOT}" _setup_ca_cert_path) || {
 		# The common case on a normal network: nothing to do, and no sudo
 		# prompt (F-4).
 		return 0
@@ -383,7 +377,7 @@ _hermes_import_ca() {
 
 	if ! command -v certutil >/dev/null 2>&1; then
 		ux_warning "certutil not found — agent-browser may fail with SSL errors behind a TLS-intercepting proxy"
-		ux_bullet "Install it: sudo apt install libnss3-tools   (then re-run ./hermes/setup.sh)"
+		ux_bullet "Install it: sudo apt install libnss3-tools   (then re-run ./setup-extras.sh)"
 		return 0
 	fi
 

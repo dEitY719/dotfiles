@@ -34,6 +34,7 @@ SETUP_NEW_SSH_KEY=0
 #           otherwise printed
 #   auto    no sudo: installer function runs on public and external PCs;
 #           column 4 is the command printed when it fails or is not run
+# The certutil row is conditional: hermes/setup.sh needs it only to import a CA (#2709).
 _setup_prereq_table() {
     cat <<'TABLE'
 zsh|pkg|zsh|
@@ -46,6 +47,23 @@ uv|auto|_setup_install_uv|./shell-common/tools/custom/install_uv.sh --yes
 sops|auto|_setup_install_sops_age|./shell-common/tools/custom/install_sops_age.sh
 age|auto|_setup_install_sops_age|./shell-common/tools/custom/install_sops_age.sh
 TABLE
+    local cert
+    if [ "$SETUP_MODE" != public ] && cert=$(_setup_ca_cert_path) && [ -f "$cert" ]; then
+        printf 'certutil|pkg|libnss3-tools|\n'
+    fi
+}
+
+# Print the path of this PC's corporate CA, or fail: HERMES_CORP_CA_CERT, else the
+# CA_CERT of security.local.sh. Read in a subshell, so that file's other exports
+# (proxy vars, NODE_EXTRA_CA_CERTS) do not leak into the run. hermes/setup.sh too.
+_setup_ca_cert_path() {
+    local cert="${HERMES_CORP_CA_CERT:-}" security_local="${DOTFILES_DIR}/shell-common/env/security.local.sh"
+    if [ -z "$cert" ] && [ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ] && [ -f "$security_local" ]; then
+        # shellcheck disable=SC2016  # expanded by the inner sh
+        cert=$(DOTFILES_FORCE_INIT=1 sh -c '. "$1" >/dev/null 2>&1; printf "%s" "${CA_CERT:-}"' _ "$security_local" 2>/dev/null)
+    fi
+    [ -n "$cert" ] || return 1
+    printf '%s\n' "$cert"
 }
 
 _setup_resolve_gate() {
@@ -87,6 +105,10 @@ _setup_has_locale() {
 
 # Print the install command of a system package for this PC's package manager.
 _setup_pkg_cmd() {
+    # certutil's package has another name outside Debian (#2709).
+    if [ "$1" = libnss3-tools ] && ! type -P apt-get >/dev/null; then
+        if type -P dnf >/dev/null || type -P yum >/dev/null; then set -- nss-tools; else set -- nss; fi
+    fi
     if type -P apt-get >/dev/null; then
         printf 'sudo apt install -y %s\n' "$1"
     elif type -P dnf >/dev/null; then

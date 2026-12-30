@@ -262,7 +262,7 @@ _assert_tracked_rc_clean() {
     run bash "${HERMES_SETUP}"
     assert_success
     refute_output --partial "run it yourself"
-    assert_output --partial "Retry: ./hermes/setup.sh"
+    assert_output --partial "Retry: ./setup-extras.sh"
     refute_output --partial "| bash"
 }
 
@@ -295,6 +295,64 @@ _assert_tracked_rc_clean() {
     assert_success
     assert_output --partial "network or proxy"
     refute_output --partial "security.local.sh"
+}
+
+# --- installer retry (#2709) -------------------------------------------------
+
+_count_runs='echo run >> "${HOME}/runs"; '
+
+_runs() { grep -c . "${HOME}/runs"; }
+
+@test "#2709 AC-1: a non-TLS failure is retried once, and a retry that works leaves no warning" {
+    _part2_stubs "$_count_runs"'[ "$(grep -c . "${HOME}/runs")" -gt 1 ] || { echo "fatal: Empty reply from server" >&2; exit 1; }'
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_equal "$(_runs)" 2
+    assert_output --partial "run it yourself: hermes setup"
+    refute_output --partial "⚠"
+}
+
+@test "#2709 AC-1: two non-TLS failures stop after the retry with one warning" {
+    _part2_stubs "$_count_runs"'exit 1'
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_equal "$(_runs)" 2
+    assert_equal "$(grep -c "⚠" <<<"$output")" 1
+    assert_output --partial "network or proxy"
+}
+
+@test "#2709 AC-1: a TLS certificate failure is not retried" {
+    _part2_stubs "$_count_runs"'echo "invalid peer certificate: UnknownIssuer" >&2; exit 1'
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_equal "$(_runs)" 1
+}
+
+@test "#2709 AC-1: an interrupted install is not retried" {
+    local rc
+    for rc in 130 143; do
+        rm -f "${HOME}/runs"
+        _part2_stubs "$_count_runs""exit $rc"
+        run bash "${HERMES_SETUP}"
+        assert_success
+        assert_equal "$(_runs)" 1
+        # the next round needs the stubbed hermes back: _part2_stubs removes it
+        touch "${STUB_BIN}/hermes"
+    done
+}
+
+@test "#2709 F-2: a missing certutil points at setup-extras.sh" {
+    touch "${HOME}/ca.crt"
+    # Every command of the script but certutil, which this PC may have.
+    local dir="${HOME}/bin-no-certutil"
+    mkdir "$dir"
+    ln -s /usr/bin/* "$dir/"
+    ln -s /bin/* "$dir/" 2>/dev/null || true # the same directory on merged-usr
+    rm -f "$dir/certutil"
+    HERMES_CORP_CA_CERT="${HOME}/ca.crt" PATH="${STUB_BIN}:$dir" run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "certutil not found"
+    assert_output --partial "then re-run ./setup-extras.sh"
 }
 
 @test "install: lines appended through rc symlinks are reverted, with a warning" {

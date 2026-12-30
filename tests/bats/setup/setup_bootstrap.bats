@@ -839,6 +839,73 @@ esac'
     done
 }
 
+# certutil imports the PC's CA into Chromium's store (hermes/setup.sh Part 5, #2709).
+_ca_pc() {
+    _provisioned_pc
+    unset DOTFILES_SKIP_LOCAL_ENV HERMES_CORP_CA_CERT CA_CERT
+    touch "$BATS_TEST_TMPDIR/ca.crt"
+}
+
+_ca_in_security_local() {
+    printf 'export CA_CERT=%s\n' "$BATS_TEST_TMPDIR/ca.crt" >"$ROOT/shell-common/env/security.local.sh"
+}
+
+@test "#2709 AC-2: internal/external PC with a CA file installs libnss3-tools" {
+    _ca_pc
+    _ca_in_security_local
+    _tool sudo 'case "$*" in "apt-get install"*) ln -s /bin/true "$BIN/certutil" ;; esac'
+    export BIN
+    local choice
+    for choice in 2 3; do
+        : >"$TRACE"
+        rm -f "$BIN/certutil"
+        export DOTFILES_SETUP_CHOICE="$choice"
+        _run_setup_tty
+        assert_success
+        grep -qx "tool:sudo apt-get install -y libnss3-tools" "$TRACE"
+    done
+}
+
+@test "#2709 AC-2: HERMES_CORP_CA_CERT wins over security.local.sh; without a TTY the command is printed" {
+    _ca_pc
+    export DOTFILES_SETUP_CHOICE=3
+    HERMES_CORP_CA_CERT="$BATS_TEST_TMPDIR/ca.crt" _run_setup
+    assert_success
+    assert_output --partial "certutil: sudo apt install -y libnss3-tools"
+    _ca_in_security_local
+    HERMES_CORP_CA_CERT=/nonexistent/ca.crt _run_setup
+    assert_success
+    refute_output --partial "libnss3-tools"
+}
+
+@test "#2709 AC-2: no CA file, or a public PC, never asks for libnss3-tools" {
+    _ca_pc
+    export DOTFILES_SETUP_CHOICE=3
+    _run_setup
+    assert_success
+    refute_output --partial "libnss3-tools"
+    printf 'export CA_CERT=/nonexistent/ca.crt\n' >"$ROOT/shell-common/env/security.local.sh"
+    _run_setup
+    assert_success
+    refute_output --partial "libnss3-tools"
+    _ca_in_security_local
+    export DOTFILES_SETUP_CHOICE=1
+    _run_setup
+    assert_success
+    refute_output --partial "libnss3-tools"
+}
+
+@test "#2709: a dnf PC is told the package that has certutil there" {
+    _ca_pc
+    _ca_in_security_local
+    rm "$BIN/apt-get"
+    _tool dnf
+    export DOTFILES_SETUP_CHOICE=2
+    _run_setup
+    assert_success
+    assert_output --partial "certutil: sudo dnf install -y nss-tools"
+}
+
 @test "#2665 AC-1: every installer bootstrap.sh runs directly is 100755 in the git index" {
     local scripts s
     scripts=$(grep -v '^[[:space:]]*#' "$_REAL/shell-common/lib/setup/bootstrap.sh" |
