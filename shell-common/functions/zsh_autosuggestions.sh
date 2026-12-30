@@ -53,7 +53,7 @@ _zsh_autosuggestions_help_rows_about() {
 
 _zsh_autosuggestions_help_rows_keys() {
     ux_table_header "Key" "Action"
-    ux_table_row "Right / End / Ctrl+F" "Accept suggestion"
+    ux_table_row "Right / End / Ctrl+F / Ctrl+E" "Accept suggestion"
     ux_table_row "Alt+F" "Accept next word of suggestion"
     ux_table_row "Up/Down Arrow" "Navigate history (overrides suggestions)"
 }
@@ -62,7 +62,7 @@ _zsh_autosuggestions_help_rows_how() {
     ux_bullet "As you type, suggestions appear in gray text"
     ux_bullet "Suggestions are based on command history"
     ux_bullet "Press Right Arrow (or configured key) to accept"
-    ux_bullet "Press Esc or start typing to dismiss"
+    ux_bullet "Keep typing to ignore the suggestion"
 }
 
 _zsh_autosuggestions_help_rows_example() {
@@ -104,7 +104,7 @@ _zsh_autosuggestions_help_rows_status() {
     local pacman_plugin="/usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
     local brew_plugin="${HOMEBREW_PREFIX-}/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
     local clone_plugin="$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
-    local location=""
+    local location="" source_line=""
 
     if [ -f "$HOME/.oh-my-zsh/oh-my-zsh.sh" ] && [ -d "$omz_plugin" ]; then
         location="$omz_plugin"
@@ -113,15 +113,22 @@ _zsh_autosuggestions_help_rows_status() {
         location="$system_plugin"
     elif [ -z "${DOTFILES_HELP_STATIC-}" ] && [ -f "$pacman_plugin" ]; then
         location="$pacman_plugin"
+        source_line="source $location"
     elif [ -z "${DOTFILES_HELP_STATIC-}" ] && [ -n "${HOMEBREW_PREFIX-}" ] && [ -f "$brew_plugin" ]; then
         location="$brew_plugin"
+        source_line="source $location"
     elif [ -f "$clone_plugin" ]; then
         location="$clone_plugin"
+        source_line="source $location"
     fi
 
     if [ -n "$location" ]; then
         ux_success "zsh-autosuggestions is installed"
         ux_bullet "Location: $location"
+        # zsh/zshrc loads only the Oh My Zsh plugin and the /usr/share package.
+        if [ -n "$source_line" ]; then
+            ux_bullet "Not loaded automatically. Add to ~/.zshrc.local: $source_line"
+        fi
     else
         ux_warning "zsh-autosuggestions is not installed"
         ux_bullet "Run: install-zsh-autosuggestions"
