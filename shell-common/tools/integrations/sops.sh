@@ -79,8 +79,8 @@ alias sops-status='sops_age_status'
 # The decrypted text is never eval'ed and never written to disk.
 #
 # `senv key export|import` move the private key between PCs as an age
-# passphrase file; `senv key setup` runs the whole new-PC side. age asks for the passphrase on the tty itself; senv never
-# reads, pipes or passes it.
+# passphrase file; `senv key setup` runs the whole new-PC side. age asks for
+# the passphrase on the tty itself; senv never reads, pipes or passes it.
 #
 # `senv vault-push` copies .enc.env (+ .sops.yaml) into the private vault repo
 # and commits/pushes only those paths; plaintext .env never leaves $PWD.
@@ -359,7 +359,7 @@ _senv_check() {
     key=$(_senv_key_file)
     if [ ! -f "$key" ]; then
         ux_error "key file not found: ${key}"
-        ux_info "Next: senv key import  (or create one: sops-help setup)"
+        ux_info "Next: senv key setup  (or: senv key import <file>; new key: sops-help setup)"
         return 1
     fi
     ux_success "key file: ${key}"
@@ -403,7 +403,7 @@ _senv_key_show() {
     key=$(_senv_key_file)
     if [ ! -f "$key" ]; then
         ux_error "key file not found: ${key}"
-        ux_info "Next: senv key import"
+        ux_info "Next: senv key setup  (or: senv key import <file>)"
         return 1
     fi
     pub=$(_senv_pubkeys "$key" | paste -sd ' ' -)
@@ -550,8 +550,9 @@ _senv_key_setup() {
     root=$(_senv_dotfiles_root)
     if [ -f "$key" ]; then
         ux_info "key already installed, not replaced: ${key}"
-        (cd "$root" && _senv_check)
-        return
+        (cd "$root" && _senv_check) && return 0
+        ux_info "Wrong key? Keep a backup (mv ${key} ${key}.bak), then: senv key setup"
+        return 1
     fi
     _senv_need_tty setup || return 1
 
@@ -565,9 +566,11 @@ _senv_key_setup() {
     rc=$?
     if [ "$rc" -ne 0 ]; then
         ux_error "cannot clone or pull the vault: ${vault}"
-        ux_info "Next: gh auth login  (if git reported an authentication error), then: senv key setup"
+        ux_info "Next: gh auth login  (authentication error while logged in: gh auth setup-git), then: senv key setup"
         return 1
     fi
+    # Absolute, because a relative SENV_VAULT_DIR would not survive the cd.
+    vault=$(CDPATH='' cd -- "$vault" && pwd) || return 1
     # In the dotfiles root, so import compares the key with its .sops.yaml.
     (cd "$root" && _senv_key_import "$vault/secrets/senv-key.age" && _senv_check)
 }

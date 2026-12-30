@@ -42,7 +42,7 @@ _dotfiles_secret_decrypt() {
     key=$(_senv_key_file)
     if [ ! -f "$key" ]; then
         ux_warning "age key not found: ${key}; .enc.env values not loaded" >&2
-        ux_info "Next: senv key import" >&2
+        ux_info "Next: senv key setup  (or: senv key import <file>)" >&2
         return 1
     fi
     mode=$(_sops_file_mode "$key")
