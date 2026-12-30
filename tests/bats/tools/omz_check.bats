@@ -90,6 +90,7 @@ _run_autosuggestions_installer() {
     _install_omz
     _run_autosuggestions_installer 2
     assert_output --partial "Installing to Oh My Zsh custom plugins"
+    assert_output --partial "The plugin loads automatically in a new zsh. Run: exec zsh"
 }
 
 @test "#2705 AC-2: a ~/.zsh clone puts its source line in ~/.zshrc.local" {
