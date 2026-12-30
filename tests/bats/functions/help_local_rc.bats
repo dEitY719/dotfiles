@@ -59,3 +59,12 @@ _assert_install_help_matches_installer() {
     run_in_zsh 'zsh_autosuggestions_install_help'
     _assert_install_help_matches_installer
 }
+
+@test "bash: zsh-autosuggestions status finds a Homebrew install" {
+    local dir="$HOME/brew/share/zsh-autosuggestions"
+    mkdir -p "$dir"
+    touch "$dir/zsh-autosuggestions.zsh"
+    run_in_bash "HOMEBREW_PREFIX='$HOME/brew' zsh_autosuggestions_help status"
+    assert_success
+    assert_output --partial 'is installed'
+}

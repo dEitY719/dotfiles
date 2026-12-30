@@ -14,7 +14,7 @@
 - Usage: zsh-autosuggestions-help [section|--list|--all]
 - sections
     - about: what is zsh-autosuggestions
-    - keys: Tab | Ctrl+Right | Ctrl+F | Ctrl+A
+    - keys: Right | End | Ctrl+F | Alt+F
     - how: how the suggestions work
     - example: example usage
     - env: ZSH_AUTOSUGGEST_* variables
@@ -28,21 +28,20 @@
 ### about
 
 - Auto-suggests commands as you type, based on your history.
-- Press Tab or Ctrl+Right to accept the suggestion.
+- Press Right Arrow or End to accept the suggestion.
 
 ### keys
 
 - **Key** — Action
-- **Tab / Ctrl+Right** — Accept suggestion
-- **Ctrl+F** — Accept next word of suggestion
-- **Ctrl+A** — Accept entire suggestion
+- **Right / End / Ctrl+F** — Accept suggestion
+- **Alt+F** — Accept next word of suggestion
 - **Up/Down Arrow** — Navigate history (overrides suggestions)
 
 ### how
 
 - As you type, suggestions appear in gray text
 - Suggestions are based on command history
-- Press Tab (or configured key) to accept
+- Press Right Arrow (or configured key) to accept
 - Press Esc or start typing to dismiss
 
 ### example
@@ -51,7 +50,7 @@
 - work-log list help
 - work-log add SWINNOTEAM-906 -t coordination...
 - work-help
-- Press Tab to accept any suggestion
+- Press Right Arrow to accept any suggestion
 
 ### env
 
@@ -69,7 +68,7 @@
 ### customize
 
 - Add to ~/.zshrc.local, then run: exec zsh
-  # Accept suggestion with Tab key
+  # Accept suggestion with Tab key (replaces Tab completion)
   bindkey '\t' autosuggest-accept
   # Change suggestion highlight color
   export ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=10'
