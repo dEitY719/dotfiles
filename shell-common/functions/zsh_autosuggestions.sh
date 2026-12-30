@@ -24,7 +24,7 @@ _zsh_autosuggestions_help_summary() {
     ux_info "Usage: zsh-autosuggestions-help [section|--list|--all]"
     ux_bullet "sections"
     ux_bullet_sub "about: what is zsh-autosuggestions"
-    ux_bullet_sub "keys: Tab | Ctrl+Right | Ctrl+F | Ctrl+A"
+    ux_bullet_sub "keys: Right | End | Ctrl+F | Alt+F"
     ux_bullet_sub "how: how the suggestions work"
     ux_bullet_sub "example: example usage"
     ux_bullet_sub "env: ZSH_AUTOSUGGEST_* variables"
@@ -48,21 +48,20 @@ _zsh_autosuggestions_help_list_sections() {
 
 _zsh_autosuggestions_help_rows_about() {
     ux_info "Auto-suggests commands as you type, based on your history."
-    ux_info "Press Tab or Ctrl+Right to accept the suggestion."
+    ux_info "Press Right Arrow or End to accept the suggestion."
 }
 
 _zsh_autosuggestions_help_rows_keys() {
     ux_table_header "Key" "Action"
-    ux_table_row "Tab / Ctrl+Right" "Accept suggestion"
-    ux_table_row "Ctrl+F" "Accept next word of suggestion"
-    ux_table_row "Ctrl+A" "Accept entire suggestion"
+    ux_table_row "Right / End / Ctrl+F" "Accept suggestion"
+    ux_table_row "Alt+F" "Accept next word of suggestion"
     ux_table_row "Up/Down Arrow" "Navigate history (overrides suggestions)"
 }
 
 _zsh_autosuggestions_help_rows_how() {
     ux_bullet "As you type, suggestions appear in gray text"
     ux_bullet "Suggestions are based on command history"
-    ux_bullet "Press Tab (or configured key) to accept"
+    ux_bullet "Press Right Arrow (or configured key) to accept"
     ux_bullet "Press Esc or start typing to dismiss"
 }
 
@@ -71,7 +70,7 @@ _zsh_autosuggestions_help_rows_example() {
     ux_bullet "work-log list help"
     ux_bullet "work-log add SWINNOTEAM-906 -t coordination..."
     ux_bullet "work-help"
-    ux_info "Press Tab to accept any suggestion"
+    ux_info "Press Right Arrow to accept any suggestion"
 }
 
 _zsh_autosuggestions_help_rows_env() {
@@ -89,7 +88,7 @@ _zsh_autosuggestions_help_rows_strategies() {
 
 _zsh_autosuggestions_help_rows_customize() {
     ux_info "Add to ~/.zshrc.local, then run: exec zsh"
-    echo "  # Accept suggestion with Tab key"
+    echo "  # Accept suggestion with Tab key (replaces Tab completion)"
     # printf, not echo: `\t` must stay a literal two-character sequence for the
     # user to paste into ~/.zshrc.local (zsh's echo would expand it to a real tab).
     printf '%s\n' "  bindkey '\\t' autosuggest-accept"
@@ -102,6 +101,8 @@ _zsh_autosuggestions_help_rows_customize() {
 _zsh_autosuggestions_help_rows_status() {
     local omz_plugin="${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions"
     local system_plugin="/usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
+    local pacman_plugin="/usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh"
+    local brew_plugin="${HOMEBREW_PREFIX-}/share/zsh-autosuggestions/zsh-autosuggestions.zsh"
     local clone_plugin="$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
     local location=""
 
@@ -110,6 +111,10 @@ _zsh_autosuggestions_help_rows_status() {
     # DOTFILES_HELP_STATIC: generated docs must not depend on this PC's packages.
     elif [ -z "${DOTFILES_HELP_STATIC-}" ] && [ -f "$system_plugin" ]; then
         location="$system_plugin"
+    elif [ -z "${DOTFILES_HELP_STATIC-}" ] && [ -f "$pacman_plugin" ]; then
+        location="$pacman_plugin"
+    elif [ -z "${DOTFILES_HELP_STATIC-}" ] && [ -n "${HOMEBREW_PREFIX-}" ] && [ -f "$brew_plugin" ]; then
+        location="$brew_plugin"
     elif [ -f "$clone_plugin" ]; then
         location="$clone_plugin"
     fi
