@@ -59,6 +59,7 @@ _ss() {
         unset SOPS_AGE_KEY_FILE
         . '$_BATS_REAL_SHELL_COMMON/tools/ux_lib/ux_lib.sh'
         . '$_BATS_REAL_SHELL_COMMON/tools/integrations/sops.sh'
+        export SHELL_COMMON='$TEST_TEMP_HOME/dot/shell-common' # not this repo's .sops.yaml
         $1
     " </dev/null
 }
@@ -121,6 +122,29 @@ _ssh_state() {
     assert_success
     [ "$(_remote_commits)" -eq 3 ]
     cmp "$SSH_KEY.pub" "$VAULT/secrets/ssh/id_ed25519.pub"
+}
+
+@test "backup refuses an age key that is not a recipient in the dotfiles .sops.yaml" {
+    mkdir -p "$TEST_TEMP_HOME/dot"
+    printf 'creation_rules:\n  - age: age1other\n' >"$TEST_TEMP_HOME/dot/.sops.yaml"
+    _ss "senv ssh backup -f"
+    assert_failure
+    assert_output --partial "not a recipient"
+    [ "$(_remote_commits)" -eq 1 ]
+    printf 'creation_rules:\n  - age: %s\n' "$(PATH="$TOOLS:$PATH" age-keygen -y "$KEYS")" >"$TEST_TEMP_HOME/dot/.sops.yaml"
+    _ss "senv ssh backup"
+    assert_success
+}
+
+@test "backup -f encrypts the same SSH key again to the current age key" {
+    _ss "senv ssh backup"
+    cp "$KEYS" "$ORIG/old-keys"
+    PATH="$TOOLS:$PATH" age-keygen -o "$ORIG/new-keys" >/dev/null 2>&1
+    cat "$ORIG/new-keys" "$ORIG/old-keys" >"$KEYS"
+    _ss "senv ssh backup -f"
+    assert_success
+    [ "$(_remote_commits)" -eq 3 ]
+    PATH="$TOOLS:$PATH" age -d -i "$ORIG/new-keys" "$VAULT/secrets/ssh/id_ed25519.age" | cmp - "$SSH_KEY"
 }
 
 @test "backup sees a different key that another PC pushed" {
