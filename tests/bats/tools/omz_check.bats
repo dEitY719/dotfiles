@@ -80,6 +80,9 @@ _run_autosuggestions_installer() {
     refute_output --partial "plugins=("
     refute_output --regexp '~/\.zshrc([^.]|$)'
     assert_output --partial "exec zsh"
+    # zshrc loads neither of these, so their source lines must be shown.
+    assert_output --partial '$(brew --prefix)/share/zsh-autosuggestions/'
+    assert_output --partial "/usr/share/zsh/plugins/zsh-autosuggestions/"
 }
 
 @test "#2705 AC-1: oh-my-zsh and package installs say exec zsh, not edit ~/.zshrc" {
