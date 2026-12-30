@@ -101,9 +101,15 @@ teardown() {
     mkdir -p "$lib"
 
     # The dev shell may already export a corporate CA; the no-CA case needs it unset.
-    run env -u SSL_CERT_FILE bash "${HERMES_SETUP}"
+    run env -u SSL_CERT_FILE -u HERMES_CORP_CA_CERT bash "${HERMES_SETUP}"
     assert_success
+    refute_output --partial "command not found"
     [ ! -e "${lib}/sitecustomize.py" ]
+
+    run env -u SSL_CERT_FILE HERMES_CORP_CA_CERT=/dev/null bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "installed sitecustomize.py"
+    rm "${lib}/sitecustomize.py"
 
     SSL_CERT_FILE=/dev/null run bash "${HERMES_SETUP}"
     assert_success
