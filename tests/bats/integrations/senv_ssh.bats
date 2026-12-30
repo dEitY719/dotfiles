@@ -210,6 +210,38 @@ _ssh_state() {
     [ "$(_ssh_state)" = "$before" ]
 }
 
+@test "restore with the same key only warns about an open mode" {
+    _ss "senv ssh backup"
+    chmod 644 "$SSH_KEY"
+    _ss "senv ssh restore"
+    assert_success
+    assert_output --partial "chmod 600 $SSH_KEY"
+    [ "$(stat -c %a "$SSH_KEY")" = 644 ]
+}
+
+@test "backup and restore work under noclobber" {
+    _ss "set -C; senv ssh backup"
+    assert_success
+    _ss "set -C; senv ssh backup"
+    assert_success
+    _new_ssh_key
+    _ss "set -C; senv ssh restore"
+    assert_success
+    cmp "$ORIG/id_ed25519" "$SSH_KEY"
+}
+
+@test "restore does not write through a symlinked .pub" {
+    _ss "senv ssh backup"
+    _new_ssh_key
+    mv "$SSH_KEY.pub" "$ORIG/linked.pub"
+    cp "$ORIG/linked.pub" "$ORIG/linked.before"
+    ln -s "$ORIG/linked.pub" "$SSH_KEY.pub"
+    _ss "senv ssh restore"
+    assert_success
+    cmp "$ORIG/linked.before" "$ORIG/linked.pub"
+    cmp "$ORIG/id_ed25519.pub" "$SSH_KEY.pub"
+}
+
 @test "restore leaves ~/.ssh alone and fails when decryption fails" {
     _ss "senv ssh backup"
     _new_ssh_key
