@@ -115,7 +115,7 @@
   등록 방법은 "다음 할 일" 에 출력한다(#2701). setup 은 ssh-agent 를 시작하지 않는다 — 이미 실행 중인 agent 가 있을 때만
   키를 등록하고, 실패하면 경고로 표시한다.
 - **다음 할 일 (#2701)**: 최종 집계 바로 뒤에 `_setup_next_steps` 가 사용자가 칠 명령을
-  번호순으로 출력한다 — 셸 재시작, `gh auth login`, `senv key setup`, `senv ssh restore` 중
+  번호순으로 출력한다 — 셸 재시작, (없으면) `gh`, `age` 설치, `gh auth login`, `senv key setup`, `senv ssh restore` 중
   해당하는 것만. 중간 스텝은 무엇이 빠졌는지 한 줄만 남긴다. public 은 4단계에서 멈추므로
   조치 블록에 같은 순서로 출력하고, 아직 `~/.bashrc` 가 없어 `senv` 를 직접 로드하는 명령을 쓴다.
 - **미완료 표시 (#2701)**: 미완료가 정상인 확인 스텝(인증과 키)은 `STEP_PENDING=1` 로

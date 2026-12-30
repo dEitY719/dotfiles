@@ -239,6 +239,7 @@ _provisioned_pc() {
     # The run stops before ~/.bashrc is linked, so the command loads senv itself (#2701).
     assert_output --partial "bash --rcfile $ROOT/bash/main.bash -ic 'senv key setup'"
     [[ "$output" == *"gh auth login"*"senv key setup"* ]]
+    assert_output --partial "docs/guide/commands/sops.md" # the manual way when the vault is out of reach
     refute_output --partial "scp"
     run grep -c "bash/setup.sh" "$TRACE"
     assert_output "0"
@@ -572,6 +573,21 @@ _after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
     assert_line --regexp '^ +1\. exec bash'
     assert_line --regexp '^ +2\. install-sops-age'
     assert_line --regexp '^ +3\. senv key setup'
+}
+
+@test "#2701: missing gh and age are installed before the steps that need them" {
+    export DOTFILES_SETUP_CHOICE=2
+    _provisioned_pc
+    rm "$BIN/gh" "$BIN/age"
+    _git_ssh_step 'exit 2'
+    _run_setup
+    assert_success
+    _after_summary
+    assert_line --regexp '^ +2\. sudo apt install -y gh$'
+    assert_line --regexp '^ +3\. gh auth login'
+    assert_line --regexp '^ +4\. install-sops-age'
+    assert_line --regexp '^ +5\. senv ssh restore'
+    refute_output --partial "senv key setup" # the age key is there
 }
 
 @test "#2681: only the run that creates the SSH key says where to register it" {
