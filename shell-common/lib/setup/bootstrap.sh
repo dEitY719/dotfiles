@@ -7,6 +7,8 @@
 # plugin restore. bash only (arrays), explicit source only, defines functions
 # and prints nothing at source time. Relies on setup.sh's $DOTFILES_DIR and on
 # ux_lib, _setup_extend_path and _setup_with_network (all from entry.sh).
+# hermes/setup.sh sources it too, only for _setup_ca_cert_path and _setup_pkg_cmd,
+# which need nothing but $DOTFILES_DIR (#2709).
 # Steps run with their output captured, so no step here may prompt or
 # call sudo: what needs a human is collected in SETUP_FIXES and printed by
 # entry.sh's hint function. The one sudo caller, _setup_install_apt_prereqs, is
