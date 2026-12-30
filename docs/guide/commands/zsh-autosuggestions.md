@@ -19,7 +19,7 @@
     - example: example usage
     - env: ZSH_AUTOSUGGEST_* variables
     - strategies: history | completion | match_prev_cmd
-    - customize: ~/.zshrc snippets
+    - customize: ~/.zshrc.local snippets
     - status: installation status
     - details: zsh-autosuggestions-help <section>
 
@@ -68,7 +68,7 @@
 
 ### customize
 
-- Add to ~/.zshrc (before sourcing zsh-autosuggestions):
+- Add to ~/.zshrc.local, then run: exec zsh
   # Accept suggestion with Tab key
   bindkey '\t' autosuggest-accept
   # Change suggestion highlight color

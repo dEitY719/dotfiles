@@ -98,7 +98,7 @@
 - FZF_CTRL_T_COMMAND - Ctrl+T command
 - FZF_CTRL_R_OPTS - Ctrl+R options
 - FZF_ALT_C_COMMAND - Alt+C command
-- Example: Add to ~/.bashrc or ~/.zshrc
+- Example: Add to ~/.bashrc.local or ~/.zshrc.local
 - export FZF_DEFAULT_OPTS='--multi --preview "head -20 {}"'
 
 ## 엣지케이스 / 의도된 동작
