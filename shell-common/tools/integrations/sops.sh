@@ -541,7 +541,7 @@ _senv_key_import() {
 # Authentication stays with the user: a failed clone/pull stops with a hint.
 _senv_key_setup() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
-    local vault="${SENV_VAULT_DIR:-$HOME/para/project/vault}" key root rc
+    local vault="${SENV_VAULT_DIR:-$HOME/para/project/vault}" key root
     if [ $# -gt 0 ]; then
         ux_error "senv key setup takes no arguments"
         return 2
@@ -562,13 +562,11 @@ _senv_key_setup() {
         GIT_TERMINAL_PROMPT=0 git -C "$vault" pull --ff-only
     else
         GIT_TERMINAL_PROMPT=0 git clone https://github.com/dEitY719/vault.git "$vault"
-    fi
-    rc=$?
-    if [ "$rc" -ne 0 ]; then
+    fi || {
         ux_error "cannot clone or pull the vault: ${vault}"
         ux_info "Next: gh auth login  (authentication error while logged in: gh auth setup-git), then: senv key setup"
         return 1
-    fi
+    }
     # Absolute, because a relative SENV_VAULT_DIR would not survive the cd.
     vault=$(CDPATH='' cd -- "$vault" && pwd) || return 1
     # In the dotfiles root, so import compares the key with its .sops.yaml.
