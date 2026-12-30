@@ -140,8 +140,7 @@ main() {
             ux_success "zsh-syntax-highlighting installed."
         fi
 
-        ux_warning "Note: Add these plugins to 'plugins=(...)' in your ~/.zshrc"
-        echo "  plugins=(git zsh-autosuggestions zsh-syntax-highlighting)"
+        ux_info "The plugins load automatically in a new zsh. Run: exec zsh"
     else
         ux_info "Skipping plugin installation."
     fi
