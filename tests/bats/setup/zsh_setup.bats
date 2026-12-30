@@ -59,7 +59,10 @@ _home_with_zshrc() { # an isolated $HOME whose .zshrc is this checkout's
 @test "#2703 AC-2: a missing zsh-syntax-highlighting is not listed and gives no error" {
     _home_with_zshrc
     mkdir -p "$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions"
-    : >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
+    : >"$HOME/.oh-my-zsh/custom/plugins/zsh-autosuggestions/zsh-autosuggestions.plugin.zsh"
+    # Load each listed plugin like oh-my-zsh does, so a listed but missing one prints an error.
+    # shellcheck disable=SC2016
+    echo 'for p in ${plugins:#git}; do . "$ZSH/custom/plugins/$p/$p.plugin.zsh"; done' >"$HOME/.oh-my-zsh/oh-my-zsh.sh"
     run zsh -ic 'echo "plugins=[$plugins]"'
     assert_success
     assert_output --partial "plugins=[git zsh-autosuggestions]"
