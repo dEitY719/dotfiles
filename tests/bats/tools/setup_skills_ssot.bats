@@ -412,7 +412,7 @@ ${BASE_REPO}/skills"
     [ "$before" = "$(cd "$hs" && find . -print0 | LC_ALL=C sort -z | _stat_snapshot)" ]
 }
 
-@test "hermes: missing hermes binary is a non-fatal warn + skip (#1829)" {
+@test "hermes: missing hermes binary is an info skip, not a warning (#1829, #2709 AC-3)" {
     seed_hermes_home
     rm -f "${TEST_TEMP_HOME}/fake-bin/hermes"
     mkdir -p "${FIXTURE_HOME}/.hermes/skills/dotfiles"
@@ -422,6 +422,7 @@ ${BASE_REPO}/skills"
         run bash "${FIXTURE_DOTFILES}/scripts/setup-skills-ssot.sh"
     assert_success
     assert_output --partial "[hermes] hermes 명령을 찾지 못했습니다"
+    refute_line --regexp "⚠.*\[hermes\]"
     # 등록할 수 없으면 기존 링크도 건드리지 않는다.
     [ -L "${FIXTURE_HOME}/.hermes/skills/dotfiles/alpha" ]
 }

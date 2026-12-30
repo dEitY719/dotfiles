@@ -46,7 +46,7 @@
   캡처된 단계는 프롬프트와 sudo 를 쓰지 않는다 — sudo 명령은 출력만 한다.
 - **apt 사전 조건은 캡처 밖에서 자동 설치 (#2652)**: `setup.sh` 는 3단계 검사 직전에
   `_setup_install_apt_prereqs` 를 `step_run` 없이 직접 호출해, 빠진 `pkg` 행(`zsh`,
-  `jq`, `gh`, `socat`)을 `sudo apt-get` 으로 설치한다. 모든 모드에 적용하고, 빠진
+  `jq`, `gh`, `socat`, 그리고 public 이 아니고 CA 파일이 있는 PC 의 `certutil`(#2709))을 `sudo apt-get` 으로 설치한다. 모든 모드에 적용하고, 빠진
   패키지가 없으면 sudo 를 부르지 않는다. TTY 나 `apt-get` 이 없거나 설치에 실패하면
   이어지는 검사 단계가 명령을 출력한다. locale(`en_US.UTF-8`)이 없으면 같은 자리에서
   `locales` 설치와 `sudo locale-gen` 까지 한다(#2665). `gh auth login`, age 키(`senv key setup`)는 대화형이라 직접 실행한다.

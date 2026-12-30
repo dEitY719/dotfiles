@@ -789,7 +789,7 @@ hermes_prune_links() {
 hermes_sync_external_dirs() {
     local current dir dirs json=""
     if ! command -v hermes >/dev/null 2>&1; then
-        log_warning "[hermes] hermes 명령을 찾지 못했습니다. 건너뜁니다"
+        log_info "[hermes] hermes 명령을 찾지 못했습니다. 건너뜁니다"
         return 0
     fi
     if ! current="$(hermes_external_dirs_get)"; then
