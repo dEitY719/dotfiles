@@ -375,6 +375,13 @@ _key_setup() {
     [ "$(cat "$GIT_LOG")" = "-C $TEST_TEMP_HOME/v pull --ff-only" ]
     [ "$(cat "$KEY_FILE")" = "AGE-SECRET-KEY-1NEW" ]
     assert_output --partial "decrypts: .enc.env"
+
+    # A relative SENV_VAULT_DIR resolves from the caller's directory.
+    rm "$KEY_FILE"
+    mv "$TEST_TEMP_HOME/v" "$PROJ/v"
+    _key_setup "export SENV_VAULT_DIR=v;"
+    assert_success
+    [ "$(cat "$KEY_FILE")" = "AGE-SECRET-KEY-1NEW" ]
 }
 
 @test "key setup with an existing key only runs the check" {
@@ -414,6 +421,7 @@ _key_setup() {
     _key_setup "export SOPS_STUB_FAIL=1;"
     assert_failure
     assert_output --partial "cannot decrypt"
+    assert_output --partial "Keep a backup"
 }
 
 @test "key export guards: git work tree, existing file, no tty" {
