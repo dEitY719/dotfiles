@@ -63,13 +63,13 @@ _install_git_method() {
         ux_info "Installing to Oh My Zsh custom plugins..."
         git clone https://github.com/zsh-users/zsh-autosuggestions \
             "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-autosuggestions"
-        ux_info "Add 'zsh-autosuggestions' to plugins in your ~/.zshrc"
+        ux_info "The plugin loads automatically in a new zsh. Run: exec zsh"
     else
         ux_info "Installing to ~/.zsh/zsh-autosuggestions..."
         mkdir -p "$HOME/.zsh"
         git clone https://github.com/zsh-users/zsh-autosuggestions \
             "$HOME/.zsh/zsh-autosuggestions"
-        ux_info "Add the following line to your ~/.zshrc:"
+        ux_info "Add the following line to ~/.zshrc.local, then run: exec zsh"
         ux_bullet "source ~/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"
     fi
 }
@@ -84,12 +84,9 @@ _show_usage() {
     ux_bullet "Press CTRL+F to accept suggestion (alternative)"
     ux_bullet "Press ALT+F to accept first word only"
     ux_info ""
-    ux_info "Configuration (~/.zshrc):"
-    ux_bullet "For Oh My Zsh users:"
-    ux_bullet_sub "plugins=(git zsh-autosuggestions ...)"
-    ux_info ""
-    ux_bullet "For manual installation:"
-    ux_bullet_sub "source /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh (system package)"
+    ux_info "Loading:"
+    ux_bullet "Oh My Zsh plugin or /usr/share/zsh-autosuggestions package: automatic. Run: exec zsh"
+    ux_bullet "Installed anywhere else: add its source line to ~/.zshrc.local, then run: exec zsh"
     ux_bullet_sub "source ~/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh (manual clone)"
     ux_info ""
     ux_info "Tips:"
@@ -130,10 +127,6 @@ install-zsh-autosuggestions() {
     _install_zsh_autosuggestions
 
     ux_success "zsh-autosuggestions installation complete!"
-    ux_info ""
-    ux_info "Next steps:"
-    ux_bullet "Add zsh-autosuggestions to your ~/.zshrc configuration"
-    ux_bullet "Run: source ~/.zshrc  (or restart your terminal)"
     ux_info ""
     _show_usage
 }
