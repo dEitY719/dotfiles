@@ -15,13 +15,13 @@
 - quick start (senv, 현재 디렉터리 기준)
     - 키가 있는 PC: senv init -> senv enc -> git commit
     - 키 백업: senv key export -> cp ~/senv-key.age ~/para/project/vault/secrets/ -> vault 에서 git commit && git push
-    - 새 PC: cd ~/para/project/vault && git pull -> senv key import ~/para/project/vault/secrets/senv-key.age -> senv dec -f (기존 .env 덮어씀) -> senv check
+    - 새 PC: gh auth login -> senv key setup (passphrase 만 입력)
 - sections
     - overview: 공개키=자물쇠 | 개인키=열쇠 | .env -> .enc.env 커밋
     - setup: install-sops-age | age-keygen | sops-status
     - newproject: senv init | senv enc | 커밋
     - usage: senv init|enc|dec|edit|run|check|key|set|get|push|keys|vault-push + senv 가 실행하는 sops 명령
-    - newpc: senv key export -> senv key import -> senv check
+    - newpc: senv key export -> senv key setup | passphrase 변경/분실
     - risks: 분실=복구 불가 | 유출=원본 비밀값 교체
     - trouble: unmarshal 오류 | no master key | 권한
     - more: 공식 문서 | 관련 명령
@@ -56,7 +56,7 @@
     - git add .sops.yaml .gitignore .enc.env && git commit
     - senv vault-push   # (선택) .enc.env + .sops.yaml 을 vault secrets/<디렉터리명>/ 에 commit+push
 - 개인키 내보내기: senv key export  (~/senv-key.age, sops-help newpc)
-- 새 PC: cd ~/para/project/vault && git pull -> senv key import ~/para/project/vault/secrets/senv-key.age -> senv dec -f (기존 .env 덮어씀) -> senv check  (파일 없이: senv run make run)
+- 새 PC: gh auth login -> senv key setup, 그 뒤 프로젝트에서 senv run make run  (평문 .env 가 필요할 때만: senv dec)
 - senv init 이 만드는 .sops.yaml (공개키만 들어가므로 커밋 OK)
     - creation_rules:
     -   - path_regex: '(^|/)\.(enc\.)?env(\.enc)?$'
@@ -77,6 +77,7 @@
 - **senv push** — 수동 .env 편집을 .enc.env 로 commit+push — 변경 없으면 no-op, 기본 브랜치에서만
 - **senv create-pr** — enc -> 브랜치 -> 커밋 -> push -> PR — 기본 브랜치에서만, .enc.env 만 add, 머지 안 함
 - **senv vault-push [-n NAME] [-d SUBDIR] [-v VAULT] [-m MSG] [--no-push] [--no-sops]** — .enc.env + .sops.yaml -> vault secrets/<NAME>/ -> commit -> push — NAME 기본값=디렉터리 이름, vault 기본값 $SENV_VAULT_DIR 또는 ~/para/project/vault, 평문 .env 는 복사 안 함, 변경 없으면 no-op
+- **senv key setup** — 새 PC 1회: vault clone/pull -> key import -> senv check — keys.txt 가 있으면 check 만 실행, dotfiles 루트에서 점검
 - **senv key show** — 공개키 + .sops.yaml 일치 여부 — 비밀 출력 없음
 - **senv key export [-o f] [-f]** — 개인키를 비밀번호로 잠금 (~/senv-key.age) — git 작업트리 안 거절, 되풀어 검증
 - **senv key import [f] [-f]** — 잠금 파일 -> keys.txt (600) — 기존 keys.txt 는 -f 없이 안 덮어씀
@@ -99,10 +100,27 @@
     -   #   (age -p 에서 비워 두면 age 가 강한 passphrase 를 생성. 직접 정하면 diceware 단어 6개 이상, 약 77bit)
     -   # 유출 의심(계정 침해, 실수로 공개) 시 passphrase 교체로는 부족 -> 새 age 키로 교체 (sops-help risks)
     -   # export 가드는 실수로 프로젝트 repo 에 넣는 것만 막는다
-    - 새 PC: cd ~/para/project/vault && git pull
-    -   -> senv key import ~/para/project/vault/secrets/senv-key.age
-    -   -> senv dec -f   # 기존 .env 를 덮어쓴다. 먼저 작업트리 밖으로 백업 (install -m 600 .env ~/<프로젝트명>.env.bak, 확인 후 rm)
-    -   -> senv check
+    - 새 PC: gh auth login -> senv key setup   # vault clone/pull -> key import -> senv check
+    -   수동: git clone https://github.com/dEitY719/vault.git ~/para/project/vault
+    -     -> senv key import ~/para/project/vault/secrets/senv-key.age
+    -     -> cd ~/dotfiles && senv check
+    -   프로젝트에 평문 .env 가 필요할 때만: 그 디렉터리에서 senv dec
+- passphrase 변경/분실 (keys.txt 가 남아 있는 PC 가 있어야 한다)
+    - 새 passphrase 를 비밀번호 관리자에 먼저 저장
+    - [키가 있는 PC]
+    -   cd ~/para/project/vault && git pull --rebase
+    -   senv key export -f          # 새 passphrase 2번 + 검증 1번
+    -   cp ~/senv-key.age secrets/senv-key.age
+    -   git add secrets/senv-key.age
+    -   git commit -m "chore: relock senv key"
+    -   git push
+    -   rm ~/senv-key.age
+    - [다른 PC]
+    -   keys.txt 가 이미 있으면 할 일 없음 (개인키는 바뀌지 않는다)
+    -   새 PC 이면: senv key setup
+    - [주의]
+    -   모든 PC 에서 keys.txt 와 passphrase 를 함께 잃으면 복구 불가
+    -   옛 잠금 파일은 git 이력에 남는다. 유출이 의심되면 새 age 키로 교체 (sops-help risks)
 - 수동 방법 A: 기존 PC 의 keys.txt 를 안전한 경로(scp, USB)로 복사
     - 복사 위치: ~/.config/sops/age/keys.txt  ->  chmod 600 ~/.config/sops/age/keys.txt
 - 수동 방법 B: 비밀번호로 잠근 키 파일을 개인 저장소에 두고 새 PC 에서 1회 해제

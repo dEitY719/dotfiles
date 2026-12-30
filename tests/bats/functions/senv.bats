@@ -169,10 +169,15 @@ _senv() {
     assert_output --partial "unknown senv command: bogus"
     _senv "senv"
     assert_success
-    [ "$(printf '%s\n' "$output" | wc -l)" -le 20 ]
+    [ "$(printf '%s\n' "$output" | wc -l)" -le 26 ]
     assert_output --partial "키 백업: senv key export -> cp ~/senv-key.age ~/para/project/vault/secrets/"
-    assert_output --partial "senv key import ~/para/project/vault/secrets/senv-key.age -> senv dec -f (기존 .env 덮어씀)"
-    assert_output --partial "senv check"
+    assert_output --partial "새 PC: gh auth login -> senv key setup (passphrase 만 입력)"
+    assert_output --partial "수동: git clone https://github.com/dEitY719/vault.git ~/para/project/vault"
+    assert_output --partial "-> senv key import ~/para/project/vault/secrets/senv-key.age"
+    assert_output --partial "-> cd ~/dotfiles && senv check"
+    assert_output --partial "passphrase 변경/분실: sops-help newpc"
+    assert_output --partial "key setup         새 PC 1회: vault clone/pull -> key import -> senv check"
+    refute_output --partial "senv dec -f"
 }
 
 @test "no help, alias or doc still points at the retired ~/para/area/vault path (#2239)" {
@@ -322,6 +327,93 @@ TTY_OK='_senv_has_tty() { return 0; };'
     assert_failure
     [ ! -e "$KEY_FILE" ]
     [ "$(find "$(dirname "$KEY_FILE")" -type f | wc -l)" -eq 0 ]
+}
+
+# git stand-in for key setup: logs its arguments, and a clone creates a vault
+# holding the locked key. The dotfiles root is an isolated tree with .enc.env.
+_key_setup_env() {
+    GIT_LOG="$TEST_TEMP_HOME/git.log"
+    VAULT="$TEST_TEMP_HOME/para/project/vault"
+    DOT="$TEST_TEMP_HOME/dot"
+    cat >"$STUB_BIN/git" <<STUB
+#!/bin/sh
+echo "\$*" >>"$GIT_LOG"
+[ -n "\${GIT_STUB_FAIL-}" ] && { echo "fatal: Authentication failed" >&2; exit 128; }
+[ "\$1" = clone ] || exit 0
+mkdir -p "\$3/.git" "\$3/secrets"
+printf 'AGE-SECRET-KEY-1NEW\n' >"\$3/secrets/senv-key.age"
+STUB
+    chmod +x "$STUB_BIN/git"
+    : >"$GIT_LOG"
+    mkdir -p "$DOT"
+    printf 'creation_rules:\n  - age: age1first\n' >"$DOT/.sops.yaml"
+    printf 'FOO=1\n' >"$DOT/.enc.env"
+}
+
+_key_setup() {
+    _senv "$TTY_OK export SHELL_COMMON='$DOT/shell-common'; $1 senv key setup"
+}
+
+@test "key setup clones a missing vault, imports the key and checks the dotfiles root" {
+    _key_setup_env
+    rm "$KEY_FILE"
+    _key_setup
+    assert_success
+    [ "$(cat "$GIT_LOG")" = "clone https://github.com/dEitY719/vault.git $VAULT" ]
+    [ "$(cat "$KEY_FILE")" = "AGE-SECRET-KEY-1NEW" ]
+    assert_output --partial "decrypts: .enc.env"
+    [ ! -e "$DOT/.env" ]
+}
+
+@test "key setup pulls an existing vault (SENV_VAULT_DIR) before the import" {
+    _key_setup_env
+    rm "$KEY_FILE"
+    mkdir -p "$TEST_TEMP_HOME/v/.git" "$TEST_TEMP_HOME/v/secrets"
+    printf 'AGE-SECRET-KEY-1NEW\n' >"$TEST_TEMP_HOME/v/secrets/senv-key.age"
+    _key_setup "export SENV_VAULT_DIR='$TEST_TEMP_HOME/v';"
+    assert_success
+    [ "$(cat "$GIT_LOG")" = "-C $TEST_TEMP_HOME/v pull --ff-only" ]
+    [ "$(cat "$KEY_FILE")" = "AGE-SECRET-KEY-1NEW" ]
+    assert_output --partial "decrypts: .enc.env"
+}
+
+@test "key setup with an existing key only runs the check" {
+    _key_setup_env
+    _key_setup
+    assert_success
+    [ ! -s "$GIT_LOG" ]
+    [ "$(cat "$KEY_FILE")" = "AGE-SECRET-KEY-1LEAK" ]
+    assert_output --partial "decrypts: .enc.env"
+}
+
+@test "key setup stops with a gh auth login hint when clone or pull fails" {
+    _key_setup_env
+    rm "$KEY_FILE"
+    _key_setup "export GIT_STUB_FAIL=1;"
+    assert_failure
+    assert_output --partial "gh auth login"
+    [ ! -e "$KEY_FILE" ]
+
+    mkdir -p "$VAULT/.git"
+    _key_setup "export GIT_STUB_FAIL=1;"
+    assert_failure
+    assert_output --partial "gh auth login"
+    [ ! -e "$KEY_FILE" ]
+}
+
+@test "key setup fails when the import or the check fails" {
+    _key_setup_env
+    rm "$KEY_FILE"
+    mkdir -p "$VAULT/.git"
+    _key_setup
+    assert_failure
+    assert_output --partial "locked key not found"
+
+    printf 'AGE-SECRET-KEY-1LEAK\n' >"$KEY_FILE"
+    chmod 600 "$KEY_FILE"
+    _key_setup "export SOPS_STUB_FAIL=1;"
+    assert_failure
+    assert_output --partial "cannot decrypt"
 }
 
 @test "key export guards: git work tree, existing file, no tty" {

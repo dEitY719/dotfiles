@@ -79,7 +79,7 @@ alias sops-status='sops_age_status'
 # The decrypted text is never eval'ed and never written to disk.
 #
 # `senv key export|import` move the private key between PCs as an age
-# passphrase file. age asks for the passphrase on the tty itself; senv never
+# passphrase file; `senv key setup` runs the whole new-PC side. age asks for the passphrase on the tty itself; senv never
 # reads, pipes or passes it.
 #
 # `senv vault-push` copies .enc.env (+ .sops.yaml) into the private vault repo
@@ -92,7 +92,12 @@ _senv_usage() {
     ux_bullet_sub "키가 있는 PC: senv init -> senv enc -> git commit (vault 보관: senv vault-push)"
     ux_bullet_sub "시크릿 저장·추출 (dotfiles .enc.env): senv set KEY -> 자동 commit+push, senv get KEY / senv keys"
     ux_bullet_sub "키 백업: senv key export -> cp ~/senv-key.age ~/para/project/vault/secrets/ -> vault 에서 git commit && git push"
-    ux_bullet_sub "새 PC: cd ~/para/project/vault && git pull -> senv key import ~/para/project/vault/secrets/senv-key.age -> senv dec -f (기존 .env 덮어씀) -> senv check"
+    ux_bullet_sub "새 PC: gh auth login -> senv key setup (passphrase 만 입력)"
+    ux_bullet_sub "  수동: git clone https://github.com/dEitY719/vault.git ~/para/project/vault"
+    ux_bullet_sub "    -> senv key import ~/para/project/vault/secrets/senv-key.age"
+    ux_bullet_sub "    -> cd ~/dotfiles && senv check"
+    ux_bullet_sub "  프로젝트에 평문 .env 가 필요할 때만: 그 디렉터리에서 senv dec"
+    ux_bullet_sub "passphrase 변경/분실: sops-help newpc"
     ux_bullet "init              write .sops.yaml (your age public key) + ignore .env"
     ux_bullet "enc [file]        encrypt .env -> .enc.env ([file] -> [file].enc)"
     ux_bullet "dec [-f] [file]   decrypt .enc.env (or legacy .env.enc) -> .env (-f overwrites)"
@@ -103,6 +108,7 @@ _senv_usage() {
     ux_bullet "get KEY|keys|push  dotfiles 에서 pull+복호화해 값/키 이름만 출력, push 는 수동 편집 반영"
     ux_bullet "create-pr         enc -> branch -> commit -> push -> PR (default branch only, .enc.env only)"
     ux_bullet "vault-push [opts]  .enc.env + .sops.yaml -> vault secrets/<dir name>/ -> commit -> push (sops-help usage)"
+    ux_bullet "key setup         새 PC 1회: vault clone/pull -> key import -> senv check"
     ux_bullet "key show          your public key + whether .sops.yaml lists it"
     ux_bullet "key export [-o file] [-f]   lock the private key with a passphrase (~/senv-key.age)"
     ux_bullet "key import [file] [-f]      unlock it into the sops key file (mode 600)"
@@ -530,13 +536,49 @@ _senv_key_import() {
     return 0
 }
 
+# New PC in one step (#2697): vault clone/pull -> key import -> check in the
+# dotfiles root. An existing key is never replaced; then only the check runs.
+# Authentication stays with the user: a failed clone/pull stops with a hint.
+_senv_key_setup() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local vault="${SENV_VAULT_DIR:-$HOME/para/project/vault}" key root rc
+    if [ $# -gt 0 ]; then
+        ux_error "senv key setup takes no arguments"
+        return 2
+    fi
+    key=$(_senv_key_file)
+    root=$(_senv_dotfiles_root)
+    if [ -f "$key" ]; then
+        ux_info "key already installed, not replaced: ${key}"
+        (cd "$root" && _senv_check)
+        return
+    fi
+    _senv_need_tty setup || return 1
+
+    # No git username prompt: missing credentials must fail, not wait.
+    # .git, not the directory: pull in a plain directory would hit a parent repo.
+    if [ -e "$vault/.git" ]; then
+        GIT_TERMINAL_PROMPT=0 git -C "$vault" pull --ff-only
+    else
+        GIT_TERMINAL_PROMPT=0 git clone https://github.com/dEitY719/vault.git "$vault"
+    fi
+    rc=$?
+    if [ "$rc" -ne 0 ]; then
+        ux_error "cannot clone or pull the vault: ${vault}"
+        ux_info "Next: gh auth login  (if git reported an authentication error), then: senv key setup"
+        return 1
+    fi
+    # In the dotfiles root, so import compares the key with its .sops.yaml.
+    (cd "$root" && _senv_key_import "$vault/secrets/senv-key.age" && _senv_check)
+}
+
 _senv_key() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local sub="${1:-}"
     case "$sub" in
-        show | export | import) ;;
+        show | export | import | setup) ;;
         *)
-            ux_error "usage: senv key show|export|import"
+            ux_error "usage: senv key show|export|import|setup"
             return 2
             ;;
     esac
