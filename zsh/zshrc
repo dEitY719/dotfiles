@@ -96,7 +96,7 @@ if [ -f "$ZSH/oh-my-zsh.sh" ] && [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/pl
     _zsh_plugins+=(zsh-autosuggestions)
 fi
 
-# Keep zsh-syntax-highlighting last: upstream requires it to load after the other plugins.
+# Keep zsh-syntax-highlighting last in the plugin list: upstream wants it loaded after the others.
 if [ -f "$ZSH/oh-my-zsh.sh" ] && [ -d "${ZSH_CUSTOM:-$HOME/.oh-my-zsh/custom}/plugins/zsh-syntax-highlighting" ]; then
     _zsh_plugins+=(zsh-syntax-highlighting)
 fi
