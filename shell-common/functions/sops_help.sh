@@ -91,7 +91,7 @@ _sops_help_rows_usage() {
     ux_table_row "senv key show" "공개키 + .sops.yaml 일치 여부" "비밀 출력 없음"
     ux_table_row "senv key export [-o f] [-f]" "개인키를 비밀번호로 잠금 (~/senv-key.age)" "git 작업트리 안 거절, 되풀어 검증"
     ux_table_row "senv key import [f] [-f]" "잠금 파일 -> keys.txt (600)" "기존 keys.txt 는 -f 없이 안 덮어씀"
-    ux_table_row "senv ssh backup [-f]" "SSH 개인키(~/.ssh/id_ed25519)를 age 로 암호화 -> vault secrets/ssh/ -> commit -> push" "vault 에 다른 키가 있으면 -f 없이 안 덮어씀, 평문 개인키는 vault 에 쓰지 않음"
+    ux_table_row "senv ssh backup [-f]" "SSH 개인키(~/.ssh/id_ed25519)를 age 로 암호화 -> vault secrets/ssh/ -> commit -> push" "vault 에 다른 키가 있으면 -f 없이 안 덮어씀 (age 키를 바꾼 뒤에도 -f), 평문 개인키는 vault 에 쓰지 않음"
     ux_table_row "senv ssh restore" "vault pull -> 복호화 -> ~/.ssh/id_ed25519 (600)" "다른 기존 키는 id_ed25519.bak-<시각> 으로 보관, 같은 키면 no-op"
     ux_bullet "암호문 파일: 인자 [file] 우선, 없으면 .enc.env, 그것도 없으면 옛 이름 .env.enc"
     ux_bullet "senv 가 실행하는 sops 명령 (옛 이름 .env.enc 도 열도록 타입 플래그를 늘 붙인다)"
@@ -171,7 +171,7 @@ _sops_help_rows_secrets() {
 _sops_help_rows_risks() {
     ux_table_row "개인키 분실" "복구 불가" "keys.txt 백업 필수 (잠금 파일/오프라인 보관)"
     ux_table_row "개인키 유출" "재암호화만으로 부족" "원본 비밀값(DB 암호, API 키) 자체를 교체"
-    ux_bullet "senv ssh backup 의 SSH 키에는 passphrase 가 없다: keys.txt 와 vault 접근 권한이 함께 유출되면 SSH 키도 교체"
+    ux_bullet "senv ssh backup 의 SSH 키에는 passphrase 가 없다: vault 접근 권한이 keys.txt 또는 senv-key.age 의 passphrase 와 함께 유출되면 SSH 키도 교체"
     ux_bullet "유출 대응: 새 키 생성 -> .sops.yaml 공개키 교체 -> 비밀값 교체 -> 재암호화"
     ux_bullet_sub "sops updatekeys 는 수신자만 바꾼다. 옛 키로 git 이력의 .enc.env 는 여전히 열린다"
     ux_bullet "평문 .env 커밋 사고: .gitignore 확인, 이미 push 했다면 비밀값 교체"

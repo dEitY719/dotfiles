@@ -1168,7 +1168,7 @@ _senv_ssh_pub() {
 
 _senv_ssh_backup() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
-    local vault="$1" key="$2" ssh="$HOME/.ssh/id_ed25519" force="" dest pub tmp
+    local vault="$1" key="$2" ssh="$HOME/.ssh/id_ed25519" force="" root dest pub tmp
     shift 2
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -1188,12 +1188,20 @@ _senv_ssh_backup() {
         ux_error "not an SSH private key without a passphrase (or its mode is not 600): ${ssh}"
         return 1
     fi
+    # A stray age key here would push a file that no other PC can open.
+    root=$(_senv_dotfiles_root)
+    if [ -f "$root/.sops.yaml" ] && ! (cd "$root" && _senv_key_matches "$key"); then
+        ux_error "your age key is not a recipient in ${root}/.sops.yaml; other PCs could not open the backup"
+        ux_info "Next: cd ${root} && senv check"
+        return 1
+    fi
     # Pull first, so a key another PC pushed is compared, not overwritten.
     _senv_vault_sync "$vault" "senv ssh backup" || return 1
     _senv_git_guard "$vault" 'secrets/ssh/id_ed25519\.(age|pub)' || return 1
 
     dest="$vault/secrets/ssh/id_ed25519"
-    if [ -e "$dest.age" ] && age -d -i "$key" "$dest.age" 2>/dev/null | cmp -s - "$ssh"; then
+    # -f always encrypts again: that is how a changed age key gets into the file.
+    if [ -z "$force" ] && [ -e "$dest.age" ] && age -d -i "$key" "$dest.age" 2>/dev/null | cmp -s - "$ssh"; then
         ux_info "no change: the vault already holds this SSH key"
     else
         if [ -e "$dest.age" ] && [ -z "$force" ]; then
