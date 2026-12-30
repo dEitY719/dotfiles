@@ -52,7 +52,9 @@ cd ~/dotfiles
    출력한 뒤 중단한다.
 
 4. **인증과 키 확인** — `gh auth login` 여부와 age 키(`~/.config/sops/age/keys.txt`).
-   빠지면 다음에 할 일을 출력하고 중단한다.
+   빠지면 public PC 는 명령을 출력하고 중단한다. internal/external PC 는 계속 진행하고, 7단계 요약 뒤
+   "다음 할 일" 에 `gh auth login`, `senv key setup`, `senv ssh restore`(SSH 키를 새로 만든 경우)를
+   순서대로 출력한다(#2701).
 
 5. **설정 단계** — `bash/setup.sh`(`~/.bashrc` → `bash/main.bash`), `zsh/setup.sh`
    (`~/.zshrc`), `git/setup.sh`(`~/.gitconfig` 실파일 + `[include]`), `symlinks`,

@@ -141,7 +141,10 @@ main() {
     step_run "bats submodule" optional dotfiles_ensure_bats_submodules "$DOTFILES_DIR"
     step_run bash critical ./bash/setup.sh
     step_run zsh critical bash ./zsh/setup.sh # its #!/bin/zsh may not exist yet (#2652)
+    # git/setup.sh creates a missing key; compared here because -v captures no output (#2701).
+    if [ ! -f "$HOME/.ssh/id_ed25519" ]; then SETUP_NEW_SSH_KEY=1; fi
     step_run git critical ./git/setup.sh
+    if [ ! -f "$HOME/.ssh/id_ed25519" ]; then SETUP_NEW_SSH_KEY=0; fi
     # symlinks.conf SSOT (#2139); before claude, which runs herdr where it is installed (#1855).
     step_run symlinks optional ./shell-common/tools/custom/symlink-manager.sh init
     step_run claude critical _setup_run_claude ./claude/setup.sh
@@ -157,7 +160,7 @@ main() {
     step_run verify-config critical ./scripts/verify-config-files.sh
 
     step_summary setup
-    ux_info "새 설정과 PATH 적용: exec bash 또는 exec zsh"
+    _setup_next_steps
     _setup_claude_skip_notice
     _setup_omz_notice
     ux_info "다른 harness 와 편의 도구(선택): ./setup-extras.sh"
