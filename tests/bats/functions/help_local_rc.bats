@@ -60,11 +60,15 @@ _assert_install_help_matches_installer() {
     _assert_install_help_matches_installer
 }
 
-@test "bash: zsh-autosuggestions status finds a Homebrew install" {
+@test "bash: zsh-autosuggestions status finds a Homebrew install and shows its source line" {
     local dir="$HOME/brew/share/zsh-autosuggestions"
     mkdir -p "$dir"
     touch "$dir/zsh-autosuggestions.zsh"
     run_in_bash "HOMEBREW_PREFIX='$HOME/brew' zsh_autosuggestions_help status"
     assert_success
-    assert_output --partial 'is installed'
+    # The path, not just "is installed": a real /usr/share package would pass that.
+    assert_output --partial "Location: $dir/zsh-autosuggestions.zsh"
+    # zsh/zshrc does not load this location, so status must show the source line.
+    assert_output --partial '~/.zshrc.local'
+    assert_output --partial "source $dir/zsh-autosuggestions.zsh"
 }

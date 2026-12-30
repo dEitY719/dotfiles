@@ -33,7 +33,7 @@
 ### keys
 
 - **Key** — Action
-- **Right / End / Ctrl+F** — Accept suggestion
+- **Right / End / Ctrl+F / Ctrl+E** — Accept suggestion
 - **Alt+F** — Accept next word of suggestion
 - **Up/Down Arrow** — Navigate history (overrides suggestions)
 
@@ -42,7 +42,7 @@
 - As you type, suggestions appear in gray text
 - Suggestions are based on command history
 - Press Right Arrow (or configured key) to accept
-- Press Esc or start typing to dismiss
+- Keep typing to ignore the suggestion
 
 ### example
 
