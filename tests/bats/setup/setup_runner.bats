@@ -211,6 +211,14 @@ EOT
     assert_output --partial "안내 스텝: a(실패 2건) b"
 }
 
+@test "runner: STEP_PENDING drops the exit code of its own step only (#2701)" {
+    _runner "_p() { STEP_PENDING=1; return 1; }; step_run a notice _p; step_run b notice '$STUBS/bad.sh'; step_summary setup"
+    assert_success
+    assert_line --regexp '^ℹ️  a .*안내$'
+    assert_line --regexp '^ℹ️  b .*안내 \(exit 3\)$'
+    assert_output --partial "안내 스텝: a b"
+}
+
 @test "runner: notice step with warning lines is not counted as a warning (#2343)" {
     _runner "step_run n notice '$STUBS/warn.sh'; step_run b critical '$STUBS/ok.sh'; step_run bad optional '$STUBS/bad.sh'; step_summary setup"
     assert_success

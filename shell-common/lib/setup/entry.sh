@@ -75,7 +75,7 @@ _step_hint() {
 # them as info, which summary mode would leave in the log only.
 _step_digest() {
     case "$1" in
-    git) STEP_DIGEST=$(sed -n 's/^.*\(새 SSH 키: .*\)$/\1/p' "$STEP_OUT") ;;
+    git) STEP_DIGEST=$(sed -n 's/^.*\(새 SSH 키: .*\) — .*$/\1/p' "$STEP_OUT") ;; # commands: _setup_next_steps
     shell-common*) # external PC notices are info, not warnings (#2665)
         STEP_DETAIL=$(sed -n -e 's/^.*\(Claude account e-mails not set.*\)$/\1/p' \
             -e 's/^.*\(env\/[^ ]* still has placeholder values.*\)$/\1/p' "$STEP_OUT")

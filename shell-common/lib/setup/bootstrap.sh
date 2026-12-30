@@ -23,6 +23,9 @@ SETUP_GATE_LEVEL=notice
 SETUP_CLAUDE_STATE=present
 SETUP_CLAUDE_SKIPPED=0
 SETUP_FIXES=()
+SETUP_NEED_GH=0
+SETUP_NEED_AGE=0
+SETUP_NEW_SSH_KEY=0
 
 # Prerequisite SSOT: name|kind|installer|manual command
 #   pkg     system package (needs sudo); column 3 = package. apt PCs install it
@@ -206,18 +209,57 @@ _setup_age_key_file() {
     printf '%s\n' "${SOPS_AGE_KEY_FILE:-$HOME/.config/sops/age/keys.txt}"
 }
 
+# Not done yet is normal on a new PC, so the notice line names what is missing and
+# _setup_next_steps prints the commands (#2701). A critical gate never gets that
+# far and stops before ~/.bashrc is linked, so its commands are printed here and
+# load senv themselves.
 _setup_auth_check() {
-    local key
-    key=$(_setup_age_key_file)
     SETUP_FIXES=()
-    if ! _setup_find_tool gh >/dev/null || ! _setup_gh_logged_in; then
-        SETUP_FIXES+=("gh 로그인: gh auth login --insecure-storage")
+    SETUP_NEED_GH=0
+    SETUP_NEED_AGE=0
+    if ! _setup_find_tool gh >/dev/null || ! _setup_gh_logged_in; then SETUP_NEED_GH=1; fi
+    if [ ! -s "$(_setup_age_key_file)" ]; then SETUP_NEED_AGE=1; fi
+    if [ "$SETUP_NEED_GH$SETUP_NEED_AGE" = 00 ]; then return 0; fi
+    if [ "$SETUP_GATE_LEVEL" = critical ]; then
+        if [ "$SETUP_NEED_GH" = 1 ]; then SETUP_FIXES+=("gh 로그인: gh auth login --insecure-storage"); fi
+        if [ "$SETUP_NEED_AGE" = 1 ]; then
+            SETUP_FIXES+=("age 키 (vault 에서 설치, passphrase 입력): bash --rcfile ${DOTFILES_DIR}/bash/main.bash -ic 'senv key setup'")
+        fi
+        return 1
     fi
-    if [ ! -s "$key" ]; then
-        SETUP_FIXES+=("age 키: mkdir -p ${key%/*} 실행, 기존 PC 의 keys.txt 를 scp 나 USB 로 $key 에 복사, chmod 600 $key")
-        SETUP_FIXES+=("age 키 절차: docs/guide/commands/sops.md")
+    STEP_PENDING=1
+    case "$SETUP_NEED_GH$SETUP_NEED_AGE" in
+    11) STEP_NOTE="미완료: gh 로그인, age 키" ;;
+    10) STEP_NOTE="미완료: gh 로그인" ;;
+    01) STEP_NOTE="미완료: age 키" ;;
+    esac
+    return 1
+}
+
+# What is left for the user, in the order it has to be done (#2701): senv exists
+# only in a reloaded shell, the vault needs the login, the SSH key the age key.
+_setup_next_steps() {
+    local n=1 key
+    ux_info "다음 할 일 (순서대로)"
+    ux_numbered 1 "exec zsh   # 새 설정과 PATH 적용 (bash 사용자는 exec bash)"
+    if [ "$SETUP_NEED_GH" = 1 ]; then
+        n=$((n + 1))
+        ux_numbered "$n" "gh auth login --insecure-storage"
     fi
-    [ ${#SETUP_FIXES[@]} -eq 0 ]
+    if [ "$SETUP_NEED_AGE" = 1 ]; then
+        n=$((n + 1))
+        ux_numbered "$n" "senv key setup   # vault 에서 age 키 설치 (passphrase 입력)"
+        # Whether internal PCs reach the vault is unconfirmed: keep the manual copy.
+        if [ "$SETUP_MODE" = internal ]; then
+            key=$(_setup_age_key_file)
+            ux_bullet_sub "vault 에 접근할 수 없으면: mkdir -p ${key%/*}, 기존 PC 의 keys.txt 를 $key 에 복사, chmod 600 $key (docs/guide/commands/sops.md)"
+        fi
+    fi
+    if [ "$SETUP_NEW_SSH_KEY" = 1 ]; then
+        n=$((n + 1))
+        ux_numbered "$n" "senv ssh restore   # vault 에서 SSH 키 설치"
+        ux_bullet_sub "vault 에 백업이 없으면: $HOME/.ssh/id_ed25519.pub 내용을 GitHub Settings > SSH and GPG keys 에 등록"
+    fi
 }
 
 # internal PCs never fetch the claude.ai installer (#2343 open question): the

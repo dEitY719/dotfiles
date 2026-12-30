@@ -49,6 +49,8 @@
 # Set by the step command itself
 #   STEP_NOTE        notice level: short text for the step's line and for its
 #                    entry in the summary, e.g. "실패 2건" (#2668)
+#   STEP_PENDING     notice level: 1 = the non-zero exit means "not done yet",
+#                    not a failure, so the line omits "(exit N)" (#2701)
 #
 # State (read by the caller)
 #   STEP_LOG STEP_OUT STEP_VERBOSE STEP_TOTAL STEP_WARNED[] STEP_FAILED[]
@@ -74,6 +76,7 @@ STEP_DIGEST=""
 STEP_DETAIL=""
 STEP_DETAIL_MAX=10
 STEP_NOTE=""
+STEP_PENDING=0
 STEP_LAST_RC=0
 STEP_TOTAL=0
 STEP_WARNED=()
@@ -131,7 +134,7 @@ _step_print_detail() {
 _step_notice() {
     # No zsh compat guard, as in step_run: it calls the hint hook.
     local label="$1" dt="$2" rc="$3" miss="$4" warns="$5" rc_note="" line
-    if [ "$rc" -ne 0 ]; then rc_note=" (exit $rc)"; fi
+    if [ "$rc" -ne 0 ] && [ "$STEP_PENDING" != 1 ]; then rc_note=" (exit $rc)"; fi
     ux_info "$label ($dt) — 안내${rc_note}${STEP_NOTE:+ · $STEP_NOTE}${STEP_DIGEST:+ · $STEP_DIGEST}"
     if [ -n "$miss" ]; then ux_bullet_sub "$miss"; fi
     if [ -n "$warns" ]; then
@@ -151,6 +154,7 @@ step_run() {
     if [ "${1#*/}" != "$1" ]; then is_path=1; fi
     STEP_TOTAL=$((STEP_TOTAL + 1))
     STEP_NOTE=""
+    STEP_PENDING=0
     _step_now_ds
     t0=$_STEP_NOW_DS
     : >"$STEP_OUT"

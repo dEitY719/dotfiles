@@ -236,7 +236,10 @@ _provisioned_pc() {
     _run_setup
     assert_failure 1
     assert_output --partial "gh auth login --insecure-storage"
-    assert_output --partial ".config/sops/age/keys.txt"
+    # The run stops before ~/.bashrc is linked, so the command loads senv itself (#2701).
+    assert_output --partial "bash --rcfile $ROOT/bash/main.bash -ic 'senv key setup'"
+    [[ "$output" == *"gh auth login"*"senv key setup"* ]]
+    refute_output --partial "scp"
     run grep -c "bash/setup.sh" "$TRACE"
     assert_output "0"
     _tool gh 'exit 0'
@@ -480,12 +483,82 @@ _git_ssh_step() { # _git_ssh_step <ssh-add body>
     assert_output ""
 }
 
+# The lines after the final tally: the "다음 할 일" block and the closing notices.
+_after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
+
+@test "#2701 AC-1: next steps after the summary list the login before the age key" {
+    export DOTFILES_SETUP_CHOICE=3
+    _provisioned_pc
+    _tool gh 'exit 1'
+    rm "$HOME/.config/sops/age/keys.txt"
+    _run_setup
+    assert_success
+    [ "$(grep -c "gh auth login" <<<"$output")" -eq 1 ] # not repeated on the step line
+    _after_summary
+    assert_line --regexp '^ +1\. exec zsh'
+    assert_line --regexp '^ +2\. gh auth login --insecure-storage$'
+    assert_line --regexp '^ +3\. senv key setup'
+    refute_output --partial "senv ssh restore"
+    refute_output --partial "keys.txt" # the manual copy is for internal PCs
+}
+
+@test "#2701: an internal PC also gets the manual age key copy" {
+    export DOTFILES_SETUP_CHOICE=2
+    _provisioned_pc
+    rm "$HOME/.config/sops/age/keys.txt"
+    _run_setup
+    assert_success
+    _after_summary
+    assert_line --regexp '^ +2\. senv key setup'
+    assert_output --partial "$HOME/.config/sops/age/keys.txt"
+}
+
+@test "#2701 AC-2: a new SSH key adds senv ssh restore after the age key, in both output modes" {
+    export DOTFILES_SETUP_CHOICE=3
+    _provisioned_pc
+    rm "$HOME/.config/sops/age/keys.txt"
+    _git_ssh_step 'exit 2'
+    local flag
+    for flag in "" -v; do
+        rm -rf "$HOME/.ssh"
+        _run_setup $flag
+        assert_success
+        _after_summary
+        assert_line --regexp '^ +2\. senv key setup'
+        assert_line --regexp '^ +3\. senv ssh restore'
+        assert_line --regexp "$HOME/.ssh/id_ed25519.pub .*SSH and GPG keys"
+    done
+}
+
+@test "#2701 AC-3: with the login and the keys in place only the shell reload is left" {
+    _provisioned_pc
+    _run_setup
+    assert_success
+    _after_summary
+    assert_line --regexp '^ +1\. exec zsh'
+    refute_output --regexp '^ +2\.'
+    refute_output --partial "gh auth login"
+    refute_output --partial "senv"
+}
+
+@test "#2701 AC-4: the unfinished auth step shows no exit code, a failed step still does" {
+    export DOTFILES_SETUP_CHOICE=3
+    _provisioned_pc
+    rm "$HOME/.config/sops/age/keys.txt"
+    _stub "$ROOT/claude/plugin/restore.sh" 'exit 1'
+    _run_setup
+    assert_success
+    assert_line --regexp '^ℹ️  인증과 키 \([0-9.]+s\) — 안내 · 미완료: age 키$'
+    assert_line --regexp '^ℹ️  plugins .*안내 \(exit 1\)'
+}
+
 @test "#2681: only the run that creates the SSH key says where to register it" {
     _provisioned_pc
     _git_ssh_step 'exit 2'
     _run_setup
     assert_success
-    assert_line --regexp "^✅ git .*$HOME/.ssh/id_ed25519.pub.*SSH and GPG keys"
+    assert_line --regexp "^✅ git .*새 SSH 키: $HOME/.ssh/id_ed25519$"
+    assert_output --partial "id_ed25519.pub"
     refute_output --partial "PRIVATE-BODY"
     run grep -r "PRIVATE-BODY" "$TMPDIR" --include='*.log'
     assert_output ""

@@ -49,7 +49,7 @@
   `jq`, `gh`, `socat`)을 `sudo apt-get` 으로 설치한다. 모든 모드에 적용하고, 빠진
   패키지가 없으면 sudo 를 부르지 않는다. TTY 나 `apt-get` 이 없거나 설치에 실패하면
   이어지는 검사 단계가 명령을 출력한다. locale(`en_US.UTF-8`)이 없으면 같은 자리에서
-  `locales` 설치와 `sudo locale-gen` 까지 한다(#2665). `gh auth login`, age 키는 수동이다.
+  `locales` 설치와 `sudo locale-gen` 까지 한다(#2665). `gh auth login`, age 키(`senv key setup`)는 대화형이라 직접 실행한다.
   `zsh` 스텝은 `zsh` 가 없어도 돌도록 `bash ./zsh/setup.sh` 로 실행한다.
 - **양쪽 모드 반영**: `~/.dotfiles-setup-mode` 를 확인한다. internal PC 는 단일
   계정이며 `~/.claude/settings.json` 을 gateway-cli 가 소유한다
@@ -111,10 +111,15 @@
 - **claude 스텝 건너뜀 (#2657)**: `~/.claude/` 에 이관하지 않은 데이터가 있으면
   `claude/setup.sh` 는 설정을 적용하지 않고 끝난다. 루트 `setup.sh` 는 요약 뒤에
   "Claude 설정 미적용"과 `claude-accounts migrate`, `./setup.sh` 재실행을 출력한다.
-- **git 스텝의 SSH 키 (#2681)**: 새 키를 만든 실행에서만 git 줄에 공개키 경로와 등록
-  방법을 붙인다. setup 은 ssh-agent 를 시작하지 않는다 — 이미 실행 중인 agent 가 있을 때만
+- **git 스텝의 SSH 키 (#2681)**: 새 키를 만든 실행에서만 git 줄에 키 경로를 붙이고, 복원과
+  등록 방법은 "다음 할 일" 에 출력한다(#2701). setup 은 ssh-agent 를 시작하지 않는다 — 이미 실행 중인 agent 가 있을 때만
   키를 등록하고, 실패하면 경고로 표시한다.
-- **셸 재시작 안내 (#2681)**: 최종 집계 바로 뒤에 `exec bash` / `exec zsh` 를 출력한다.
+- **다음 할 일 (#2701)**: 최종 집계 바로 뒤에 `_setup_next_steps` 가 사용자가 칠 명령을
+  번호순으로 출력한다 — 셸 재시작, `gh auth login`, `senv key setup`, `senv ssh restore` 중
+  해당하는 것만. 중간 스텝은 무엇이 빠졌는지 한 줄만 남긴다. public 은 4단계에서 멈추므로
+  조치 블록에 같은 순서로 출력하고, 아직 `~/.bashrc` 가 없어 `senv` 를 직접 로드하는 명령을 쓴다.
+- **미완료 표시 (#2701)**: 미완료가 정상인 확인 스텝(인증과 키)은 `STEP_PENDING=1` 로
+  `(exit N)` 을 숨긴다. 실제 실패를 알리는 notice 스텝에는 쓰지 않는다.
 - **실패**: 빨강 블록(exit code, 로그 마지막 20줄, `bash -x` 재현 명령). critical
   은 즉시 `exit 1`, optional 은 계속 진행 후 최종 요약에 모은다. notice 는 실패해도
   info 블록 + 힌트만 출력하고 요약의 `안내 스텝:` 줄에 모은다.

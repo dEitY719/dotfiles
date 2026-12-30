@@ -160,7 +160,7 @@ generate_ssh_key() {
         ux_success "SSH 키가 생성되었습니다: $key_path"
         ux_info "공개키: $(cat "${key_path}.pub")"
         # 루트 setup 의 _step_digest 가 이 줄을 요약에 올린다 (#2681).
-        ux_info "새 SSH 키: ${key_path}.pub 내용을 GitHub Settings > SSH and GPG keys 에 등록하세요"
+        ux_info "새 SSH 키: ${key_path} — 기존 키 복원: senv ssh restore, 백업이 없으면 ${key_path}.pub 내용을 GitHub Settings > SSH and GPG keys 에 등록하세요"
         return 0
     else
         ux_error "SSH 키 생성 실패"
