@@ -106,19 +106,18 @@ _setup_has_locale() {
 # Print the install command of a system package for this PC's package manager.
 _setup_pkg_cmd() {
     # certutil's package has another name outside Debian (#2709).
-    if [ "$1" = libnss3-tools ] && ! type -P apt-get >/dev/null; then
-        if type -P dnf >/dev/null || type -P yum >/dev/null; then set -- nss-tools; else set -- nss; fi
-    fi
+    local rpm="$1" other="$1"
+    if [ "$1" = libnss3-tools ]; then rpm=nss-tools other=nss; fi
     if type -P apt-get >/dev/null; then
         printf 'sudo apt install -y %s\n' "$1"
     elif type -P dnf >/dev/null; then
-        printf 'sudo dnf install -y %s\n' "$1"
+        printf 'sudo dnf install -y %s\n' "$rpm"
     elif type -P yum >/dev/null; then
-        printf 'sudo yum install -y %s\n' "$1"
+        printf 'sudo yum install -y %s\n' "$rpm"
     elif type -P pacman >/dev/null; then
-        printf 'sudo pacman -S --noconfirm %s\n' "$1"
+        printf 'sudo pacman -S --noconfirm %s\n' "$other"
     elif type -P brew >/dev/null; then
-        printf 'brew install %s\n' "$1"
+        printf 'brew install %s\n' "$other"
     else
         printf 'sudo apt install -y %s\n' "$1"
     fi
