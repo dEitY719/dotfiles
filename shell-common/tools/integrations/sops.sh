@@ -553,6 +553,7 @@ _senv_vault_sync() {
     fi || {
         ux_error "cannot clone or pull the vault: $1"
         ux_info "Next: see the git error above. Authentication: gh auth login (already logged in: gh auth setup-git), then: $2"
+        ux_info "Diverged from origin (an earlier push was rejected): git -C $1 pull --rebase"
         return 1
     }
 }
@@ -1184,7 +1185,7 @@ _senv_ssh_backup() {
         return 1
     fi
     if ! pub=$(_senv_ssh_pub "$ssh"); then
-        ux_error "not an SSH private key without a passphrase: ${ssh}"
+        ux_error "not an SSH private key without a passphrase (or its mode is not 600): ${ssh}"
         return 1
     fi
     # Pull first, so a key another PC pushed is compared, not overwritten.
@@ -1211,7 +1212,7 @@ _senv_ssh_backup() {
         fi
         mv -f "$tmp" "$dest.age" || return 1
     fi
-    printf '%s\n' "$pub" >"$dest.pub" || return 1
+    printf '%s\n' "$pub" >|"$dest.pub" || return 1
 
     set -- secrets/ssh/id_ed25519.age secrets/ssh/id_ed25519.pub
     git -C "$vault" add -- "$@" || return 1
@@ -1225,7 +1226,7 @@ _senv_ssh_backup() {
     # Also when nothing changed: an earlier push may have failed.
     if ! git -C "$vault" push origin HEAD; then
         ux_error "push failed (the commit stays local)"
-        ux_info "Next: see the git error above, then: senv ssh backup"
+        ux_info "Next: see the git error above. Rejected push: git -C ${vault} pull --rebase, then: senv ssh backup"
         return 1
     fi
     ux_success "SSH key is in the vault. New PC: senv ssh restore"
@@ -1252,12 +1253,14 @@ _senv_ssh_restore() {
     fi
     if [ -f "$ssh" ] && age -d -i "$key" "$src" | cmp -s - "$ssh"; then
         ux_info "no change: ${ssh} is already the vault key"
+        # Same key: nothing is changed (#2698), but ssh refuses an open mode.
+        [ "$(_sops_file_mode "$ssh")" = "600" ] || ux_warning "Fix: chmod 600 ${ssh}"
         return 0
     fi
 
     [ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh" || return 1
     tmp=$(mktemp "$ssh.XXXXXX") || return 1
-    if ! age -d -i "$key" "$src" >"$tmp" || ! chmod 600 "$tmp" || ! pub=$(_senv_ssh_pub "$tmp"); then
+    if ! age -d -i "$key" "$src" >|"$tmp" || ! chmod 600 "$tmp" || ! pub=$(_senv_ssh_pub "$tmp"); then
         rm -f "$tmp"
         ux_error "${src} does not hold a usable SSH private key; existing key kept"
         return 1
@@ -1273,7 +1276,8 @@ _senv_ssh_restore() {
         ux_info "existing file kept as ${bak}${ext}"
     done
     # The private key goes last: until then a rerun starts over.
-    if ! printf '%s\n' "$pub" >"$ssh.pub" || ! mv -f "$tmp" "$ssh"; then
+    # rm first: never write through a symlinked .pub (also noclobber-safe).
+    if ! rm -f "$ssh.pub" || ! printf '%s\n' "$pub" >"$ssh.pub" || ! mv -f "$tmp" "$ssh"; then
         rm -f "$tmp"
         ux_error "cannot write ${ssh}"
         return 1
