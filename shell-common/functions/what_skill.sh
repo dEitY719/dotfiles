@@ -155,7 +155,9 @@ _what_skill_list() (
     fi
     _ws_last=""
     # shellcheck disable=SC2034
-    while IFS="$_ws_sep" read -r _ws_rank _ws_plugin _ws_size _ws_name _ws_desc _ws_url _ws_rest; do
+    while IFS="$_ws_sep" read -r _ws_rank _ws_plugin _ws_size _ws_name _ws_desc _ws_url _ws_label; do
+        # "(no plugin)" is a heading, not a name: only its exact text picks it.
+        [ -z "$_ws_pat" ] || [ -n "$_ws_label" ] || [ "$_ws_pat" = "$_ws_plugin" ] || continue
         # shellcheck disable=SC2254
         case "$_ws_plugin" in
         $_ws_pat | *"$_ws_pat"*) ;;
