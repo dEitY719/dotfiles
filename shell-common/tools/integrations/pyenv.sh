@@ -19,7 +19,7 @@ export PATH="$PYENV_ROOT/bin:$PATH"
 # init --path 는 .zprofile 전용 PATH 세팅용이라 init - 가 이미 PATH 를 깐 뒤에는 중복.
 if command -v pyenv >/dev/null; then
     eval "$(pyenv init - --no-rehash)"
-    eval "$(pyenv virtualenv-init -)" # pyenv-virtualenv 사용 시
+    eval "$(pyenv virtualenv-init - 2>/dev/null)" # pyenv-virtualenv 가 없으면 조용히 건너뜀
 fi
 
 # Python 설치 (대화형 스크립트)
