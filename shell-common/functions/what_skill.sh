@@ -65,10 +65,11 @@ _what_skill_installed() {
 # repo name without "-skills", from the url or the installed clone; when the
 # winning row names none, a row it hides may still tell. The separator is not a
 # tab: "read" would merge an empty description with the url.
-# Needs lib/skill_sources.sh. $1: shell-common, $2: local overlay.
+# Needs lib/skill_sources.sh. $1: shell-common.
 _what_skill_rows() {
+    _ws_local=$(_what_skill_local_tsv)
     {
-        for _ws_file in "$2" "$1"/data/what_skill.tsv; do
+        for _ws_file in "$_ws_local" "$1"/data/what_skill.tsv; do
             [ ! -r "$_ws_file" ] || awk 1 "$_ws_file"
         done
         _what_skill_installed
@@ -95,7 +96,6 @@ _what_skill_rows() {
 
 _what_skill_search() (
     _ws_common=$(_what_skill_common)
-    _ws_local=$(_what_skill_local_tsv)
     # shellcheck disable=SC1091
     . "$_ws_common/lib/skill_sources.sh" || exit 1
     # sh rules: an unquoted $pattern in "case" is a glob in zsh as well.
@@ -103,7 +103,7 @@ _what_skill_search() (
     _ws_pat="$1"
     _ws_sep=$(printf '\037')
     _ws_found=1
-    _ws_rows=$(_what_skill_rows "$_ws_common" "$_ws_local")
+    _ws_rows=$(_what_skill_rows "$_ws_common")
     # shellcheck disable=SC2034
     while IFS="$_ws_sep" read -r _ws_name _ws_desc _ws_url _ws_plugin; do
         [ -n "$_ws_name" ] || continue
@@ -132,7 +132,6 @@ _what_skill_list() (
     esac
     [ $# -le 1 ] || { ux_error "One plugin at a time. Quote the pattern: what-skill 'gh-*' --list"; exit 1; }
     _ws_common=$(_what_skill_common)
-    _ws_local=$(_what_skill_local_tsv)
     # shellcheck disable=SC1091
     . "$_ws_common/lib/skill_sources.sh" || exit 1
     # sh rules: an unquoted $pattern in "case" is a glob in zsh as well.
@@ -142,8 +141,8 @@ _what_skill_list() (
     _ws_pat="${_ws_pat%-skills}"
     _ws_sep=$(printf '\037')
     # The leading 0 / 1 sorts "(no plugin)" last.
-    _ws_rows=$(_what_skill_rows "$_ws_common" "$_ws_local" | awk -F '\037' '
-        { line[NR] = $0; label[NR] = $4; size[$4]++ }
+    _ws_rows=$(_what_skill_rows "$_ws_common" | awk -F '\037' '
+        { line[NR] = $1 FS $2 FS $3; label[NR] = $4; size[$4]++ }
         END { for (i = 1; i <= NR; i++) {
             n = size[label[i]]
             print (label[i] == "" ? "1\037(no plugin)" : "0\037" label[i]) "\037" n (n == 1 ? " skill" : " skills") "\037" line[i]
@@ -154,10 +153,9 @@ _what_skill_list() (
         exit 1
     fi
     _ws_last=""
-    # shellcheck disable=SC2034
-    while IFS="$_ws_sep" read -r _ws_rank _ws_plugin _ws_size _ws_name _ws_desc _ws_url _ws_label; do
+    while IFS="$_ws_sep" read -r _ws_rank _ws_plugin _ws_size _ws_name _ws_desc _ws_url; do
         # "(no plugin)" is a heading, not a name: only its exact text picks it.
-        [ -z "$_ws_pat" ] || [ -n "$_ws_label" ] || [ "$_ws_pat" = "$_ws_plugin" ] || continue
+        [ -z "$_ws_pat" ] || [ "$_ws_rank" = 0 ] || [ "$_ws_pat" = "$_ws_plugin" ] || continue
         # shellcheck disable=SC2254
         case "$_ws_plugin" in
         $_ws_pat | *"$_ws_pat"*) ;;
