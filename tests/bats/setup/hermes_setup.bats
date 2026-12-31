@@ -361,6 +361,50 @@ _runs() { grep -c . "${HOME}/runs"; }
     assert_output --partial "then re-run ./setup-extras.sh"
 }
 
+# Run Part 5 from a copy of the repo with its own security.local.sh ($1), and print
+# the path each certutil import got.
+_imported_ca() {
+    local root="${HOME}/repo"
+    if [ ! -d "$root" ]; then
+        mkdir "$root"
+        cp -r "${_BATS_REAL_DOTFILES_ROOT}/hermes" "${_BATS_REAL_DOTFILES_ROOT}/shell-common" "$root/"
+        printf '#!/bin/sh\nfor a; do p=$a; done; echo "$p" >>"$HOME/imported"\n' > "${STUB_BIN}/certutil"
+        chmod +x "${STUB_BIN}/certutil"
+    fi
+    printf '%s\n' "$1" > "$root/shell-common/env/security.local.sh"
+    rm -f "${HOME}/imported"
+    env -u DOTFILES_SKIP_LOCAL_ENV -u CA_CERT bash "$root/hermes/setup.sh" >"${HOME}/out" 2>&1 || return 1
+    cat "${HOME}/imported"
+}
+
+@test "#2711 AC-1: a system bundle in CA_CERT imports SSL_CERT_FILE instead" {
+    touch "${HOME}/proxy.crt" "${HOME}/single.crt"
+    unset HERMES_CORP_CA_CERT
+    export SSL_CERT_FILE="${HOME}/single.crt" # inherited: the file's own value wins
+    local bundle
+    for bundle in /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
+        run _imported_ca "CA_CERT=$bundle
+SSL_CERT_FILE=${HOME}/proxy.crt"
+        assert_success
+        assert_output "${HOME}/proxy.crt"
+    done
+}
+
+@test "#2711 AC-1: a single certificate in CA_CERT, and HERMES_CORP_CA_CERT, are imported as before" {
+    touch "${HOME}/proxy.crt" "${HOME}/single.crt" "${HOME}/hermes.crt"
+    unset HERMES_CORP_CA_CERT
+    run _imported_ca "CA_CERT=${HOME}/single.crt
+SSL_CERT_FILE=${HOME}/proxy.crt"
+    assert_success
+    assert_output "${HOME}/single.crt"
+
+    export HERMES_CORP_CA_CERT="${HOME}/hermes.crt"
+    run _imported_ca "CA_CERT=/etc/ssl/certs/ca-certificates.crt
+SSL_CERT_FILE=${HOME}/proxy.crt"
+    assert_success
+    assert_output "${HOME}/hermes.crt"
+}
+
 @test "install: lines appended through rc symlinks are reverted, with a warning" {
     _part2_stubs
     _tracked_rc_links

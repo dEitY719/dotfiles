@@ -56,13 +56,21 @@ TABLE
 }
 
 # Print the path of this PC's corporate CA, or fail: HERMES_CORP_CA_CERT, else the
-# CA_CERT of security.local.sh. Read in a subshell, so that file's other exports
-# (proxy vars, NODE_EXTRA_CA_CERTS) do not leak into the run. hermes/setup.sh too.
+# CA_CERT of security.local.sh, or that file's SSL_CERT_FILE when CA_CERT is the
+# system bundle: certutil needs the proxy CA alone (#2711). Read in a subshell, so
+# that file's other exports (proxy vars, NODE_EXTRA_CA_CERTS) do not leak into the
+# run. hermes/setup.sh too.
 _setup_ca_cert_path() {
     local cert="${HERMES_CORP_CA_CERT:-}" security_local="${DOTFILES_DIR}/shell-common/env/security.local.sh"
     if [ -z "$cert" ] && [ -z "${DOTFILES_SKIP_LOCAL_ENV-}" ] && [ -f "$security_local" ]; then
         # shellcheck disable=SC2016  # expanded by the inner sh
-        cert=$(DOTFILES_FORCE_INIT=1 sh -c '. "$1" >/dev/null 2>&1; printf "%s" "${CA_CERT:-}"' _ "$security_local" 2>/dev/null)
+        cert=$(DOTFILES_FORCE_INIT=1 sh -c '
+            unset SSL_CERT_FILE
+            . "$1" >/dev/null 2>&1
+            case "${CA_CERT:-}" in
+            */ca-certificates.crt | */ca-bundle.crt) CA_CERT="${SSL_CERT_FILE:-$CA_CERT}" ;;
+            esac
+            printf "%s" "${CA_CERT:-}"' _ "$security_local" 2>/dev/null)
     fi
     [ -n "$cert" ] || return 1
     printf '%s\n' "$cert"
