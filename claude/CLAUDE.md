@@ -5,7 +5,8 @@
 ## 모델 역할 분담: Advisor / Worker
 
 메인 세션(Advisor)은 판단에 집중하고, 열린 구현 작업(open-ended implementation)은
-opus 서브에이전트(Worker)에게 Agent 도구(model: "opus")로 위임한다.
+서브에이전트(Worker)에게 Agent 도구로 위임한다. `model` 은 지정하지 않는다 — Worker 는
+세션 모델(`/model` 선택)을 상속한다.
 
 **위임 대상** — 여러 파일에 걸친 수정, 새 기능/모듈 구현, 테스트 반복이 필요한 구현.
 서로 독립적인 작업은 병렬로 위임한다.
