@@ -149,13 +149,17 @@ _hermes_install_cli() {
 	# tee keeps the output visible and lets the failure branch tell a CA problem
 	# from a network one (#2664). -i: a tee killed by Ctrl-C would SIGPIPE the
 	# rc-file restore halfway.
-	local install_log attempt rc tls_failed=0
+	local install_log attempt rc tls_failed=0 aki_failed=0
 	install_log=$(mktemp) || install_log=/dev/null
 	for attempt in 1 2; do
 		run_remote_installer_keep_rc "${HERMES_INSTALL_URL}" --non-interactive 2>&1 | tee -i "${install_log}"
 		rc=${PIPESTATUS[0]}
 		if grep -qE 'UnknownIssuer|CERTIFICATE_VERIFY_FAILED|certificate (problem|verification failed)' "${install_log}"; then
 			tls_failed=1
+		fi
+		if grep -q 'Missing Authority Key Identifier' "${install_log}"; then
+			tls_failed=1
+			aki_failed=1
 		fi
 		# One retry covers a transient failure the installer does not retry itself
 		# (#2709). A bad CA fails the same way again; 130/143 is the user stopping it.
@@ -175,6 +179,11 @@ _hermes_install_cli() {
 		# greps both lines to show them in summary mode.
 		ux_info "Hermes initial setup is not done — run it yourself: hermes setup"
 		ux_info "It offers to import Claude Code settings, memory, skills and MCP servers: read before answering"
+	elif [ "${aki_failed}" -eq 1 ]; then
+		# Not a CA setting: Python 3.13+ rejects the proxy's certificates (#2723).
+		ux_warning "Hermes CLI install failed: Python rejects the proxy certificate (Missing Authority Key Identifier)"
+		ux_bullet "Install the Python that can work around it: install-py 3.14.11"
+		ux_bullet "Then run: ./hermes/bootstrap_tls.sh"
 	elif [ "${tls_failed}" -eq 1 ]; then
 		ux_warning "Hermes CLI install failed: TLS certificate not trusted — check the CA settings in shell-common/env/security.local.sh"
 		ux_bullet "Set CA_CERT and SSL_CERT_FILE there to the installed .crt, and enable: export UV_SYSTEM_CERTS=1 UV_NATIVE_TLS=1"

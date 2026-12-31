@@ -14,6 +14,8 @@ load '../test_helper'
 
 HERMES_SETUP="${_BATS_REAL_DOTFILES_ROOT}/hermes/setup.sh"
 HERMES_CONFIG_SRC="${_BATS_REAL_DOTFILES_ROOT}/hermes/config.yaml"
+HERMES_BOOTSTRAP="${_BATS_REAL_DOTFILES_ROOT}/hermes/bootstrap_tls.sh"
+HERMES_SITE_SRC="${_BATS_REAL_DOTFILES_ROOT}/hermes/sitecustomize.py"
 
 setup() {
     setup_isolated_home
@@ -487,4 +489,119 @@ my unstaged edit" ]
     assert_success
     [ "$(cat "${HOME}/dots/main.bash")" = "rewritten" ]
     assert_output --partial "~/.bashrc changed during the install"
+}
+
+# --- First install behind a TLS-intercepting proxy (#2723) --------------------
+
+@test "#2723 AC-4: a Missing Authority Key Identifier failure points at bootstrap_tls.sh" {
+    _part2_stubs "$_count_runs"'echo "[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: Missing Authority Key Identifier" >&2; exit 1'
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_equal "$(_runs)" 1
+    assert_output --partial "install-py 3.14.11"
+    assert_output --partial "./hermes/bootstrap_tls.sh"
+    refute_output --partial "security.local.sh"
+    refute_output --partial "network or proxy"
+}
+
+# The state after a failed first install: pyenv 3.14.11 and the hermes checkout
+# exist, the pinned Python does not. The stub python and installer append what
+# they see to ~/steps. $1: extra shell code for the stub python.
+_bootstrap_stubs() {
+    unset UV_PYTHON_INSTALL_DIR
+    export SSL_CERT_FILE=/dev/null # Part 6 runs only with a CA configured
+    PY_ROOT="${HOME}/.pyenv/versions/3.14.11"
+    PY_SITE="${PY_ROOT}/lib/python3.14/sitecustomize.py"
+    PINNED_SITE="${HOME}/.hermes/tools/python-3.14.9-linux-x64/lib/python3.14/sitecustomize.py"
+    mkdir -p "${PY_ROOT}/bin" "${PY_SITE%/*}" "${HOME}/.hermes/hermes-agent/pm"
+    touch "${HOME}/.hermes/hermes-agent/pm/cli.py"
+    cat > "${PY_ROOT}/bin/python" <<STUB
+#!/bin/sh
+cmp -s "${HERMES_SITE_SRC}" "${PY_SITE}" && patched=yes || patched=no
+echo "python \$* cwd=\${PWD##*/} patched=\$patched" >> "${HOME}/steps"
+${1:-}
+mkdir -p "${PINNED_SITE%/*}"
+STUB
+    chmod +x "${PY_ROOT}/bin/python"
+    # Like the real one, this installer drops the pinned Python's sitecustomize.py.
+    _part2_stubs "cmp -s '${HERMES_SITE_SRC}' '${PINNED_SITE}' && pinned=yes || pinned=no
+cmp -s '${HERMES_SITE_SRC}' '${PY_SITE}' && patched=yes || patched=no
+echo \"installer python=\$(command -v python) pinned=\$pinned patched=\$patched\" >> '${HOME}/steps'
+rm -f '${PINNED_SITE}'"
+}
+
+@test "#2723 AC-1: bootstrap patches pyenv, gets the pinned Python, patches it, then runs setup.sh" {
+    _bootstrap_stubs
+    run bash "${HERMES_BOOTSTRAP}"
+    assert_success
+    run cat "${HOME}/steps"
+    assert_output "python -m pm.cli install python cwd=hermes-agent patched=yes
+installer python=${PY_ROOT}/bin/python pinned=yes patched=yes"
+    # setup.sh Part 6 put it back after the installer dropped it.
+    cmp "${HERMES_SITE_SRC}" "${PINNED_SITE}"
+    [ ! -e "${PY_SITE}" ]
+}
+
+@test "#2723 AC-2: a missing prerequisite changes nothing and names the next command" {
+    local case hint before
+    for case in no-python no-clone uv-managed; do
+        rm -rf "${HOME}/.pyenv" "${HOME}/.hermes" "${HOME}/uv"
+        touch "${STUB_BIN}/hermes" # _part2_stubs removes it
+        _bootstrap_stubs
+        case "$case" in
+        no-python)
+            rm -rf "${PY_ROOT}"
+            hint="install-py 3.14.11"
+            ;;
+        no-clone)
+            rm -rf "${HOME}/.hermes/hermes-agent"
+            hint="./hermes/setup.sh"
+            ;;
+        uv-managed)
+            # XDG_DATA_HOME is the isolated home here.
+            mkdir -p "${HOME}/uv/python/cpython-3.14.3-linux-x86_64-gnu"
+            hint="uv python uninstall 3.14"
+            ;;
+        esac
+        before="$(find "${HOME}" | sort)"
+        run bash "${HERMES_BOOTSTRAP}"
+        assert_failure 1
+        assert_output --partial "$hint"
+        assert_equal "$(find "${HOME}" | sort)" "$before"
+    done
+}
+
+@test "#2723 AC-3: the pyenv sitecustomize.py is as before after success, failure and interruption" {
+    # The interruption hits the script itself, not only the subshell around python.
+    local code rc kill_script='p=$PPID
+while ps -o args= -p $p | grep -q "^bash .*bootstrap_tls.sh"; do
+    up=$(ps -o ppid= -p $p | tr -d " "); kill -TERM $p; p=$up
+done; sleep 1'
+    for code in ":" "exit 1" "$kill_script"; do
+        case "$code" in ":") rc=0 ;; "exit 1") rc=1 ;; *) rc=143 ;; esac
+        rm -rf "${HOME}/.pyenv" "${HOME}/.hermes"
+        touch "${STUB_BIN}/hermes"
+        _bootstrap_stubs "$code"
+
+        run bash "${HERMES_BOOTSTRAP}"
+        assert_equal "$status" "$rc"
+        assert_equal "$(ls -A "${PY_SITE%/*}")" ""
+
+        rm -rf "${PINNED_SITE%/*}"
+        echo "# mine" > "${PY_SITE}"
+        run bash "${HERMES_BOOTSTRAP}"
+        assert_equal "$status" "$rc"
+        assert_equal "$(ls -A "${PY_SITE%/*}")" "sitecustomize.py"
+        assert_equal "$(cat "${PY_SITE}")" "# mine"
+    done
+}
+
+@test "#2723 AC-3: a backup left by a killed run is put back" {
+    _bootstrap_stubs
+    cp "${HERMES_SITE_SRC}" "${PY_SITE}"
+    echo "# mine" > "${PY_SITE}.hermes-backup"
+    run bash "${HERMES_BOOTSTRAP}"
+    assert_success
+    assert_equal "$(ls -A "${PY_SITE%/*}")" "sitecustomize.py"
+    assert_equal "$(cat "${PY_SITE}")" "# mine"
 }
