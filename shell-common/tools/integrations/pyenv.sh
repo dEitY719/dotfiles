@@ -29,6 +29,16 @@ py_install() {
 }
 alias install-py='py_install'
 
+# 3.11 이상 각 minor 의 설치 가능한 최신 버전 (3.16+ 도 자동 포함)
+py_latest() {
+    case "${1:-}" in -h | --help) py_help setup; return 0 ;; esac
+    local v
+    for v in $(pyenv install --list | sed -n 's/^ *\(3\.[0-9]*\)\.[0-9]*$/\1/p' | sort -uV); do
+        if [ "${v#3.}" -ge 11 ]; then pyenv latest -k "$v"; fi
+    done
+}
+alias py-latest='py_latest'
+
 # 특정 Python 버전 제거
 py_uninstall() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
