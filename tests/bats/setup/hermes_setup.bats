@@ -612,9 +612,19 @@ done; sleep 1'
 @test "#2723 AC-3: a patch left by a killed run with no original is not kept" {
     _bootstrap_stubs
     cp "${HERMES_SITE_SRC}" "${PY_SITE}"
+    touch "${PY_SITE}.hermes-none"
     run bash "${HERMES_BOOTSTRAP}"
     assert_success
     assert_equal "$(ls -A "${PY_SITE%/*}")" ""
+}
+
+@test "#2723 AC-3: a copy of our sitecustomize.py that the user made is kept" {
+    _bootstrap_stubs
+    cp "${HERMES_SITE_SRC}" "${PY_SITE}"
+    run bash "${HERMES_BOOTSTRAP}"
+    assert_success
+    assert_equal "$(ls -A "${PY_SITE%/*}")" "sitecustomize.py"
+    cmp "${HERMES_SITE_SRC}" "${PY_SITE}"
 }
 
 @test "#2723: the pinned Python stays patched with no CA configured" {
@@ -626,9 +636,10 @@ done; sleep 1'
 }
 
 @test "#2723: bootstrap fails when setup.sh could not install hermes" {
-    _bootstrap_stubs ":" "exit 1"
+    _bootstrap_stubs ":" "echo 'Missing Authority Key Identifier'; exit 1"
     run bash "${HERMES_BOOTSTRAP}"
     assert_failure 1
     assert_output --partial "Hermes was not installed"
+    refute_output --partial "run: ./hermes/bootstrap_tls.sh" # no loop back to itself
     [ ! -e "${PY_SITE}" ]
 }

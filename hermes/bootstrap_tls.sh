@@ -24,16 +24,17 @@ UV_PYTHON_DIR="${UV_PYTHON_INSTALL_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/u
 SITE_SRC="${_SCRIPT_DIR}/sitecustomize.py"
 SITE_DST="${PY_ROOT}/lib/python${PY_MINOR}/sitecustomize.py"
 SITE_BACKUP="${SITE_DST}.hermes-backup"
+SITE_MARKER="${SITE_DST}.hermes-none"
 
 ux_header "Hermes TLS Bootstrap"
 
-# A killed run cannot restore. Its backup is the original; a plain file equal to
-# ours with no backup is its patch, which must not be kept as the original.
+# A killed run cannot restore. It leaves either the original as a backup, or a
+# marker that there was no original.
 if [ -e "${SITE_BACKUP}" ] || [ -L "${SITE_BACKUP}" ]; then
 	mv -f "${SITE_BACKUP}" "${SITE_DST}" || exit 1
 	ux_warning "restored ${SITE_DST} left patched by an interrupted run"
-elif [ ! -L "${SITE_DST}" ] && cmp -s "${SITE_SRC}" "${SITE_DST}"; then
-	rm -f "${SITE_DST}" || exit 1
+elif [ -e "${SITE_MARKER}" ]; then
+	rm -f "${SITE_DST}" "${SITE_MARKER}" || exit 1
 	ux_warning "removed ${SITE_DST} left by an interrupted run"
 fi
 
@@ -72,7 +73,7 @@ if [ -e "${SITE_DST}" ] || [ -L "${SITE_DST}" ]; then had_original=1; fi
 
 _restore_site() {
 	if [ "${had_original}" -eq 0 ]; then
-		rm -f "${SITE_DST}"
+		rm -f "${SITE_DST}" "${SITE_MARKER}"
 	elif [ -e "${SITE_BACKUP}" ] || [ -L "${SITE_BACKUP}" ]; then
 		mv -f "${SITE_BACKUP}" "${SITE_DST}"
 	fi || ux_error "Could not restore ${SITE_DST}"
@@ -83,6 +84,8 @@ trap 'exit 143' TERM HUP
 
 if [ "${had_original}" -eq 1 ]; then
 	mv "${SITE_DST}" "${SITE_BACKUP}" || exit 1
+else
+	touch "${SITE_MARKER}" || exit 1
 fi
 cp "${SITE_SRC}" "${SITE_DST}" || exit 1
 ux_info "patched pyenv ${PY_VERSION} (non-strict X509) until this script ends"
@@ -126,11 +129,11 @@ ux_success "patched Hermes' pinned Python"
 # Step 5: the normal setup, then patch again what the installer drops
 # ============================================================================
 
-bash "${_SCRIPT_DIR}/setup.sh" || exit
+HERMES_TLS_BOOTSTRAP=1 bash "${_SCRIPT_DIR}/setup.sh" || exit
 # setup.sh Part 6 skips this on a PC with no CA configured.
 _patch_pinned || ux_warning "Could not re-patch Hermes' pinned Python"
 # setup.sh exits 0 even when the install failed, so look for its launcher.
-if [ ! -x "${HERMES_CLONE}/.hermes/bin/hermes" ] && ! command -v hermes >/dev/null 2>&1; then
+if [ ! -x "${HERMES_CLONE}/.hermes/bin/hermes" ]; then
 	ux_error "Hermes was not installed — see the setup output above"
 	exit 1
 fi

@@ -182,8 +182,12 @@ _hermes_install_cli() {
 	elif [ "${aki_failed}" -eq 1 ]; then
 		# Not a CA setting: Python 3.13+ rejects the proxy's certificates (#2723).
 		ux_warning "Hermes CLI install failed: Python rejects the proxy certificate (Missing Authority Key Identifier)"
-		ux_bullet "Install the Python that can work around it: install-py 3.14.11"
-		ux_bullet "Then run: ./hermes/bootstrap_tls.sh"
+		if [ "${HERMES_TLS_BOOTSTRAP:-0}" = "1" ]; then # set by bootstrap_tls.sh: do not send the user back to it
+			ux_bullet "bootstrap_tls.sh did not get past it — keep the output above and report it on issue #2723"
+		else
+			ux_bullet "Install the Python that can work around it: install-py 3.14.11"
+			ux_bullet "Then run: ./hermes/bootstrap_tls.sh"
+		fi
 	elif [ "${tls_failed}" -eq 1 ]; then
 		ux_warning "Hermes CLI install failed: TLS certificate not trusted — check the CA settings in shell-common/env/security.local.sh"
 		ux_bullet "Set CA_CERT and SSL_CERT_FILE there to the installed .crt, and enable: export UV_SYSTEM_CERTS=1 UV_NATIVE_TLS=1"
