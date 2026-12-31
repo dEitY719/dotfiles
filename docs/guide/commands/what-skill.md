@@ -11,14 +11,15 @@
 
 ## 요약 (what-skill-help)
 
-- Usage: what-skill <pattern> | add <issue-url|issue-number> [--repo <owner/repo>] | -h
+- Usage: what-skill <pattern> | list [<plugin>] | add <issue-url|issue-number> [--repo <owner/repo>] | -h
 - Find a skill by name: one-line description + detail link
     - Quote a glob: what-skill 'better-*'
 - sections
     - search: patterns, zsh quoting, exit codes
+    - list: skills per plugin (what-skill-help ls)
     - add: import the skill table of an issue
     - data: where rows come from
-    - details: what-skill-help [section|--list|--all]
+- details: what-skill-help [section|--list|--all]
 
 ## 섹션
 
@@ -27,8 +28,16 @@
 - **what-skill 'better-*'** — Glob — Skills whose whole name matches the glob
 - **what-skill commit** — Substring — Skills whose name contains the text
 - **quoting** — zsh / bash — Quote globs. Unquoted, zsh stops with 'no matches found' (the interactive alias turns that off with noglob) and bash expands matching file names
-- **what-skill '*add*'** — Reserved — add and help are subcommands: search those words with a glob
+- **what-skill '*add*'** — Reserved — add, list and help are subcommands: search those words with a glob (what-skill 'list*')
 - **exit code** — 0 / 1 — 0 on a match; 1 plus the usage line when nothing matches
+
+### list
+
+- **what-skill --list** — Overview — One line per plugin with its number of skills; same as what-skill list
+- **what-skill <plugin> --list** — Detail — Every skill of the plugin with description and link; also --list <plugin> and list <plugin>
+- **<plugin>** — Glob / substring — The repo name, with or without -skills; gh lists every gh-* plugin
+- **(no plugin)** — Group — Skills whose rows name no plugin repo, listed last
+- **exit code** — 0 / 1 — 1 when no plugin matches or there is no skill at all
 
 ### add
 
