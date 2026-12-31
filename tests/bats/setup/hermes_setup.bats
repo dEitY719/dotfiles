@@ -508,7 +508,7 @@ my unstaged edit" ]
 # exist, the pinned Python does not. The stub python and installer append what
 # they see to ~/steps. $1: extra shell code for the stub python.
 _bootstrap_stubs() {
-    unset UV_PYTHON_INSTALL_DIR
+    unset UV_PYTHON_INSTALL_DIR PYENV_ROOT # a real one would escape $HOME
     export SSL_CERT_FILE=/dev/null # Part 6 runs only with a CA configured
     PY_ROOT="${HOME}/.pyenv/versions/3.14.11"
     PY_SITE="${PY_ROOT}/lib/python3.14/sitecustomize.py"
@@ -604,4 +604,20 @@ done; sleep 1'
     assert_success
     assert_equal "$(ls -A "${PY_SITE%/*}")" "sitecustomize.py"
     assert_equal "$(cat "${PY_SITE}")" "# mine"
+}
+
+@test "#2723 AC-3: a patch left by a killed run with no original is not kept" {
+    _bootstrap_stubs
+    cp "${HERMES_SITE_SRC}" "${PY_SITE}"
+    run bash "${HERMES_BOOTSTRAP}"
+    assert_success
+    assert_equal "$(ls -A "${PY_SITE%/*}")" ""
+}
+
+@test "#2723: the pinned Python stays patched with no CA configured" {
+    _bootstrap_stubs
+    unset SSL_CERT_FILE HERMES_CORP_CA_CERT
+    run bash "${HERMES_BOOTSTRAP}"
+    assert_success
+    cmp "${HERMES_SITE_SRC}" "${PINNED_SITE}"
 }

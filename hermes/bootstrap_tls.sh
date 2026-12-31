@@ -17,7 +17,7 @@ source "${_SCRIPT_DIR%/hermes}/shell-common/tools/ux_lib/ux_lib.sh"
 # shortcut: fixed to the 3.14 minor of Hermes' pm/lock.json, bump both values when that minor changes.
 PY_VERSION="3.14.11"
 PY_MINOR="3.14"
-PY_ROOT="${HOME}/.pyenv/versions/${PY_VERSION}"
+PY_ROOT="${PYENV_ROOT:-${HOME}/.pyenv}/versions/${PY_VERSION}"
 HERMES_CLONE="${HOME}/.hermes/hermes-agent"
 UV_PYTHON_DIR="${UV_PYTHON_INSTALL_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/uv/python}"
 SITE_SRC="${_SCRIPT_DIR}/sitecustomize.py"
@@ -25,6 +25,16 @@ SITE_DST="${PY_ROOT}/lib/python${PY_MINOR}/sitecustomize.py"
 SITE_BACKUP="${SITE_DST}.hermes-backup"
 
 ux_header "Hermes TLS Bootstrap"
+
+# A killed run cannot restore. Its backup is the original; a plain file equal to
+# ours with no backup is its patch, which must not be kept as the original.
+if [ -e "${SITE_BACKUP}" ] || [ -L "${SITE_BACKUP}" ]; then
+	mv -f "${SITE_BACKUP}" "${SITE_DST}" || exit 1
+	ux_warning "restored ${SITE_DST} left patched by an interrupted run"
+elif [ ! -L "${SITE_DST}" ] && cmp -s "${SITE_SRC}" "${SITE_DST}"; then
+	rm -f "${SITE_DST}" || exit 1
+	ux_warning "removed ${SITE_DST} left by an interrupted run"
+fi
 
 # ============================================================================
 # Step 0: prerequisites — report every missing one, change nothing
@@ -55,11 +65,6 @@ fi
 # ============================================================================
 # Step 1: patch the pyenv Python until this script ends
 # ============================================================================
-
-# A backup already here is the original that a killed run could not put back.
-if [ -e "${SITE_BACKUP}" ] || [ -L "${SITE_BACKUP}" ]; then
-	mv -f "${SITE_BACKUP}" "${SITE_DST}" || exit 1
-fi
 
 had_original=0
 if [ -e "${SITE_DST}" ] || [ -L "${SITE_DST}" ]; then had_original=1; fi
@@ -99,21 +104,28 @@ fi
 # Step 4: patch the pinned Python, before the installer downloads with it
 # ============================================================================
 
-patched=0
-for lib_dir in "${HOME}"/.hermes/tools/python-*/lib/python3.*; do
-	[ -d "${lib_dir}" ] || continue
-	cp "${SITE_SRC}" "${lib_dir}/sitecustomize.py" || exit 1
-	patched=1
-done
-if [ "${patched}" -eq 0 ]; then
-	ux_error "No pinned Python under ~/.hermes/tools after the download"
+# Fails when there is no pinned Python or a copy fails.
+_patch_pinned() {
+	local lib_dir patched=0
+	for lib_dir in "${HOME}"/.hermes/tools/python-*/lib/python3.*; do
+		[ -d "${lib_dir}" ] || continue
+		cp "${SITE_SRC}" "${lib_dir}/sitecustomize.py" || return 1
+		patched=1
+	done
+	[ "${patched}" -eq 1 ]
+}
+
+if ! _patch_pinned; then
+	ux_error "Could not patch a pinned Python under ~/.hermes/tools"
 	exit 1
 fi
 ux_success "patched Hermes' pinned Python"
 
 # ============================================================================
-# Step 5: the normal setup (its Part 6 re-applies what the installer drops)
+# Step 5: the normal setup, then patch again what the installer drops
 # ============================================================================
 
 bash "${_SCRIPT_DIR}/setup.sh" || exit
+# setup.sh Part 6 skips this on a PC with no CA configured.
+_patch_pinned || ux_warning "Could not re-patch Hermes' pinned Python"
 ux_info "Verify in a new shell: hermes --version"
