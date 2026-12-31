@@ -58,7 +58,7 @@ if compgen -G "${UV_PYTHON_DIR}/cpython-${PY_MINOR}[.-]*" >/dev/null; then
 	ready=0
 fi
 if [ "${ready}" -eq 0 ]; then
-	ux_info "Nothing was changed. Then re-run: ./hermes/bootstrap_tls.sh"
+	ux_info "Nothing was installed. Fix the above, then re-run: ./hermes/bootstrap_tls.sh"
 	exit 1
 fi
 
@@ -128,4 +128,9 @@ ux_success "patched Hermes' pinned Python"
 bash "${_SCRIPT_DIR}/setup.sh" || exit
 # setup.sh Part 6 skips this on a PC with no CA configured.
 _patch_pinned || ux_warning "Could not re-patch Hermes' pinned Python"
+# setup.sh exits 0 even when the install failed, so look for its launcher.
+if [ ! -x "${HERMES_CLONE}/.hermes/bin/hermes" ] && ! command -v hermes >/dev/null 2>&1; then
+	ux_error "Hermes was not installed — see the setup output above"
+	exit 1
+fi
 ux_info "Verify in a new shell: hermes --version"
