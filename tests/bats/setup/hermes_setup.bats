@@ -362,9 +362,10 @@ _runs() { grep -c . "${HOME}/runs"; }
 }
 
 # Run Part 5 from a copy of the repo with its own security.local.sh ($1), and print
-# the path each certutil import got.
+# the path each certutil import got. Further arguments are NAME=value for the run.
 _imported_ca() {
-    local root="${HOME}/repo"
+    local root="${HOME}/repo" config="$1"
+    shift
     if [ ! -d "$root" ]; then
         mkdir "$root"
         cp -r "${_BATS_REAL_DOTFILES_ROOT}/hermes" "${_BATS_REAL_DOTFILES_ROOT}/shell-common" "$root/"
@@ -373,9 +374,9 @@ _imported_ca() {
         printf '#!/bin/sh\nfor a; do p=$a; done; echo "$p" >>"$HOME/imported"\n' > "${STUB_BIN}/certutil"
         chmod +x "${STUB_BIN}/certutil"
     fi
-    printf '%s\n' "$1" > "$root/shell-common/env/security.local.sh"
+    printf '%s\n' "$config" > "$root/shell-common/env/security.local.sh"
     rm -f "${HOME}/imported"
-    env -u DOTFILES_SKIP_LOCAL_ENV bash "$root/hermes/setup.sh" >"${HOME}/out" 2>&1 || return 1
+    env -u DOTFILES_SKIP_LOCAL_ENV -u CA_CERT -u HERMES_CORP_CA_CERT "$@" bash "$root/hermes/setup.sh" >"${HOME}/out" 2>&1 || return 1
     cat "${HOME}/imported"
 }
 
@@ -399,9 +400,8 @@ SSL_CERT_FILE=${HOME}/proxy.crt"
     assert_success
     assert_output "${HOME}/single.crt"
 
-    export HERMES_CORP_CA_CERT="${HOME}/hermes.crt"
     run _imported_ca "CA_CERT=/etc/ssl/certs/ca-certificates.crt
-SSL_CERT_FILE=${HOME}/proxy.crt"
+SSL_CERT_FILE=${HOME}/proxy.crt" "HERMES_CORP_CA_CERT=${HOME}/hermes.crt"
     assert_success
     assert_output "${HOME}/hermes.crt"
 }

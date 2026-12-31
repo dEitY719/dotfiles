@@ -96,8 +96,6 @@ setup_isolated_home() {
     # A developer's exported CA fingerprints and internal domain add rows and
     # warnings to diagnose_internal output (#2637).
     unset DOTFILES_PROXY_CA_FINGERPRINT DOTFILES_EXTRA_CA_FINGERPRINTS DOTFILES_INTERNAL_DOMAIN
-    # An exported corporate CA would win over a fixture security.local.sh (#2711).
-    unset HERMES_CORP_CA_CERT CA_CERT
     # external setup fills in the one CA installed on this PC (#2664); an absent
     # dir keeps the developer's real certificate out of the fixtures.
     export DOTFILES_LOCAL_CA_DIR="$TEST_TEMP_HOME/ca-certificates"
