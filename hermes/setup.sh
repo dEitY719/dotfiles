@@ -118,6 +118,12 @@ _hermes_ensure_config_copy
 # Part 2: CLI install (soft-fail, idempotent)
 # ============================================================================
 
+# On a TLS error `hermes --version` prints the error instead of the version (#2725).
+_hermes_version() {
+	hermes --version 2>&1 | grep -m1 'Hermes Agent v' ||
+		echo "version unknown — check in a new shell: hermes --version"
+}
+
 _hermes_install_cli() {
 	if [ "${HERMES_SKIP_INSTALL:-0}" = "1" ]; then
 		ux_info "Hermes CLI install skipped (HERMES_SKIP_INSTALL=1)"
@@ -126,7 +132,7 @@ _hermes_install_cli() {
 
 	# `hermes --version` is the idempotence check the acceptance criteria name.
 	if command -v hermes >/dev/null 2>&1; then
-		ux_success "hermes already installed: $(hermes --version 2>&1 | head -1)"
+		ux_success "hermes already installed: $(_hermes_version)"
 		return 0
 	fi
 
@@ -169,7 +175,7 @@ _hermes_install_cli() {
 	done
 	if [ "${rc}" -eq 0 ]; then
 		if command -v hermes >/dev/null 2>&1; then
-			ux_success "installed: $(hermes --version 2>&1 | head -1)"
+			ux_success "installed: $(_hermes_version)"
 		else
 			# The installer usually drops the binary in a dir this shell's PATH
 			# picked up before the install ran; a new shell resolves it.

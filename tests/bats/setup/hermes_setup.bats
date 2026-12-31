@@ -305,6 +305,47 @@ _assert_tracked_rc_clean() {
     refute_output --partial "security.local.sh"
 }
 
+# --- version line (#2725) -----------------------------------------------------
+
+# A hermes whose --version prints the given lines, as bare `hermes` content.
+_version_stub() {
+    printf '#!/bin/sh\n[ "$1" = "--version" ] && cat <<"OUT"\n%s\nOUT\nexit 0\n' "$1"
+}
+
+_tls_error='Could not resolve the stable source release: <urlopen error [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed>'
+
+@test "#2725 AC-1: an already-installed hermes shows its version line, never an error line" {
+    _version_stub "${_tls_error}
+Hermes Agent v1.1.2 (stub)" > "${STUB_BIN}/hermes"
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "hermes already installed: Hermes Agent v1.1.2 (stub)"
+    refute_output --partial "urlopen error"
+
+    _version_stub "${_tls_error}" > "${STUB_BIN}/hermes"
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial "hermes already installed: version unknown"
+    refute_output --partial "urlopen error"
+}
+
+@test "#2725 AC-1: a fresh install shows the version line, never an error line" {
+    _part2_stubs 'install -m 755 "${HOME}/hermes-new" "$(dirname "$(command -v curl)")/hermes"'
+    _version_stub "${_tls_error}
+Hermes Agent v1.1.2 (stub)" > "${HOME}/hermes-new"
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial " installed: Hermes Agent v1.1.2 (stub)"
+    refute_output --partial "urlopen error"
+
+    rm "${STUB_BIN}/hermes"
+    _version_stub "${_tls_error}" > "${HOME}/hermes-new"
+    run bash "${HERMES_SETUP}"
+    assert_success
+    assert_output --partial " installed: version unknown"
+    refute_output --partial "urlopen error"
+}
+
 # --- installer retry (#2709) -------------------------------------------------
 
 _count_runs='echo run >> "${HOME}/runs"; '
