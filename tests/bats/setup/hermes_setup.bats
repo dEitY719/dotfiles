@@ -330,7 +330,7 @@ Hermes Agent v1.1.2 (stub)" > "${STUB_BIN}/hermes"
 }
 
 @test "#2725 AC-1: a fresh install shows the version line, never an error line" {
-    _part2_stubs 'install -m 755 "${HOME}/hermes-new" "$(dirname "$(command -v curl)")/hermes"'
+    _part2_stubs "install -m 755 '${HOME}/hermes-new' '${STUB_BIN}/hermes'"
     _version_stub "${_tls_error}
 Hermes Agent v1.1.2 (stub)" > "${HOME}/hermes-new"
     run bash "${HERMES_SETUP}"
