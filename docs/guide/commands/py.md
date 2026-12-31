@@ -14,7 +14,7 @@
 - Usage: py-help [section|--list|--all]
 - sections
     - commands: cv | av | ev | rv | dv
-    - setup: install-py | uninstall-py
+    - setup: install-py | uninstall-py | py-latest
     - details: py-help <section>  (example: py-help commands)
 
 ## 섹션
@@ -31,6 +31,7 @@
 
 - **install-py [version...]** — Install Script — Install default or specific Python versions
 - **uninstall-py <version>** — pyenv uninstall — Remove a specific Python version
+- **py-latest** — pyenv latest -k — Latest installable version per minor (3.11+)
 
 ## 엣지케이스 / 의도된 동작
 
