@@ -270,10 +270,13 @@ _check_detail() {
 @test "bash/zsh: no matching plugin points at the overview and exits 1" {
     _list_fixture
     for sh in in_bash in_zsh; do
-        $sh "export WORKSPACE_ROOT='$WS'; what_skill nothing-here --list"
-        assert_failure 1
-        assert_output --partial "No plugin matches: nothing-here"
-        assert_output --partial "Plugins: what-skill --list"
+        # "plugin" must not match the "(no plugin)" heading.
+        for a in nothing-here plugin; do
+            $sh "export WORKSPACE_ROOT='$WS'; what_skill $a --list"
+            assert_failure 1
+            assert_output --partial "No plugin matches: $a"
+            assert_output --partial "Plugins: what-skill --list"
+        done
     done
 }
 
