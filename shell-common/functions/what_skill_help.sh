@@ -1,11 +1,11 @@
 #!/bin/sh
 # shell-common/functions/what_skill_help.sh
-# Help for what-skill (functions/what_skill.sh, #2599).
+# Help for what-skill (functions/what_skill.sh, #2599, #2719).
 
 case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac
 
 _what_skill_help_usage() {
-    ux_info "Usage: what-skill <pattern> | add <issue-url|issue-number> [--repo <owner/repo>] | -h"
+    ux_info "Usage: what-skill <pattern> | list [<plugin>] | add <issue-url|issue-number> [--repo <owner/repo>] | -h"
 }
 
 _what_skill_help_summary() {
@@ -14,14 +14,16 @@ _what_skill_help_summary() {
     ux_bullet_sub "Quote a glob: what-skill 'better-*'"
     ux_bullet "sections"
     ux_bullet_sub "search: patterns, zsh quoting, exit codes"
+    ux_bullet_sub "list: skills per plugin (what-skill-help ls)"
     ux_bullet_sub "add: import the skill table of an issue"
     ux_bullet_sub "data: where rows come from"
-    ux_bullet_sub "details: what-skill-help [section|--list|--all]"
+    ux_bullet "details: what-skill-help [section|--list|--all]"
 }
 
 _what_skill_help_list_sections() {
     ux_bullet "sections"
     ux_bullet_sub "search"
+    ux_bullet_sub "list (what-skill-help ls)"
     ux_bullet_sub "add"
     ux_bullet_sub "data"
 }
@@ -30,8 +32,16 @@ _what_skill_help_rows_search() {
     ux_table_row "what-skill 'better-*'" "Glob" "Skills whose whole name matches the glob"
     ux_table_row "what-skill commit" "Substring" "Skills whose name contains the text"
     ux_table_row "quoting" "zsh / bash" "Quote globs. Unquoted, zsh stops with 'no matches found' (the interactive alias turns that off with noglob) and bash expands matching file names"
-    ux_table_row "what-skill '*add*'" "Reserved" "add and help are subcommands: search those words with a glob"
+    ux_table_row "what-skill '*add*'" "Reserved" "add, list and help are subcommands: search those words with a glob (what-skill 'list*')"
     ux_table_row "exit code" "0 / 1" "0 on a match; 1 plus the usage line when nothing matches"
+}
+
+_what_skill_help_rows_list() {
+    ux_table_row "what-skill --list" "Overview" "One line per plugin with its number of skills; same as what-skill list"
+    ux_table_row "what-skill <plugin> --list" "Detail" "Every skill of the plugin with description and link; also --list <plugin> and list <plugin>"
+    ux_table_row "<plugin>" "Glob / substring" "The repo name, with or without -skills; gh lists every gh-* plugin"
+    ux_table_row "(no plugin)" "Group" "Skills whose rows name no plugin repo, listed last"
+    ux_table_row "exit code" "0 / 1" "1 when no plugin matches or there is no skill at all"
 }
 
 _what_skill_help_rows_add() {
@@ -51,6 +61,8 @@ _what_skill_help_full() {
     _what_skill_help_usage
     ux_section "search"
     _what_skill_help_rows_search
+    ux_section "list"
+    _what_skill_help_rows_list
     ux_section "add"
     _what_skill_help_rows_add
     ux_section "data"
@@ -63,6 +75,8 @@ what_skill_help() {
     --list | list | section | sections) _what_skill_help_list_sections ;;
     --all | all) _what_skill_help_full ;;
     search) _what_skill_help_rows_search ;;
+    # "list" above is the standard help argument that lists the sections.
+    ls) _what_skill_help_rows_list ;;
     add) _what_skill_help_rows_add ;;
     data) _what_skill_help_rows_data ;;
     *)

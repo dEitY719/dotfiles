@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # tests/bats/functions/what_skill.bats
-# what-skill (#2599): search installed skills by glob / substring, and import
-# the skill table of an issue. gh is a PATH stub; only placeholder hosts and
+# what-skill (#2599): search installed skills by glob / substring, list them
+# per plugin (#2719), and import the skill table of an issue. gh is a PATH stub; only placeholder hosts and
 # made-up skills appear here.
 
 load '../test_helper'
@@ -185,6 +185,151 @@ _check_fallback() {
         assert_output --partial "Usage: what-skill"
     done
     [ ! -e "$GH_LOG" ]
+}
+
+# ── list ──────────────────────────────────────────────────────────────
+
+# A workspace root that itself contains "skills" (the monorepo layout), rows
+# with both plugin url shapes, and a row without any plugin.
+_list_fixture() {
+    WS="$HOME/project/skills/plugins"
+    mkdir -p "$WS/gh-flow-skills/skills/wave" "$WS/gh-flow-skills/skills/issue" "$WS/demo-skills/skills/zebra"
+    printf -- '---\ndescription: Installed issue\n---\n' >"$WS/gh-flow-skills/skills/issue/SKILL.md"
+    printf -- '---\ndescription: Installed wave\n---\n' >"$WS/gh-flow-skills/skills/wave/SKILL.md"
+    printf -- '---\ndescription: Installed zebra\n---\n' >"$WS/demo-skills/skills/zebra/SKILL.md"
+    printf '%s\t%s\t%s\n' \
+        wave "Tracked wave" https://github.com/example/skills/tree/main/plugins/gh-flow-skills/skills/wave \
+        commit "Tracked commit" https://github.com/example/skills/blob/main/plugins/gh-pr-skills/skills/commit/SKILL.md \
+        solo "Tracked solo" https://github.com/example/solo-skills/tree/main/skills/solo \
+        zebra "Tracked zebra" https://github.com/example/skills/issues/1 \
+        orphan "Tracked orphan" "" >"$TRACKED"
+}
+
+_check_overview() {
+    assert_success
+    assert_equal "${#lines[@]}" 5
+    assert_line --index 0 --regexp ' demo: 1 skill$'
+    assert_line --index 1 --regexp ' gh-flow: 2 skills$'
+    assert_line --index 2 --regexp ' gh-pr: 1 skill$'
+    assert_line --index 3 --regexp ' solo: 1 skill$'
+    assert_line --index 4 --regexp ' \(no plugin\): 1 skill$'
+}
+
+@test "bash/zsh: --list and list print one line per plugin, (no plugin) last" {
+    _list_fixture
+    for sh in in_bash in_zsh; do
+        for a in --list list; do
+            $sh "export WORKSPACE_ROOT='$WS'; what_skill $a"
+            _check_overview
+        done
+    done
+}
+
+_check_detail() {
+    assert_success
+    assert_line --regexp '^gh-flow \(2 skills\)$'
+    assert_line --partial "issue: Installed issue"
+    assert_line --partial "wave: Tracked wave"
+    assert_line --partial "https://github.com/example/skills/tree/main/plugins/gh-flow-skills/skills/wave"
+    refute_output --partial "Installed wave"
+    refute_output --partial "zebra"
+    refute_output --partial "commit"
+}
+
+@test "bash/zsh: a plugin's list takes all three argument orders, short and full name" {
+    _list_fixture
+    for sh in in_bash in_zsh; do
+        for a in "gh-flow --list" "--list gh-flow" "list gh-flow" "list gh-flow-skills"; do
+            $sh "export WORKSPACE_ROOT='$WS'; what_skill $a"
+            _check_detail
+        done
+    done
+}
+
+@test "bash/zsh: a substring or a glob lists every matching plugin" {
+    _list_fixture
+    for sh in in_bash in_zsh; do
+        for a in "gh --list" "'gh-*' --list" "'gh-*-skills' --list"; do
+            $sh "export WORKSPACE_ROOT='$WS'; what_skill $a"
+            assert_success
+            assert_line --regexp '^gh-flow \(2 skills\)$'
+            assert_line --regexp '^gh-pr \(1 skill\)$'
+            refute_output --partial "zebra"
+            refute_output --partial "orphan"
+        done
+    done
+}
+
+@test "zsh: the alias passes an unquoted plugin glob through (noglob)" {
+    _list_fixture
+    in_zsh "export WORKSPACE_ROOT='$WS'; setopt aliases; eval 'what-skill gh-* --list'"
+    assert_success
+    assert_line --regexp '^gh-pr \(1 skill\)$'
+}
+
+@test "bash/zsh: no matching plugin points at the overview and exits 1" {
+    _list_fixture
+    for sh in in_bash in_zsh; do
+        $sh "export WORKSPACE_ROOT='$WS'; what_skill nothing-here --list"
+        assert_failure 1
+        assert_output --partial "No plugin matches: nothing-here"
+        assert_output --partial "Plugins: what-skill --list"
+    done
+}
+
+@test "bash/zsh: list without any row points at add and exits 1" {
+    : >"$TRACKED"
+    for sh in in_bash in_zsh; do
+        for a in "--list" "gh --list"; do
+            $sh "export WORKSPACE_ROOT='$HOME/none'; what_skill $a"
+            assert_failure 1
+            assert_output --partial "No skills in the data sources yet"
+            assert_output --partial "what-skill add"
+        done
+    done
+}
+
+@test "bash/zsh: the local overlay hides the tracked row in a plugin's list" {
+    _list_fixture
+    mkdir -p "${LOCAL%/*}"
+    # No plugin in this url: it comes from the tracked row it hides.
+    printf 'wave\tLocal wave\thttps://ghes.example.com/o/r/issues/9\n' >"$LOCAL"
+    for sh in in_bash in_zsh; do
+        $sh "export WORKSPACE_ROOT='$WS'; what_skill gh-flow --list"
+        assert_success
+        assert_line --regexp '^gh-flow \(2 skills\)$'
+        assert_line --partial "wave: Local wave"
+        assert_line --partial "https://ghes.example.com/o/r/issues/9"
+        refute_output --partial "Tracked wave"
+    done
+}
+
+@test "list refuses extra arguments and unknown options" {
+    in_bash "what_skill --list a b"
+    assert_failure 1
+    assert_output --partial "One plugin at a time"
+    in_bash "what_skill list --bogus"
+    assert_failure 1
+    assert_output --partial "Unknown option: --bogus"
+}
+
+@test "bash/zsh: help shows the list section and details outside the sections" {
+    for sh in in_bash in_zsh; do
+        $sh "what_skill_help"
+        assert_success
+        assert_output --partial "list [<plugin>]"
+        assert_line --regexp '^  [^ ]+ details: what-skill-help'
+        $sh "what_skill_help --list"
+        assert_line --regexp '^    [^ ]+ list'
+        $sh "what_skill_help --all"
+        assert_line --partial "what-skill <plugin> --list"
+        for a in "what_skill_help ls" "what_skill list -h"; do
+            $sh "$a"
+            assert_success
+            assert_output --partial "what-skill <plugin> --list"
+            refute_output --partial "Row format"
+        done
+    done
 }
 
 # ── add ───────────────────────────────────────────────────────────────

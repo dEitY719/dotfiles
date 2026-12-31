@@ -1,15 +1,16 @@
 #!/bin/sh
 # shellcheck shell=bash
 # shell-common/functions/what_skill.sh
-# what-skill (#2599): search installed skills, and import the skill table of a
-# GitHub issue. Help: functions/what_skill_help.sh.
+# what-skill (#2599): search installed skills, list them per plugin (#2719), and
+# import the skill table of a GitHub issue. Help: functions/what_skill_help.sh.
 
 case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac
 
 # Rows are "skill<TAB>description<TAB>url", read from (first one wins):
 #   1. ~/.local/share/dotfiles/what_skill.local.tsv  local overlay, untracked
 #   2. shell-common/data/what_skill.tsv              tracked: public data only
-#   3. SKILL.md descriptions of lib/skill_sources.sh, no url
+#   3. SKILL.md descriptions of lib/skill_sources.sh, no url, but a 4th field:
+#      the plugin (repo directory)
 #
 # The workers run in subshells, so the lazily sourced libs and plain variables
 # never reach the user's shell.
@@ -27,6 +28,8 @@ _what_skill_local_tsv() {
 _what_skill_installed() {
     _skill_workspace_dirs | awk '{
         name = $0; sub(/.*\//, "", name)
+        # Anchored at the end: the workspace root may itself contain "skills".
+        repo = $0; sub(/\/skills\/[^\/]+$/, "", repo); sub(/.*\//, "", repo)
         desc = ""; reading = 0; block = 0; n = 0; file = $0 "/SKILL.md"
         while ((getline line < file) > 0) {
             sub(/\r$/, "", line)
@@ -53,8 +56,41 @@ _what_skill_installed() {
         }
         # Not before a lower-case letter: "e.g. foo" does not end a sentence.
         if (match(desc, /\. [^a-z]/)) desc = substr(desc, 1, RSTART)
-        print name "\t" desc "\t"
+        gsub(/\t/, " ", desc)
+        print name "\t" desc "\t\t" repo
     }'
+}
+
+# Every skill once, as "name\037description\037url\037plugin". The plugin is the
+# repo name without "-skills", from the url or the installed clone; when the
+# winning row names none, a row it hides may still tell. The separator is not a
+# tab: "read" would merge an empty description with the url.
+# Needs lib/skill_sources.sh. $1: shell-common, $2: local overlay.
+_what_skill_rows() {
+    {
+        for _ws_file in "$2" "$1"/data/what_skill.tsv; do
+            [ ! -r "$_ws_file" ] || awk 1 "$_ws_file"
+        done
+        _what_skill_installed
+    } | awk -F '\t' '
+    # .../plugins/<repo>/skills/<skill> or <host>/<owner>/<repo>/tree/<ref>/skills/<skill>
+    function url_repo(link,   part, n) {
+        sub(/[?#].*/, "", link); sub(/\/(SKILL\.md)?$/, "", link)
+        if (!sub(/\/skills\/[^\/]+$/, "", link)) return ""
+        n = split(link, part, "/")
+        if (part[n - 1] == "plugins") return part[n]
+        return part[6] ~ /^(tree|blob)$/ ? part[5] : ""
+    }
+    /^#/ || $1 == "" { next }
+    {
+        for (i = 1; i <= 4; i++) gsub(/[[:cntrl:]]/, " ", $i)
+        label = url_repo($3)
+        if (label == "") label = $4
+        sub(/-skills$/, "", label)
+        if (!($1 in plugin)) { order[++count] = $1; row[$1] = $1 "\037" $2 "\037" $3 }
+        if (plugin[$1] == "") plugin[$1] = label
+    }
+    END { for (i = 1; i <= count; i++) print row[order[i]] "\037" plugin[order[i]] }'
 }
 
 _what_skill_search() (
@@ -65,19 +101,11 @@ _what_skill_search() (
     # sh rules: an unquoted $pattern in "case" is a glob in zsh as well.
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     _ws_pat="$1"
-    # Not a tab: "read" would merge an empty description with the url.
     _ws_sep=$(printf '\037')
     _ws_found=1
-    _ws_rows=$({
-        for _ws_file in "$_ws_local" "$_ws_common"/data/what_skill.tsv; do
-            [ ! -r "$_ws_file" ] || awk 1 "$_ws_file"
-        done
-        _what_skill_installed
-    } | awk -F '\t' '/^#/ || $1 == "" || seen[$1]++ { next } {
-        for (i = 1; i <= 3; i++) gsub(/[[:cntrl:]]/, " ", $i)
-        print $1 "\037" $2 "\037" $3
-    }')
-    while IFS="$_ws_sep" read -r _ws_name _ws_desc _ws_url; do
+    _ws_rows=$(_what_skill_rows "$_ws_common" "$_ws_local")
+    # shellcheck disable=SC2034
+    while IFS="$_ws_sep" read -r _ws_name _ws_desc _ws_url _ws_plugin; do
         [ -n "$_ws_name" ] || continue
         # shellcheck disable=SC2254
         case "$_ws_name" in
@@ -93,6 +121,63 @@ EOF
     [ "$_ws_found" -eq 0 ] && exit 0
     ux_warning "No skill matches: $_ws_pat"
     _what_skill_help_usage
+    exit 1
+)
+
+# No argument: one line per plugin. With one: the skills of each matching plugin.
+_what_skill_list() (
+    case "${1:-}" in
+    -h | --help) what_skill_help ls; exit 0 ;;
+    -*) ux_error "Unknown option: $1"; _what_skill_help_usage; exit 1 ;;
+    esac
+    [ $# -le 1 ] || { ux_error "One plugin at a time. Quote the pattern: what-skill 'gh-*' --list"; exit 1; }
+    _ws_common=$(_what_skill_common)
+    _ws_local=$(_what_skill_local_tsv)
+    # shellcheck disable=SC1091
+    . "$_ws_common/lib/skill_sources.sh" || exit 1
+    # sh rules: an unquoted $pattern in "case" is a glob in zsh as well.
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    # Labels carry no "-skills", so the full repo name matches without it.
+    _ws_pat="${1:-}"
+    _ws_pat="${_ws_pat%-skills}"
+    _ws_sep=$(printf '\037')
+    # The leading 0 / 1 sorts "(no plugin)" last.
+    _ws_rows=$(_what_skill_rows "$_ws_common" "$_ws_local" | awk -F '\037' '
+        { line[NR] = $0; label[NR] = $4; size[$4]++ }
+        END { for (i = 1; i <= NR; i++) {
+            n = size[label[i]]
+            print (label[i] == "" ? "1\037(no plugin)" : "0\037" label[i]) "\037" n (n == 1 ? " skill" : " skills") "\037" line[i]
+        } }' | LC_ALL=C sort)
+    if [ -z "$_ws_rows" ]; then
+        ux_warning "No skills in the data sources yet"
+        ux_info "Add some: what-skill add <issue-url>"
+        exit 1
+    fi
+    _ws_last=""
+    # shellcheck disable=SC2034
+    while IFS="$_ws_sep" read -r _ws_rank _ws_plugin _ws_size _ws_name _ws_desc _ws_url _ws_rest; do
+        # shellcheck disable=SC2254
+        case "$_ws_plugin" in
+        $_ws_pat | *"$_ws_pat"*) ;;
+        *) continue ;;
+        esac
+        if [ "$_ws_plugin" != "$_ws_last" ]; then
+            _ws_last="$_ws_plugin"
+            if [ -n "$_ws_pat" ]; then
+                ux_section "$_ws_plugin ($_ws_size)"
+            else
+                ux_bullet "$_ws_plugin: $_ws_size"
+            fi
+        fi
+        [ -n "$_ws_pat" ] || continue
+        ux_bullet "$_ws_name: $_ws_desc"
+        [ -z "$_ws_url" ] || ux_bullet_sub "$_ws_url"
+    done <<EOF
+$_ws_rows
+EOF
+    [ -z "$_ws_last" ] || exit 0
+    ux_warning "No plugin matches: $1"
+    ux_info "Plugins: what-skill --list"
     exit 1
 )
 
@@ -226,12 +311,20 @@ what_skill() {
         shift
         _what_skill_add "$@"
         ;;
+    list | --list)
+        shift
+        _what_skill_list "$@"
+        ;;
     -*)
         ux_error "Unknown option: $1"
         _what_skill_help_usage
         return 1
         ;;
     *)
+        if [ $# -eq 2 ] && [ "$2" = --list ]; then
+            _what_skill_list "$1"
+            return
+        fi
         if [ $# -gt 1 ]; then
             ux_error "One pattern at a time. Quote the pattern: what-skill 'better-*'"
             return 1
