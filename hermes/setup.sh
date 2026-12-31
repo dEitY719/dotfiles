@@ -118,7 +118,7 @@ _hermes_ensure_config_copy
 # Part 2: CLI install (soft-fail, idempotent)
 # ============================================================================
 
-# On a TLS error `hermes --version` prints the error instead of the version (#2725).
+# On a TLS error `hermes --version` prints the error before or instead of the version (#2725).
 _hermes_version() {
 	hermes --version 2>&1 | grep -m1 'Hermes Agent v' ||
 		echo "version unknown — check in a new shell: hermes --version"
