@@ -33,7 +33,7 @@ _run_all() {
     local runner="$1" fn flag cmds=""
     for fn in appa_remove ollama_rm py_uninstall py_install appa_add adep \
         ardep afiles awhich ainfo npm_info npm_search litellm_test opentest \
-        ollama_models ollama_pull ollama_show ollama_run ollama_prompt; do
+        ollama_models ollama_pull ollama_show ollama_run ollama_prompt py_latest; do
         for flag in -h --help; do
             cmds="$cmds $fn $flag >/dev/null || { echo FAIL:$fn:$flag; exit 1; };"
         done
@@ -61,6 +61,15 @@ _run_all() {
     assert_output --partial "appa_remove"
     assert_output --partial "ollama-rm"
     assert_output --partial "uninstall-py"
+}
+
+@test "py_latest asks for the latest of every minor >= 3.11" {
+    printf '#!/bin/sh\ncase "$1" in install) printf "  3.9.1\\n  3.11.0\\n  3.16.0\\n  3.16-dev\\n  3.16.0t\\n" ;; latest) echo "got $3" ;; esac\n' >"$STUB_DIR/pyenv"
+    run_in_bash "export PATH='$STUB_DIR':\"\$PATH\"; py_latest"
+    assert_success
+    assert_output --partial "got 3.11"
+    assert_output --partial "got 3.16"
+    refute_output --partial "got 3.9"
 }
 
 @test "stubs catch an unguarded call (sanity)" {

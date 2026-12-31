@@ -7,7 +7,7 @@ _py_help_summary() {
     ux_info "Usage: py-help [section|--list|--all]"
     ux_bullet "sections"
     ux_bullet_sub "commands: cv | av | ev | rv | dv"
-    ux_bullet_sub "setup: install-py | uninstall-py"
+    ux_bullet_sub "setup: install-py | uninstall-py | py-latest"
     ux_bullet_sub "details: py-help <section>  (example: py-help commands)"
 }
 
@@ -28,6 +28,7 @@ _py_help_rows_commands() {
 _py_help_rows_setup() {
     ux_table_row "install-py [version...]" "Install Script" "Install default or specific Python versions"
     ux_table_row "uninstall-py <version>" "pyenv uninstall" "Remove a specific Python version"
+    ux_table_row "py-latest" "pyenv latest -k" "Latest installable version per minor (3.11+)"
 }
 
 _py_help_render_section() {
