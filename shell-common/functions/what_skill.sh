@@ -70,7 +70,8 @@ _what_skill_rows() {
     _ws_local=$(_what_skill_local_tsv)
     {
         for _ws_file in "$_ws_local" "$1"/data/what_skill.tsv; do
-            [ ! -r "$_ws_file" ] || awk 1 "$_ws_file"
+            # Three fields only: the fourth belongs to the installed rows.
+            [ ! -r "$_ws_file" ] || awk -F '\t' -v OFS='\t' '{ print $1, $2, $3 }' "$_ws_file"
         done
         _what_skill_installed
     } | awk -F '\t' '

@@ -38,7 +38,7 @@ _what_skill_help_rows_search() {
 
 _what_skill_help_rows_list() {
     ux_table_row "what-skill --list" "Overview" "One line per plugin with its number of skills; same as what-skill list"
-    ux_table_row "what-skill <plugin> --list" "Detail" "Every skill of the plugin with description and link; also --list <plugin> and list <plugin>"
+    ux_table_row "what-skill <plugin> --list" "Detail" "Its skills with description and link; also --list <plugin> and list <plugin>. A name that two plugins share counts once, under its first source"
     ux_table_row "<plugin>" "Glob / substring" "The repo name, with or without -skills; gh lists every gh-* plugin"
     ux_table_row "(no plugin)" "Group" "Skills whose rows name no plugin repo, listed last"
     ux_table_row "exit code" "0 / 1" "1 when no plugin matches or there is no skill at all"
