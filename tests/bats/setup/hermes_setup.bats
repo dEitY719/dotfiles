@@ -404,6 +404,21 @@ SSL_CERT_FILE=${HOME}/proxy.crt"
 SSL_CERT_FILE=${HOME}/proxy.crt" "HERMES_CORP_CA_CERT=${HOME}/hermes.crt"
     assert_success
     assert_output "${HOME}/hermes.crt"
+    assert grep -q "imported ${HOME}/hermes.crt" "${HOME}/out"
+}
+
+@test "#2711: a bundle that still reaches certutil is a warning, not a success" {
+    printf -- '-----BEGIN CERTIFICATE-----\n-----BEGIN CERTIFICATE-----\n' > "${HOME}/ca-bundle.crt"
+    local ssl
+    for ssl in "" "${HOME}/ca-bundle.crt"; do
+        run _imported_ca "CA_CERT=${HOME}/ca-bundle.crt
+SSL_CERT_FILE=$ssl"
+        assert_success
+        assert_output "${HOME}/ca-bundle.crt"
+        run cat "${HOME}/out"
+        assert_output --partial "holds several certificates"
+        refute_output --partial "imported ${HOME}/ca-bundle.crt"
+    done
 }
 
 @test "install: lines appended through rc symlinks are reverted, with a warning" {

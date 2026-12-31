@@ -386,7 +386,13 @@ _hermes_import_ca() {
 
 	# -A on an existing nickname replaces it, so re-running is idempotent.
 	if certutil -d "sql:${HOME}/.pki/nssdb" -A -t "C,," -n "corp-root-ca" -i "${cert_path}" >/dev/null 2>&1; then
-		ux_success "imported ${cert_path} into ~/.pki/nssdb as 'corp-root-ca'"
+		# certutil may take only the first certificate of a bundle (#2711).
+		if [ "$(grep -c 'BEGIN CERTIFICATE' "${cert_path}")" -gt 1 ]; then
+			ux_warning "${cert_path} holds several certificates — 'corp-root-ca' may not be the proxy CA"
+			ux_bullet "Point SSL_CERT_FILE in shell-common/env/security.local.sh, or HERMES_CORP_CA_CERT, at the proxy CA alone"
+		else
+			ux_success "imported ${cert_path} into ~/.pki/nssdb as 'corp-root-ca'"
+		fi
 		ux_bullet "Verify: certutil -d sql:\$HOME/.pki/nssdb -L"
 		ux_bullet "snap Chromium keeps a separate DB — see: hermes-help pitfalls"
 	else
