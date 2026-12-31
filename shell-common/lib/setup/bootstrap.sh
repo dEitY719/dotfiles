@@ -68,7 +68,7 @@ _setup_ca_cert_path() {
             unset SSL_CERT_FILE
             . "$1" >/dev/null 2>&1
             case "${CA_CERT:-}" in
-            */ca-certificates.crt | */ca-bundle.crt) CA_CERT="${SSL_CERT_FILE:-$CA_CERT}" ;;
+            */ca-certificates.crt | */ca-bundle.crt | */tls-ca-bundle.pem) CA_CERT="${SSL_CERT_FILE:-$CA_CERT}" ;;
             esac
             printf "%s" "${CA_CERT:-}"' _ "$security_local" 2>/dev/null)
     fi
