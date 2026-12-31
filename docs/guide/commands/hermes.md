@@ -122,7 +122,7 @@
 - 원인: Python 3.13+ 가 AKI 없는 프록시 CA 인증서를 거부 (VERIFY_X509_STRICT)
 - 해결: ./hermes/setup.sh Part 6 이 sitecustomize.py 를 ~/.hermes/tools/python-*/lib 에 설치. Python 버전이 바뀌면 재실행
 - setup.sh Part 5 가 대신 해준다 — HERMES_CORP_CA_CERT 지정 시 (미지정이면 sudo 프롬프트 없이 완전 스킵)
-- HERMES_CORP_CA_CERT 미지정이면 shell-common/env/security.local.sh 의 $CA_CERT 를 폴백으로 쓴다 ($CA_CERT 가 시스템 번들이면 같은 파일의 $SSL_CERT_FILE)
+- HERMES_CORP_CA_CERT 미지정이면 shell-common/env/security.local.sh 의 $CA_CERT 를 폴백으로 쓴다
 **5. 사내 GHES 에서 hermes skills install 이 차단/SSL 실패**
 
 - 해결: hermes-skill-install <url> -y — URL 호스트가 $DOTFILES_GHES_HOST (internal.local.sh) 면 그 1회 호출에만 env 주입
