@@ -2,7 +2,7 @@
 
 - **Purpose**: [Hermes Agent](https://github.com/NousResearch/hermes-agent) 설치·설정을 이 저장소로 재현
 - **Scope**: 설치 + config SSOT + 커스텀 OpenAI-compatible 엔드포인트 연동. 에이전트 기능 자체는 upstream 소관
-- **Structure**: `setup.sh` · `sitecustomize.py` · `config.yaml` (SSOT) · `llm_endpoint.local.example` (템플릿)
+- **Structure**: `setup.sh` · `bootstrap_tls.sh` (수동) · `sitecustomize.py` · `config.yaml` (SSOT) · `llm_endpoint.local.example` (템플릿)
 - **Dependencies**: `shell-common/tools/ux_lib` · (옵션) `npm`, `certutil`(libnss3-tools)
 - **대칭 모듈**: `herdr/` — 동일한 hard-fail/soft-fail 구조
 
@@ -11,7 +11,8 @@
 - **Setup**: `./hermes/setup.sh` (루트 `./setup-extras.sh` 가 호출, 멱등)
 - **Help**: `hermes-help` / `hermes-help pitfalls` / `hermes-help --all`
 - **Verify**: `hermes --version` · `hermes doctor` (alias `hermes-doctor`)
-- **Syntax**: `bash -n hermes/setup.sh`
+- **TLS 가로채기 PC 최초 설치**: `install-py 3.14.11` → `./hermes/bootstrap_tls.sh` (수동 전용, #2723 — 상세 `hermes-help pitfalls` 6번)
+- **Syntax**: `bash -n hermes/setup.sh hermes/bootstrap_tls.sh`
 
 # setup.sh 6단계
 
@@ -61,7 +62,7 @@ hermes 자신이 그 파일을 다시 쓰기 때문이다(OAuth 설정, 모델 �
 Part 3 의 `hermes config set` 은 이미 실파일에 쓰므로 별도 detach 단계가 없다.
 심링크로 되돌아가지 않도록 `symlinks.conf` 에도 hermes 항목을 두지 않는다.
 
-# 4가지 함정 (`hermes-help pitfalls` 가 SSOT — 상세는 거기)
+# 함정 (`hermes-help pitfalls` 가 SSOT — 상세는 거기)
 
 1. **커스텀 `base_url` 의 API 키는 `.env` 가 아니라 config** — `OPENAI_API_KEY` host-gate 로 조용히 401. `hermes config set model.api_key`.
 2. **`agent-browser` 는 workspace 전체 설치 불필요** — `npm install --workspaces=false` (기본값).

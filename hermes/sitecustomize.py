@@ -8,7 +8,8 @@ re-signs every site with such a CA makes each stdlib urlopen() fail with
 Chain-of-trust verification stays on (the corporate CA still comes from
 SSL_CERT_FILE); only the extra RFC 5280 strictness is dropped.
 Installed into Hermes' pinned Python (~/.hermes/tools) by hermes/setup.sh Part 6 —
-never into the system Python.
+never into the system Python. hermes/bootstrap_tls.sh also puts it into a pyenv
+Python, only while it runs.
 """
 
 import ssl

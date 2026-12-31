@@ -17,7 +17,7 @@
     - install: hermes-status | hermes-install | hermes-update | hermes-uninstall | ./hermes/setup.sh
     - config: llm_endpoint.local.sh | hermes config set | 1회 복사 SSOT
     - update: hermes update | 사내 TLS 프록시 UV_SYSTEM_CERTS | sitecustomize 재설치
-    - pitfalls: api_key 위치 | agent-browser workspace | TLS 인터셉션 CA | Python 3.13 AKI | 사내 GHES 스킬 설치
+    - pitfalls: api_key 위치 | agent-browser workspace | TLS 인터셉션 CA | Python 3.13 AKI | 사내 GHES 스킬 설치 | 최초 설치 AKI 실패
     - browser: agent-browser 설치 옵션
     - example | related
     - details: hermes-help <section>  (example: hermes-help pitfalls)
@@ -133,6 +133,13 @@
 - 한계: 래퍼는 skills install 만 감싼다 — 같은 출처의 skills update/check 는 수동 등가 env 를 붙여 실행
 - 한계: SSRF 우회는 그 호출 전체(리다이렉트 포함)에 적용 — 신뢰하는 GHES URL 에만 쓸 것
 - hermes plugins install 은 git clone 경로라 영향 없음
+**6. 최초 설치가 Missing Authority Key Identifier 로 실패**
+
+- 원인: 4번과 같지만 Hermes 고정 Python 을 아직 받지 못해 Part 6 이 패치할 대상이 없다 — CA 설정 문제가 아니다
+- 1) install-py 3.14.11 — sudo 필요, pyenv global 도 3.14.11 로 바뀐다
+- 2) ./hermes/bootstrap_tls.sh — 고정 Python 을 먼저 받아 패치한 뒤 ./hermes/setup.sh 실행. pyenv Python 의 sitecustomize.py 는 끝나면 원복
+- uv 관리형 Python 3.14 가 있으면 설치기가 그쪽을 먼저 쓰므로 중단하고 제거 명령(uv python uninstall 3.14)을 안내한다
+- 한계: chromium 다운로드의 Hostname mismatch 실패는 해결하지 않는다
 
 ### browser
 
