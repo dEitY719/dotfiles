@@ -506,7 +506,7 @@ my unstaged edit" ]
 
 # The state after a failed first install: pyenv 3.14.11 and the hermes checkout
 # exist, the pinned Python does not. The stub python and installer append what
-# they see to ~/steps. $1: extra shell code for the stub python.
+# they see to ~/steps. $1/$2: extra shell code for the stub python/installer.
 _bootstrap_stubs() {
     unset UV_PYTHON_INSTALL_DIR PYENV_ROOT # a real one would escape $HOME
     export SSL_CERT_FILE=/dev/null # Part 6 runs only with a CA configured
@@ -527,7 +527,10 @@ STUB
     _part2_stubs "cmp -s '${HERMES_SITE_SRC}' '${PINNED_SITE}' && pinned=yes || pinned=no
 cmp -s '${HERMES_SITE_SRC}' '${PY_SITE}' && patched=yes || patched=no
 echo \"installer python=\$(command -v python) pinned=\$pinned patched=\$patched\" >> '${HOME}/steps'
-rm -f '${PINNED_SITE}'"
+rm -f '${PINNED_SITE}'
+${2:-}
+mkdir -p '${HOME}/.hermes/hermes-agent/.hermes/bin'
+install -m 755 /dev/null '${HOME}/.hermes/hermes-agent/.hermes/bin/hermes'"
 }
 
 @test "#2723 AC-1: bootstrap patches pyenv, gets the pinned Python, patches it, then runs setup.sh" {
@@ -537,7 +540,7 @@ rm -f '${PINNED_SITE}'"
     run cat "${HOME}/steps"
     assert_output "python -m pm.cli install python cwd=hermes-agent patched=yes
 installer python=${PY_ROOT}/bin/python pinned=yes patched=yes"
-    # setup.sh Part 6 put it back after the installer dropped it.
+    # Put back after the installer dropped it.
     cmp "${HERMES_SITE_SRC}" "${PINNED_SITE}"
     [ ! -e "${PY_SITE}" ]
 }
@@ -620,4 +623,12 @@ done; sleep 1'
     run bash "${HERMES_BOOTSTRAP}"
     assert_success
     cmp "${HERMES_SITE_SRC}" "${PINNED_SITE}"
+}
+
+@test "#2723: bootstrap fails when setup.sh could not install hermes" {
+    _bootstrap_stubs ":" "exit 1"
+    run bash "${HERMES_BOOTSTRAP}"
+    assert_failure 1
+    assert_output --partial "Hermes was not installed"
+    [ ! -e "${PY_SITE}" ]
 }
