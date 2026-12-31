@@ -14,9 +14,10 @@
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${_SCRIPT_DIR%/hermes}/shell-common/tools/ux_lib/ux_lib.sh"
 
-# shortcut: fixed to the 3.14 minor of Hermes' pm/lock.json, bump both values when that minor changes.
+# shortcut: fixed to the 3.14 minor of Hermes' pm/lock.json, bump when that minor changes
+# (setup.sh, hermes_help.sh and AGENTS.md name the version too).
 PY_VERSION="3.14.11"
-PY_MINOR="3.14"
+PY_MINOR="${PY_VERSION%.*}"
 PY_ROOT="${PYENV_ROOT:-${HOME}/.pyenv}/versions/${PY_VERSION}"
 HERMES_CLONE="${HOME}/.hermes/hermes-agent"
 UV_PYTHON_DIR="${UV_PYTHON_INSTALL_DIR:-${XDG_DATA_HOME:-${HOME}/.local/share}/uv/python}"
