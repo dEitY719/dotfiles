@@ -34,7 +34,7 @@
 ### list
 
 - **what-skill --list** — Overview — One line per plugin with its number of skills; same as what-skill list
-- **what-skill <plugin> --list** — Detail — Every skill of the plugin with description and link; also --list <plugin> and list <plugin>
+- **what-skill <plugin> --list** — Detail — Its skills with description and link; also --list <plugin> and list <plugin>. A name that two plugins share counts once, under its first source
 - **<plugin>** — Glob / substring — The repo name, with or without -skills; gh lists every gh-* plugin
 - **(no plugin)** — Group — Skills whose rows name no plugin repo, listed last
 - **exit code** — 0 / 1 — 1 when no plugin matches or there is no skill at all

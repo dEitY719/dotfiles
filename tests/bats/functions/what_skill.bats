@@ -307,6 +307,15 @@ _check_detail() {
     done
 }
 
+@test "a stray fourth TSV column is not taken for a plugin" {
+    _list_fixture
+    printf 'orphan\tTracked\t\tbogus\n' >"$TRACKED"
+    in_bash "export WORKSPACE_ROOT='$HOME/none'; what_skill --list"
+    assert_success
+    assert_equal "${#lines[@]}" 1
+    assert_line --regexp ' \(no plugin\): 1 skill$'
+}
+
 @test "list refuses extra arguments and unknown options" {
     in_bash "what_skill --list a b"
     assert_failure 1
