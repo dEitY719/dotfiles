@@ -259,7 +259,7 @@ _gb_delete_remote_single() {
         emulate -L sh
     fi
 
-    local target="$1" assume_yes=0 remote branch stripped ls_rc=0
+    local target="$1" assume_yes=0 remote branch stripped
     shift
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -295,11 +295,11 @@ _gb_delete_remote_single() {
     # nothing, so it takes the normal path and keeps the ref.
     # Ask every push URL: that is where `push --delete` writes, while
     # ls-remote by remote name reads the fetch URL.
-    local url absent=1
+    local url ls_rc absent=1
     while IFS= read -r url; do
         ls_rc=0
         git ls-remote --exit-code --heads "$url" "refs/heads/$branch" </dev/null >/dev/null 2>&1 || ls_rc=$?
-        [ "$ls_rc" -eq 2 ] || absent=0
+        [ "$ls_rc" -eq 2 ] || { absent=0; break; }
     done <<EOF
 $(git remote get-url --push --all "$remote")
 EOF
