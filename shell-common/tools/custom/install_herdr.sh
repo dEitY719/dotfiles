@@ -6,9 +6,9 @@
 # internal: herdr.dev is blocked by the corporate proxy, so download the GitHub
 #   release binary directly (Linux x86_64 only). Pin with HERDR_VERSION=v0.9.0.
 #
-# The config symlink is symlinks.conf's (./setup.sh `symlinks` step); plugins
-# and external tools (lazygit/glow/delta/bat) are herdr/setup.sh's job — this
-# script installs the binary only.
+# The config symlink is symlinks.conf's (./setup.sh `symlinks` step). After the
+# binary this runs herdr/setup.sh (plugins, lazygit/glow/delta/bat) and
+# claude/setup.sh (Claude state hook), so setup need not be re-run (#2728).
 #
 # Usage: install-herdr [--force]
 
@@ -67,8 +67,23 @@ install_herdr_via_release() {
     return "$rc"
 }
 
+# Also on an already installed herdr: both scripts are idempotent, so this
+# repairs an interrupted install. claude/setup.sh as a whole, not the hook alone:
+# it copies the settings.json SSOT over herdr's edit afterwards.
+herdr_run_followups() {
+    local root script
+    . "${SHELL_COMMON}/lib/dotfiles_root.sh"
+    root=$(_resolve_dotfiles_root_canonical "$DOTFILES_ROOT") # main worktree (#589)
+    for script in herdr/setup.sh claude/setup.sh; do
+        # Both look herdr up on PATH, which may not have ~/.local/bin yet.
+        if ! SHELL_COMMON="$root/shell-common" PATH="${HERDR_BIN%/*}:$PATH" bash "$root/$script"; then
+            ux_warning "$script failed; herdr itself is installed. Retry: herdr-install"
+        fi
+    done
+}
+
 install_herdr_help() {
-    ux_usage "herdr-install" "[--force]" "Install the herdr binary into ~/.local/bin"
+    ux_usage "herdr-install" "[--force]" "Install the herdr binary into ~/.local/bin, then its plugins, external tools and Claude hook"
     ux_bullet "--force: reinstall/upgrade even if herdr is already installed"
     ux_bullet "HERDR_VERSION=v0.9.0 pins the release (internal mode)"
 }
@@ -84,6 +99,7 @@ main() {
     if [ "${1:-}" != "--force" ] && version=$(verify_installed_binary "$HERDR_BIN" 2>&1); then
         ux_success "herdr already installed: $version"
         ux_info "Reinstall/upgrade: herdr-install --force"
+        herdr_run_followups
         return 0
     fi
 
@@ -104,9 +120,8 @@ main() {
     fi
 
     ux_success "herdr installed: $HERDR_BIN"
-    ux_section "Next"
-    ux_bullet "Plugins + external tools: bash ${DOTFILES_ROOT}/herdr/setup.sh"
-    ux_bullet "Help: herdr-help"
+    herdr_run_followups
+    ux_info "Help: herdr-help"
 }
 
 # Direct-exec guard: run main() only if script is executed directly, not sourced

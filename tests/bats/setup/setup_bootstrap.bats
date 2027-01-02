@@ -1111,3 +1111,22 @@ global-packages ("
     assert_success
     assert_output --partial "obsidian-detail"
 }
+
+@test "#2728 AC-1, AC-2: a missing herdr shows herdr-install on its line without a warning, an installed one shows nothing" {
+    local f
+    for f in setup.sh config.toml plugins.conf tools.conf; do cp "$_REAL/herdr/$f" "$ROOT/herdr/$f"; done
+    ln -s "$(PATH=/usr/bin:/bin command -v awk)" "$BIN/awk"
+    mkdir -p "$HOME/.config/herdr"
+    ln -s "$ROOT/herdr/config.toml" "$HOME/.config/herdr/config.toml"
+    export HERDR_SKIP_TOOLS=1
+    _run_extras
+    assert_success
+    assert_output --regexp "✅ herdr \([0-9.]+s\) — herdr 바이너리 없음 — herdr-install 실행"
+    assert_output --partial "모두 정상"
+    _tool herdr
+    _run_extras
+    assert_success
+    assert_output --regexp "✅ herdr \([0-9.]+s\)"
+    refute_output --partial "herdr-install"
+    assert_output --partial "모두 정상"
+}

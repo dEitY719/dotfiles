@@ -94,6 +94,7 @@ _step_digest() {
             -e 's/^.*\(WSL 에서 cmd\.exe 를 실행할 수 없습니다\).*$/\1 — 건너뜁니다/p' "$STEP_OUT")
         ;;
     avatar-watched-repos) STEP_DIGEST=$(sed -n 's/^.*not on this PC (skipped): /이 PC 에 없는 저장소: /p' "$STEP_OUT") ;;
+    herdr) STEP_DIGEST=$(sed -n 's/^.*herdr not on PATH.*$/herdr 바이너리 없음 — herdr-install 실행/p' "$STEP_OUT") ;; # #2728
     hermes)
         STEP_DIGEST=$(sed -n 's/^.*\(Hermes initial setup is not done.*\)$/\1/p' "$STEP_OUT")
         STEP_DETAIL=$(sed -n 's/^.*\(It offers to import Claude Code settings.*\)$/\1/p' "$STEP_OUT")
