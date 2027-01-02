@@ -155,19 +155,27 @@ EOF
         ux_info "Destination     : $dest"
     }
 
-    local any_copied=0
+    local any_copied=0 failed=0
     for arg in "$@"; do
         local pattern="$src/$arg"
-        mapfile -t matches < <(compgen -G "$pattern")
+        # An existing name such as "report[1].pdf" is a file, not a glob.
+        if [ -e "$pattern" ]; then
+            matches=("$pattern")
+        else
+            mapfile -t matches < <(compgen -G "$pattern")
+        fi
         if [ "${#matches[@]}" -eq 0 ]; then
             ux_warning "No match: $pattern"
+            failed=1
             continue
         fi
         for m in "${matches[@]}"; do
             if ((dryrun)); then
                 echo cp "${cp_opts[@]}" -- "$m" "$dest/"
+            elif cp "${cp_opts[@]}" -- "$m" "$dest/"; then
+                any_copied=1
             else
-                cp "${cp_opts[@]}" -- "$m" "$dest/" && any_copied=1
+                failed=1
             fi
         done
     done
@@ -175,6 +183,7 @@ EOF
     if ((dryrun)); then
         ux_info "[dry-run] No files were actually copied"
     elif ((any_copied)); then
+        if ((failed)); then return 1; fi
         if ((verbose)); then ux_success "Done"; fi
     else
         ux_warning "Nothing copied"

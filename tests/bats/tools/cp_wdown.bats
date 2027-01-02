@@ -61,6 +61,19 @@ _copies_report() {
     cmp "$HOME/win/report.pdf" "$HOME/downloads/report.pdf"
 }
 
+@test "cp_wdown: one missing file among several copies the rest and exits 1" {
+    run bash "$SHELL_COMMON/tools/custom/cp_wdown.sh" -s "$HOME/win" report.pdf absent.pdf
+    assert_failure
+    cmp "$HOME/win/report.pdf" "$HOME/downloads/report.pdf"
+}
+
+@test "cp_wdown: file name with brackets is matched literally" {
+    echo data >"$HOME/win/report[1].pdf"
+    run bash "$SHELL_COMMON/tools/custom/cp_wdown.sh" -s "$HOME/win" 'report[1].pdf'
+    assert_success
+    cmp "$HOME/win/report[1].pdf" "$HOME/downloads/report[1].pdf"
+}
+
 @test "cp_wdown: cmd.exe, ASCII user name" {
     _cmd kim
     _copies_report
