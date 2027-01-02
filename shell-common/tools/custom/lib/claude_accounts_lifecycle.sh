@@ -92,7 +92,7 @@ _claude_link_lib() {
 # 실파일로 전환한 것과 같은 원리를 다중 계정 모드에도 적용:
 #   - 기존 symlink (canonical / worktree-tainted 불문) 는 제거 후 SSOT 복사
 #   - 기존 실파일의 개인 `model` 키는 SSOT 복사 뒤에도 그대로 유지
-#     (jq 없으면 경고 후 SSOT 가 덮어씀)
+#     (jq 없으면 합칠 수 없으므로 기존 파일을 그대로 두고 경고, #2736)
 #   - 예전 setup 이 settings.local.json 으로 옮긴 `model` 은 settings.json 으로 1회
 #     되돌린다 — Claude Code 는 계정 dir 의 settings.local.json 을 읽지 않는다 (#2493)
 #     (settings.local.json 이 symlink 면 옮기지 않는다 — 링크 너머 파일은 고치지 않음)
@@ -146,7 +146,8 @@ _claude_ensure_settings_copy() {
     fi
 
     if [ -f "$_cesc_cur" ] && ! cmp -s "$_cesc_src" "$_cesc_cur" && ! command -v jq >/dev/null 2>&1; then
-        ux_warning "  jq 없음 — $_cesc_tgt 의 로컬 변경(model 등)은 SSOT 로 덮어씀"
+        ux_warning "  jq 없음 — $_cesc_tgt 갱신 건너뜀 (로컬 변경 보존), jq 설치 후 ./setup.sh 재실행"
+        return 0
     fi
 
     # 로컬 전용 enabledPlugins 보존 (#1070) — `claude plugin install/enable`
