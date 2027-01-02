@@ -111,6 +111,7 @@
 - **claude 스텝 건너뜀 (#2657)**: `~/.claude/` 에 이관하지 않은 데이터가 있으면
   `claude/setup.sh` 는 설정을 적용하지 않고 끝난다. 루트 `setup.sh` 는 요약 뒤에
   "Claude 설정 미적용"과 `claude-accounts migrate`, `./setup.sh` 재실행을 출력한다.
+  `herdr-install` 도 `claude/setup.sh` 를 부르며 같은 코드(`CLAUDE_SETUP_SKIP_RC`)로 건너뜀을 경고한다(#2728).
 - **git 스텝의 SSH 키 (#2681)**: 새 키를 만든 실행에서만 git 줄에 키 경로를 붙이고, 복원과
   등록 방법은 "다음 할 일" 에 출력한다(#2701). setup 은 ssh-agent 를 시작하지 않는다 — 이미 실행 중인 agent 가 있을 때만
   키를 등록하고, 실패하면 경고로 표시한다.
