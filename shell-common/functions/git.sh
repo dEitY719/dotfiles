@@ -259,7 +259,7 @@ _gb_delete_remote_single() {
         emulate -L sh
     fi
 
-    local target="$1" assume_yes=0 remote branch stripped
+    local target="$1" assume_yes=0 remote branch stripped ls_rc=0
     shift
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -282,12 +282,26 @@ _gb_delete_remote_single() {
 
     # Same protected-branch policy as `_gb_clean_remote` — never let this
     # single-target path delete main/master (#1781 PR #1782 review, agy FOLLOW-UP).
+    # HEAD is the remote's symbolic ref, not a branch.
     case "$branch" in
-        main | master)
+        main | master | HEAD)
             ux_error "Refusing to delete protected branch '$remote/$branch'"
             return 1
             ;;
     esac
+
+    # Exit 2 = the server answered and has no such branch: only the local
+    # tracking ref is stale (#2730). Any other failure (network, auth) proves
+    # nothing, so it takes the normal path and keeps the ref.
+    git ls-remote --exit-code --heads "$remote" "refs/heads/$branch" >/dev/null 2>&1 || ls_rc=$?
+    if [ "$ls_rc" -eq 2 ]; then
+        if git branch -dr "$remote/$branch"; then
+            ux_success "'$branch' was already deleted on '$remote' — removed the stale tracking ref."
+            return 0
+        fi
+        ux_error "No branch '$branch' on remote '$remote'"
+        return 1
+    fi
 
     if [ "$assume_yes" -ne 1 ]; then
         if ! ux_confirm "Permanently delete '$remote/$branch' from '$remote'?"; then
