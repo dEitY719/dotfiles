@@ -3,7 +3,7 @@
 # claude/setup.sh: Claude Code environment setup
 #
 # PURPOSE: Set up Claude Code configuration with symbolic links
-# WHEN TO RUN: Via ./setup.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup.sh or herdr-install (do NOT run manually)
 #
 # SPECIAL INITIALIZATION (why this file is REQUIRED):
 #   Provisions every Claude config dir (multi-account ~/.claude-<acct>, or

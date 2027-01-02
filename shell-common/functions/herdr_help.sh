@@ -72,7 +72,9 @@ _herdr_help_rows_plugin() {
     ux_bullet "현재 설치 상태는 ${UX_BOLD}herdr plugin list${UX_RESET} 가 SSOT — 위 표는 기본 구성"
 
     ux_section "신규 PC 부트스트랩"
-    ux_bullet "${UX_BOLD}./setup.sh${UX_RESET} 가 config 심링크, 그다음 ${UX_BOLD}./setup-extras.sh${UX_RESET} 가 플러그인 + 외부 바이너리를 설치 (둘 다 멱등)"
+    ux_bullet "순서: ${UX_BOLD}./setup.sh${UX_RESET} -> ${UX_BOLD}./setup-extras.sh${UX_RESET} -> ${UX_BOLD}herdr-install${UX_RESET} (모두 멱등, 앞 스크립트는 다시 실행하지 않는다)"
+    ux_bullet "./setup.sh 는 config 심링크, ./setup-extras.sh 는 외부 바이너리 설치 — herdr 바이너리는 자동으로 설치하지 않는다"
+    ux_bullet "herdr-install 은 herdr 바이너리를 설치한 뒤 플러그인 + 외부 바이너리와 Claude 상태 훅까지 설정"
     ux_bullet "플러그인 herdr/plugins.conf · 외부 바이너리 herdr/tools.conf (lazygit · glow · delta · bat)"
     ux_bullet "외부 바이너리는 ${UX_BOLD}gh${UX_RESET} 설치 + ${UX_BOLD}gh auth login${UX_RESET} 필요 — 익명 GitHub API 는 IP 당 60회/시간이라 공용 사내 IP 에서 먼저 소진된다"
     ux_bullet "외부 바이너리 릴리스 자산은 Linux x86_64 로 고정 — 다른 플랫폼은 설치 안내만 하고 건너뛴다"
@@ -124,7 +126,7 @@ _herdr_help_rows_related() {
 }
 
 _herdr_help_rows_install() {
-    ux_bullet "herdr-install              # 모드에 맞게 설치 (기존 install-herdr 호환)"
+    ux_bullet "herdr-install              # 모드에 맞게 설치 + 플러그인, Claude 훅 설정 (기존 install-herdr 호환)"
     ux_bullet "herdr-update               # 사내 릴리스 갱신, 사외 내장 업데이트"
     ux_bullet "herdr-uninstall            # 바이너리와 백업 제거, 설정과 플러그인은 유지"
     ux_bullet "사내 릴리스는 Linux x86_64 전용; 다른 플랫폼은 brew/mise 사용"

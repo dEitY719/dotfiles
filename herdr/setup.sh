@@ -4,7 +4,7 @@
 # PURPOSE: Make a fresh machine's herdr match this repo — install the plugins
 #          whose actions the tracked config binds keys to, and the external
 #          binaries those bindings shell out to.
-# WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
+# WHEN TO RUN: Via ./setup-extras.sh or herdr-install (do NOT run manually)
 # SSOT: The ~/.config/herdr/config.toml link is a row in
 #       shell-common/config/symlinks.conf, made by ./setup.sh's `symlinks`
 #       step, which runs before this one (#2139).
@@ -76,7 +76,7 @@ _herdr_install_plugins() {
 
 	if ! command -v herdr >/dev/null 2>&1; then
 		ux_info "herdr not on PATH — plugin bootstrap skipped"
-		ux_bullet "Install herdr first: herdr-help install"
+		ux_bullet "Install: herdr-install (also runs this script and installs the Claude hook)"
 		return 0
 	fi
 

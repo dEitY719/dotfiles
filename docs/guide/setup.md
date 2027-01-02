@@ -78,7 +78,7 @@ internal/external PC 에서는 안내(요약에 표시하고 계속)다.
 ./setup-extras.sh
 ```
 
-- **harness**: herdr, hermes, agy, 그리고 Codex, OpenCode, Gemini, agy, Hermes 의 스킬 링크(`skills-ssot`)
+- **harness**: herdr 플러그인과 보조 도구(herdr 바이너리는 이어서 `herdr-install` 로 설치), hermes, agy, 그리고 Codex, OpenCode, Gemini, agy, Hermes 의 스킬 링크(`skills-ssot`)
 - **편의 도구**: obsidian, VS Code 확장과 설정, global-packages(uv), apt-packages, mcporter,
   windows(WSL), avatar-watched-repos
 
