@@ -660,6 +660,41 @@ _assert_push_url_branch_deleted() {
     _assert_push_url_branch_deleted run_in_zsh
 }
 
+_assert_fetch_side_ref_kept() {
+    "$1" "$_STALE_REF_SETUP"'
+        git init -q -b main --bare "$tmp/fork.git"
+        git remote set-url --push origin "$tmp/fork.git"
+        git_branch -D origin/wt/live -y
+        gb_rc=$?
+        git rev-parse --verify --quiet refs/remotes/origin/wt/live >/dev/null && echo REF-KEPT
+        exit "$gb_rc"
+    '
+    assert_failure
+    refute_output --partial "already deleted"
+    assert_output --partial "REF-KEPT"
+}
+
+@test "bash: gb -D <remote>/<branch> keeps the ref of a branch still live on the fetch URL" {
+    _assert_fetch_side_ref_kept run_in_bash
+}
+
+@test "zsh: gb -D <remote>/<branch> keeps the ref of a branch still live on the fetch URL" {
+    _assert_fetch_side_ref_kept run_in_zsh
+}
+
+@test "bash: gb -D <remote>/<branch> checks every push URL, not only the first" {
+    run_in_bash "$_STALE_REF_SETUP"'
+        git init -q -b main --bare "$tmp/fork.git"
+        git push -q "$tmp/fork.git" HEAD:wt/gone
+        git remote set-url --add --push origin "$tmp/remote.git"
+        git remote set-url --add --push origin "$tmp/fork.git"
+        echo n | git_branch -D origin/wt/gone
+    '
+    assert_success
+    assert_output --partial "Permanently delete"
+    refute_output --partial "already deleted"
+}
+
 @test "bash: gb -D <remote>/HEAD refuses instead of pruning the symbolic ref" {
     run_in_bash "$_STALE_REF_SETUP"'
         git remote set-head origin main

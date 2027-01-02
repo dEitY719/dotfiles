@@ -241,7 +241,7 @@ _gb_help() {
     ux_bullet_sub "gb -D local                              delete local branches (keeps: main + current + keywords)"
     ux_bullet_sub "gb -D <branch>...                        delete the named local branch(es) — keyword protection does not apply to explicit names"
     ux_bullet_sub "gb -D remote [-y] [--all] [<remote>]     delete YOUR OWN branches on the remote SERVER (default: origin, e.g. origin, upstream, keeps: main/master; others' branches are listed but skipped unless --all)"
-    ux_bullet_sub "gb -D [remotes/]<remote>/<branch> [-y]    delete ONE branch on that remote server (as printed by 'gb -a', keeps: main/master); falls back to local 'git branch -D' when the remote segment isn't a real remote or a local branch of that literal name exists"
+    ux_bullet_sub "gb -D [remotes/]<remote>/<branch> [-y]    delete ONE branch on that remote server (as printed by 'gb -a', keeps: main/master/HEAD); if the server already dropped it, only the stale tracking ref is removed, without a prompt; falls back to local 'git branch -D' when the remote segment isn't a real remote or a local branch of that literal name exists"
     ux_bullet_sub "gb [flags]                               passthrough to git --no-pager branch"
     ux_bullet "options"
     ux_bullet_sub "-y, --yes                 skip the confirmation prompt (remote deletion is permanent)"
@@ -293,14 +293,15 @@ _gb_delete_remote_single() {
     # Exit 2 = the server answered and has no such branch: only the local
     # tracking ref is stale (#2730). Any other failure (network, auth) proves
     # nothing, so it takes the normal path and keeps the ref.
-    # Ask every push URL: that is where `push --delete` writes, while
-    # ls-remote by remote name reads the fetch URL.
+    # Ask the fetch side (ls-remote by name), which the tracking ref mirrors,
+    # and every push URL, which is where `push --delete` writes.
     local url ls_rc absent=1
     while IFS= read -r url; do
         ls_rc=0
         git ls-remote --exit-code --heads "$url" "refs/heads/$branch" </dev/null >/dev/null 2>&1 || ls_rc=$?
         [ "$ls_rc" -eq 2 ] || { absent=0; break; }
     done <<EOF
+$remote
 $(git remote get-url --push --all "$remote")
 EOF
     if [ "$absent" -eq 1 ]; then
@@ -308,7 +309,7 @@ EOF
             ux_success "'$branch' was already deleted on '$remote' — removed the stale tracking ref."
             return 0
         fi
-        ux_error "No branch '$branch' on remote '$remote'"
+        ux_error "No branch '$branch' on remote '$remote' (no tracking ref removed)"
         return 1
     fi
 
