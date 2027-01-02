@@ -1598,11 +1598,18 @@ ADD_ARGS='7 --project o/3 --repo o/r'
     grep -q 'singleSelectOptionId: "opt1"' "$FAKE_GH_LOG"
 }
 
-@test "add-backlog: card already on the board -> skips without a second card" {
-    FAKE_ITEMS='[{"project":{"id":"PVT_1"}}]' _run_add_backlog "$ADD_ARGS"
+@test "add-backlog: card with a Status already on the board -> no write" {
+    FAKE_ITEMS='[{"project":{"id":"PVT_1"},"fieldValueByName":{"name":"Done"}}]' \
+        _run_add_backlog "$ADD_ARGS"
     assert_success
     assert_output --partial "already on o/3"
     ! grep -Eq '^(add|set)' "$FAKE_GH_LOG"
+}
+
+@test "add-backlog: card without a Status (failed earlier write) -> sets Backlog" {
+    FAKE_ITEMS='[{"project":{"id":"PVT_1"},"fieldValueByName":null}]' _run_add_backlog "$ADD_ARGS"
+    assert_success
+    grep -q '^set' "$FAKE_GH_LOG"
 }
 
 @test "add-backlog: a card that raced in with a Status keeps it" {

@@ -128,7 +128,8 @@ Project 보드와 일관된 운영 방식 확보가 목적.
 카드를 만들지 않는 GHES 가 있어, `project-board-sync.yml` 의
 `issues.opened` 스텝이 안전망으로 동작한다 (헬퍼 `_gh_project_add_backlog`).
 
-- 카드가 없으면 생성하고 `Backlog` 로 둔다. 이미 있으면 건드리지 않는다.
+- 카드가 없으면 생성하고 `Backlog` 로 둔다. Status 가 있는 카드는 건드리지 않는다.
+  Status 가 빈 카드는 `Backlog` 로 채운다 (쓰기 실패 후 re-run 으로 복구).
 - 이슈 카드만 대상이다. PR 카드는 생성하지 않는다.
 - 대상 보드는 repository Actions variables 로 지정한다. 하나라도 비어 있으면
   notice 1줄 후 성공 종료한다.

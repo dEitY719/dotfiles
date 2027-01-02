@@ -688,13 +688,14 @@ _gh_project_status_mutate() {
 }
 
 # Safety net for boards whose builtin "Auto-add to project" never fires (#2727):
-# put an Issue on one named board with Status=Backlog, unless it is already
-# there. Unlike _gh_project_status_sync this is NOT best-effort — a silent
-# skip would hide that the safety net is dead, so every failure returns 1.
+# put an Issue on one named board with Status=Backlog, unless its card already
+# has a Status (an empty one is filled, so a re-run repairs a failed write).
+# Unlike _gh_project_status_sync this is NOT best-effort — a silent skip would
+# hide that the safety net is dead, so every failure returns 1.
 #
 # Usage: _gh_project_add_backlog <issue-number> --project <owner>/<number> \
 #            [--repo <owner/repo>]
-# Returns: 0 — added, already on the board, or opted out. 1 — anything else.
+# Returns: 0 — added, already has a Status, or opted out. 1 — anything else.
 _gh_project_add_backlog() {
     [ -n "${ZSH_VERSION-}" ] && emulate -L sh
     local _num="${1-}" _project="" _repo_opt=""
@@ -730,7 +731,7 @@ _gh_project_add_backlog() {
     _owner="${_resolved%% *}"
     _repo="${_resolved#* }"
 
-    # Output: project.id|field.id|option.id|issue.id|("1" when already there).
+    # Output: project.id|field.id|option.id|issue.id|("1" when already has a Status).
     # gh's stderr is left on the log: it is the only clue to a 401 or a
     # missing project. shortcut: first 100 memberships only, paginate if an
     # issue ever sits on more boards than that.
@@ -751,14 +752,24 @@ _gh_project_add_backlog() {
               }
             }
             repository(owner: $owner, name: $repo) {
-              issue(number: $num) { id projectItems(first: 100) { nodes { project { id } } } }
+              issue(number: $num) {
+                id
+                projectItems(first: 100) {
+                  nodes {
+                    project { id }
+                    fieldValueByName(name: "Status") {
+                      ... on ProjectV2ItemFieldSingleSelectValue { name }
+                    }
+                  }
+                }
+              }
             }
           }' \
         -f powner="$_powner" -F pnum="$_pnum" \
         -f owner="$_owner" -f repo="$_repo" -F num="$_num" \
         --jq '.data.repositoryOwner.projectV2 as $p | .data.repository.issue as $i
               | [$p.id, $p.field.id, $p.field.options[0].id, $i.id,
-                 (if any($i.projectItems.nodes[]?; .project.id == $p.id) then "1" else "" end)]
+                 (if any($i.projectItems.nodes[]?; .project.id == $p.id and .fieldValueByName.name != null) then "1" else "" end)]
               | map(. // "") | join("|")') || return 1
     IFS='|' read -r _proj _field _option _issue _has <<EOF
 $_out
@@ -811,8 +822,8 @@ EOF
         return 0
     fi
 
-    # Option id inline, not a GraphQL variable: some GHES schemas reject a
-    # variable for singleSelectOptionId with a type mismatch (#2727).
+    # Option id inline per #2727: a GHES schema rejected an ID! variable for
+    # singleSelectOptionId (a String there) with a type mismatch.
     # Variables: $proj ID!, $item ID!, $field ID!
     # shellcheck disable=SC2016
     gh api graphql \
@@ -828,7 +839,11 @@ EOF
         -f proj="$_proj" -f item="$_item" -f field="$_field" >/dev/null || return 1
 
     sleep "${_GH_PROJECT_STATUS_VERIFY_SLEEP-1}"
-    _current=$(_gh_project_status_query_current issue "$_num" "$_owner/$_repo" "$_proj") || _current=""
+    if ! _current=$(_gh_project_status_query_current issue "$_num" "$_owner/$_repo" "$_proj"); then
+        printf '[gh-project-status] issue #%s added to %s but its Status could not be read back\n' \
+            "$_num" "$_project" >&2
+        return 1
+    fi
     if [ "$_current" != "Backlog" ]; then
         printf '[gh-project-status] issue #%s added to %s but Status is "%s", not "Backlog"\n' \
             "$_num" "$_project" "$_current" >&2
