@@ -59,6 +59,7 @@ teardown() {
     mkdir -p "$HOME/.nvm/versions/node/v24.0.0"
     run bash "$NODE_SETUP"
     assert_success
+    assert_output --partial "only under nvm"
     assert [ ! -s "$TRACE" ]
 }
 

@@ -27,7 +27,7 @@ main() {
     fi
     for dir in "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/; do
         if [ -d "$dir" ]; then
-            ux_info "node installed by nvm; nothing changed"
+            ux_warning "node is only under nvm; hooks in non-interactive shells may not find it (to add mise node: cd ~ && mise use -g node@lts)"
             return 0
         fi
     done
@@ -44,7 +44,7 @@ main() {
         ux_warning "node install failed; check the network/proxy, then: cd ~ && mise ${cmd[*]}"
         return 0
     fi
-    ux_success "node installed (mise ${cmd[*]})"
+    ux_success "node installed (mise ${cmd[*]}); restart open shells and Claude Code to pick it up"
 }
 
 main "$@"
