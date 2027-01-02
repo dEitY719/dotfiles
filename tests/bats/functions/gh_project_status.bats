@@ -1544,3 +1544,101 @@ _run_marker_bash() {
     assert_output --partial "[WARN] dotfiles: loaded from a foreign checkout"
     assert_output --partial "shell-common/lib/gh_project_status.sh"
 }
+
+# ---------------------------------------------------------------------------
+# #2727: _gh_project_add_backlog — safety net for boards whose builtin
+# "Auto-add to project" never fires. The stub runs the helper's own --jq
+# expression over a fixture, so the filter is under test too.
+# ---------------------------------------------------------------------------
+_run_add_backlog() {
+    STUB_BIN="$TEST_TEMP_HOME/bin"
+    FAKE_GH_LOG="$TEST_TEMP_HOME/fake_gh_log"
+    mkdir -p "$STUB_BIN"
+    : >"$FAKE_GH_LOG"
+    cat >"$STUB_BIN/gh" <<'GH'
+#!/usr/bin/env bash
+jq_expr=""
+prev=""
+for a in "$@"; do
+    [ "$prev" = "--jq" ] && jq_expr="$a"
+    prev="$a"
+done
+case "$*" in
+    *addProjectV2ItemById*)
+        echo add >>"$FAKE_GH_LOG"
+        [ "${FAKE_ADD_FAIL:-0}" = 1 ] && { echo "gh: Resource not accessible" >&2; exit 1; }
+        printf '{"data":{"addProjectV2ItemById":{"item":{"id":"ITEM_1","fieldValueByName":%s}}}}' \
+            "${FAKE_ITEM_STATUS:-null}" | jq -r "$jq_expr"
+        ;;
+    *updateProjectV2ItemFieldValue*)
+        echo "set:$*" >>"$FAKE_GH_LOG"
+        ;;
+    *repositoryOwner*)
+        echo lookup >>"$FAKE_GH_LOG"
+        [ "${FAKE_401:-0}" = 1 ] && { echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; }
+        printf '{"data":{"repositoryOwner":{"projectV2":{"id":"PVT_1","field":{"id":"FIELD_1","options":%s}}},"repository":{"issue":{"id":"ISSUE_1","projectItems":{"nodes":%s}}}}}' \
+            "${FAKE_OPTIONS:-[{\"id\":\"opt1\"\}]}" "${FAKE_ITEMS:-[]}" | jq -r "$jq_expr"
+        ;;
+    *) printf '%s\n' "${FAKE_VERIFY-Backlog}" ;;
+esac
+GH
+    chmod +x "$STUB_BIN/gh"
+    export FAKE_GH_LOG
+    run env PATH="$STUB_BIN:$PATH" GH_HOST=github.com _GH_PROJECT_STATUS_VERIFY_SLEEP=0 \
+        bash --noprofile --norc -c ". '${SHELL_COMMON}/lib/gh_project_status.sh'; _gh_project_add_backlog $1"
+}
+
+ADD_ARGS='7 --project o/3 --repo o/r'
+
+@test "add-backlog: no card -> adds it and sets Backlog with an inline option id" {
+    FAKE_ITEMS='[{"project":{"id":"PVT_OTHER"}}]' _run_add_backlog "$ADD_ARGS"
+    assert_success
+    assert_output --partial 'issue #7 added to o/3 as "Backlog"'
+    grep -q '^add$' "$FAKE_GH_LOG"
+    grep -q 'singleSelectOptionId: "opt1"' "$FAKE_GH_LOG"
+}
+
+@test "add-backlog: card already on the board -> skips without a second card" {
+    FAKE_ITEMS='[{"project":{"id":"PVT_1"}}]' _run_add_backlog "$ADD_ARGS"
+    assert_success
+    assert_output --partial "already on o/3"
+    ! grep -Eq '^(add|set)' "$FAKE_GH_LOG"
+}
+
+@test "add-backlog: a card that raced in with a Status keeps it" {
+    FAKE_ITEM_STATUS='{"name":"In progress"}' _run_add_backlog "$ADD_ARGS"
+    assert_success
+    assert_output --partial '"In progress"'
+    ! grep -q '^set' "$FAKE_GH_LOG"
+}
+
+@test "add-backlog: PAT 401 on lookup -> rc 1, gh error visible, no write" {
+    FAKE_401=1 _run_add_backlog "$ADD_ARGS"
+    assert_failure 1
+    assert_output --partial "HTTP 401"
+    ! grep -Eq '^(add|set)' "$FAKE_GH_LOG"
+}
+
+@test "add-backlog: no Backlog option -> rc 1" {
+    FAKE_OPTIONS='[]' _run_add_backlog "$ADD_ARGS"
+    assert_failure 1
+    assert_output --partial 'no Status "Backlog" option'
+}
+
+@test "add-backlog: rejected add mutation -> rc 1" {
+    FAKE_ADD_FAIL=1 _run_add_backlog "$ADD_ARGS"
+    assert_failure 1
+}
+
+@test "add-backlog: Status not Backlog after the write -> rc 1" {
+    FAKE_VERIFY= _run_add_backlog "$ADD_ARGS"
+    assert_failure 1
+}
+
+@test "add-backlog: unset or malformed --project -> rc 1 with no gh call" {
+    for _p in '/' 'o/' '/3' 'o/x'; do
+        _run_add_backlog "7 --project $_p --repo o/r"
+        assert_failure 1
+        [ ! -s "$FAKE_GH_LOG" ]
+    done
+}

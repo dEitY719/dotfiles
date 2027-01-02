@@ -156,6 +156,46 @@ STUB
     [[ "$output" == *"::warning::"* ]]
 }
 
+@test "triggers on issues opened events (#2727)" {
+    grep -Eq '^  issues:' "$WORKFLOW"
+    grep -A1 -E '^  issues:' "$WORKFLOW" | grep -q 'types: \[opened\]'
+}
+
+@test "issue opened step calls the add-to-board helper with the Actions variables (#2727)" {
+    grep -q "github.event_name == 'issues'" "$WORKFLOW"
+    grep -q 'vars.PROJECT_BOARD_OWNER' "$WORKFLOW"
+    grep -q 'vars.PROJECT_BOARD_NUMBER' "$WORKFLOW"
+    grep -q '_gh_project_add_backlog "$ISSUE_NUMBER"' "$WORKFLOW"
+}
+
+@test "guard: issues event without the PAT fails, never takes the fork soft-skip (#2727)" {
+    _run_guard '' 0
+    GH_TOKEN='' GH_REPO=o/r PR_HEAD_REPO='' GITHUB_EVENT_NAME=issues \
+        GITHUB_SERVER_URL=https://ghes.example.com \
+        run bash "$BATS_TEST_TMPDIR/guard.sh"
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::PROJECT_BOARD_PAT secret is missing"* ]]
+}
+
+# Run the issue-opened step's own script; $1/$2 are the Actions variables.
+_run_issue_step() {
+    awk '/- name: Issue opened/ {s = 1} s && /^ +run: \|/ {on = 1; next}
+        on && /^ {6}- / {exit} on {sub(/^ {10}/, ""); print}' \
+        "$WORKFLOW" >"$BATS_TEST_TMPDIR/issue.sh"
+    BOARD_OWNER="$1" BOARD_NUMBER="$2" GH_TOKEN=pat GH_REPO=o/r ISSUE_NUMBER=7 \
+        GITHUB_SERVER_URL=https://ghes.example.com \
+        run bash "$BATS_TEST_TMPDIR/issue.sh"
+}
+
+@test "issue opened step: unset board variables print one notice and exit 0 (#2727)" {
+    for _vars in ':' 'o:' ':1'; do
+        _run_issue_step "${_vars%:*}" "${_vars#*:}"
+        [ "$status" -eq 0 ]
+        [ "${#lines[@]}" -eq 1 ]
+        [[ "$output" == "::notice::"* ]]
+    done
+}
+
 @test "every step that calls gh pins GH_HOST to the event server (#2644)" {
     # Checked per run block: an unpinned step would fall back to github.com on
     # a runner with no setup-mode file.

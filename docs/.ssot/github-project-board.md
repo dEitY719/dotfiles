@@ -122,6 +122,25 @@ Project 보드와 일관된 운영 방식 확보가 목적.
 - 기존 열린 Issue는 필요 시 수동으로 보드에 추가한다
   (`gh project item-add`). 일괄 마이그레이션은 수행하지 않는다.
 
+## 카드 생성 경로와 안전망 (#2727)
+
+카드는 빌트인 `Auto-add to project` 가 만든다. 이 자동화는 `enabled` 인데도
+카드를 만들지 않는 GHES 가 있어, `project-board-sync.yml` 의
+`issues.opened` 스텝이 안전망으로 동작한다 (헬퍼 `_gh_project_add_backlog`).
+
+- 카드가 없으면 생성하고 `Backlog` 로 둔다. 이미 있으면 건드리지 않는다.
+- 이슈 카드만 대상이다. PR 카드는 생성하지 않는다.
+- 대상 보드는 repository Actions variables 로 지정한다. 하나라도 비어 있으면
+  notice 1줄 후 성공 종료한다.
+
+  ```bash
+  gh variable set PROJECT_BOARD_OWNER --repo <host>/<owner>/<repo> --body <project-owner>
+  gh variable set PROJECT_BOARD_NUMBER --repo <host>/<owner>/<repo> --body <project-number>
+  ```
+
+- variables 가 설정된 저장소는 `PROJECT_BOARD_PAT` 도 필요하다. PAT 누락·401,
+  Status 의 `Backlog` 옵션 부재, 생성 거부는 모두 빨간 run 이다.
+
 ## 자동 전환 규칙
 
 GitHub Projects v2의 빌트인 워크플로우 10개 중 9개가 `enabled`
