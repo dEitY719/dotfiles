@@ -73,7 +73,7 @@ The setup script runs seven phases and prints `[N/7]` as it goes (#2343):
 6. **Skills and plugins** — clone the skill repos, restore Claude Code plugins (internal PCs: check only)
 7. **Verification and summary**
 
-A missing item in phases 2-4 never stops the run, on any kind of PC (#2736): it is shown as a notice, and the commands to run are listed after the final summary. Run them, then run `./setup.sh` again (every step is idempotent, there is no state file). A failure in phase 1 or a required step of phases 5-7 still stops setup with its fix. See [docs/guide/setup.md](docs/guide/setup.md).
+A missing item in phases 2-4 never stops the run, on any kind of PC (#2736): it is shown as a notice, and the commands to run are listed after the final summary (the exit code is still 0). Run them, then run `./setup.sh` again (every step is idempotent, there is no state file). A failure in phase 1 or a required step of phases 5-7 still stops setup with its fix. See [docs/guide/setup.md](docs/guide/setup.md).
 
 Other harnesses and convenience tools are a separate, optional script (#2656). Run it only on PCs that want them, and again after `git pull` to update them:
 

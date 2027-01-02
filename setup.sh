@@ -160,7 +160,6 @@ main() {
     step_run verify-config critical ./scripts/verify-config-files.sh
 
     step_summary setup
-    _setup_missing_notice
     _setup_next_steps
     _setup_claude_skip_notice
     _setup_omz_notice

@@ -66,8 +66,8 @@ _step_hint() {
         if [ "${SETUP_NEW_SSH_KEY:-0}" = 1 ] && [ -f "$HOME/.ssh/id_ed25519" ]; then
             ux_bullet_sub "새 SSH 키: 백업 복원은 senv ssh restore (age 키 설치 뒤), 백업이 없으면 $HOME/.ssh/id_ed25519.pub 내용을 GitHub Settings > SSH and GPG keys 에 등록"
         fi
-        # setup-extras.sh has no gates.
-        if declare -F _setup_missing_notice >/dev/null; then _setup_missing_notice; fi
+        local item # setup-extras.sh has no gates: the list is empty there
+        for item in "${SETUP_MISSING[@]}"; do ux_bullet_sub "빠진 항목 — $item"; done
         ;;
     esac
     case "$1" in

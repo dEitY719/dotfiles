@@ -15,7 +15,7 @@
 # not a step: setup.sh calls it directly, so the password prompt is visible.
 #
 # The gate steps are notices on every PC (#2736): a missing item never stops the
-# run, _setup_missing_notice and _setup_next_steps repeat it after the summary.
+# run, _setup_next_steps repeats it after the summary.
 # The mode still decides what is installed: public and external PCs install the
 # `auto` tools, internal ones only get the command (#2657).
 
@@ -255,30 +255,29 @@ _setup_auth_check() {
     return 1
 }
 
-# The gates do not stop the run (#2736), and the steps after them scroll their
-# commands away: list what is still missing once more after the summary.
-_setup_missing_notice() {
-    local item claude=0
-    case "$SETUP_CLAUDE_STATE" in manual | failed) claude=1 ;; esac
-    if [ "$claude" = 0 ] && [ ${#SETUP_MISSING[@]} -eq 0 ]; then return 0; fi
-    ux_info "빠진 항목: 설치한 뒤 ./setup.sh 를 다시 실행하세요"
-    if [ "$claude" = 1 ]; then
-        ux_bullet "Claude Code 미설치"
-        _setup_hint_claude
-    fi
-    for item in "${SETUP_MISSING[@]}"; do ux_bullet "$item"; done
-}
-
 # What is left for the user, in the order it has to be done (#2701): senv exists
 # only in a reloaded shell, the vault needs the login, the SSH key the age key.
+# What the gates left missing (#2736) comes first, because the rest needs it.
 _setup_next_steps() {
-    local n=1 key
+    local n=0 key item claude=0 missing=0
     ux_info "다음 할 일 (순서대로)"
+    case "$SETUP_CLAUDE_STATE" in manual | failed) claude=1 ;; esac
+    if [ "$claude" = 1 ] || [ ${#SETUP_MISSING[@]} -gt 0 ]; then
+        missing=1
+        n=1
+        ux_numbered 1 "빠진 항목 설치"
+        for item in "${SETUP_MISSING[@]}"; do ux_bullet_sub "$item"; done
+        if [ "$claude" = 1 ]; then
+            ux_bullet_sub "Claude Code 미설치"
+            _setup_hint_claude
+        fi
+    fi
+    n=$((n + 1))
     # A PC can finish without zsh.
     if type -P zsh >/dev/null; then
-        ux_numbered 1 "exec zsh   # 새 설정과 PATH 적용 (bash 사용자는 exec bash)"
+        ux_numbered "$n" "exec zsh   # 새 설정과 PATH 적용 (bash 사용자는 exec bash)"
     else
-        ux_numbered 1 "exec bash   # 새 설정과 PATH 적용"
+        ux_numbered "$n" "exec bash   # 새 설정과 PATH 적용"
     fi
     if [ "$SETUP_NEED_GH" = 1 ]; then
         n=$((n + 1))
@@ -300,6 +299,8 @@ _setup_next_steps() {
         ux_numbered "$n" "senv ssh restore   # vault 에서 SSH 키 설치"
         ux_bullet_sub "vault 에 백업이 없으면: $HOME/.ssh/id_ed25519.pub 내용을 GitHub Settings > SSH and GPG keys 에 등록"
     fi
+    # Last: a re-run finds the new SSH key and drops its step from this list.
+    if [ "$missing" = 1 ]; then ux_numbered "$((n + 1))" "./setup.sh   # 빠진 항목까지 다시 적용"; fi
 }
 
 # internal PCs never fetch the claude.ai installer (#2343 open question): the
