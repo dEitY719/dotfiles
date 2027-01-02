@@ -2,6 +2,7 @@
 # tests/bats/setup/windows_setup.bats
 # Coverage for windows/setup.sh — idempotent Shift+Enter merge into Windows
 # Terminal settings.json. WT_SETTINGS_FILE points it at a temp file.
+# The VS Code tests stub cmd.exe, wslpath and winget.exe on PATH instead.
 
 load '../test_helper'
 
@@ -237,4 +238,105 @@ font_face() {
     [[ "$output" == *"내려받기 실패"* ]]
     [ "$(font_face)" = "" ]
     [ "$(shift_enter_count)" = "1" ]
+}
+
+# Fakes the Windows side on a PATH without the real interop tools, so no test
+# can reach the real winget.exe. No settings.json: VS Code must not depend on it.
+vscode_fixture() {
+    unset WT_SETTINGS_FILE
+    export WIN="${TEST_TEMP_HOME}/win"
+    export CALLS="${TEST_TEMP_HOME}/calls.log"
+    local bin="${TEST_TEMP_HOME}/bin"
+    mkdir -p "$bin" "$WIN"
+    : >"$CALLS"
+    cat >"$bin/cmd.exe" <<'EOF'
+#!/bin/sh
+case "$2" in
+*LOCALAPPDATA*) printf '%s\r\n' "$WIN/Local" ;;
+*ProgramFiles*) printf '%s\r\n' "$WIN/Program Files" ;;
+*USERPROFILE*) printf '%s\r\n' "$WIN/User" ;;
+esac
+EOF
+    printf '#!/bin/sh\nprintf "%%s\\n" "$2"\n' >"$bin/wslpath"
+    cat >"$bin/code.stub" <<'EOF'
+#!/bin/sh
+echo "code $*" >>"$CALLS"
+[ -z "${CODE_FAIL-}" ] || { echo "offline"; exit 1; }
+mkdir -p "$WIN/User/.vscode/extensions/ms-vscode-remote.remote-wsl-0.99.0"
+EOF
+    cat >"$bin/winget.exe" <<'EOF'
+#!/bin/sh
+echo "winget $*" >>"$CALLS"
+[ -z "${WINGET_FAIL-}" ] || { printf 'blocked by policy\r\n'; exit 1; }
+mkdir -p "$WIN/Local/Programs/Microsoft VS Code/bin"
+cp "${0%/*}/code.stub" "$WIN/Local/Programs/Microsoft VS Code/bin/code"
+EOF
+    chmod +x "$bin"/*
+    export PATH="$bin:/usr/bin:/bin"
+}
+
+fake_vscode() {
+    mkdir -p "$1/Microsoft VS Code/bin"
+    cp "${TEST_TEMP_HOME}/bin/code.stub" "$1/Microsoft VS Code/bin/code"
+}
+
+@test "installs VS Code with winget and the WSL extension once" {
+    vscode_fixture
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    expected="winget install --id Microsoft.VisualStudioCode -e --source winget --scope user --silent --accept-source-agreements --accept-package-agreements
+code --install-extension ms-vscode-remote.remote-wsl"
+    [ "$(cat "$CALLS")" = "$expected" ]
+
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$CALLS")" = "$expected" ]
+}
+
+@test "VS Code in the user or system scope is not reinstalled, only the extension is added" {
+    vscode_fixture
+    for scope in "Local/Programs" "Program Files"; do
+        rm -rf "$WIN"
+        : >"$CALLS"
+        fake_vscode "$WIN/$scope"
+        run bash "$WIN_SETUP"
+        [ "$status" -eq 0 ]
+        [ "$(cat "$CALLS")" = "code --install-extension ms-vscode-remote.remote-wsl" ]
+    done
+}
+
+@test "remote-wsl-recommender does not count as the WSL extension" {
+    vscode_fixture
+    fake_vscode "$WIN/Program Files"
+    mkdir -p "$WIN/User/.vscode/extensions/ms-vscode-remote.remote-wsl-recommender-0.0.19"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$CALLS")" = "code --install-extension ms-vscode-remote.remote-wsl" ]
+}
+
+@test "missing winget warns and exits 0" {
+    vscode_fixture
+    rm "${TEST_TEMP_HOME}/bin/winget.exe"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"winget.exe 없음"* ]]
+    [ ! -s "$CALLS" ]
+}
+
+@test "failed winget install warns with its last line and exits 0" {
+    vscode_fixture
+    export WINGET_FAIL=1
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"VS Code 설치 실패"*"blocked by policy"* ]]
+    [[ "$(cat "$CALLS")" != *"code "* ]]
+}
+
+@test "failed WSL extension install warns and exits 0" {
+    vscode_fixture
+    fake_vscode "$WIN/Program Files"
+    export CODE_FAIL=1
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"WSL 확장 설치 실패"*"offline"* ]]
 }
