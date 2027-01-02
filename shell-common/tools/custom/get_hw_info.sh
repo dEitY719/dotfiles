@@ -128,7 +128,7 @@ show_gpu_info() {
 
         ux_table_row "Model" "$gpu_name"
         ux_table_row "Driver" "$driver_version"
-        ux_table_row "CUDA" "$cuda_version"
+        ux_table_row "CUDA" "${cuda_version:-unknown}"
         ux_table_row "Compute Cap" "$compute_cap"
         ux_info ""
         ux_table_row "VRAM Total" "${vram_total} MiB"
