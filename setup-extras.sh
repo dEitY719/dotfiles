@@ -54,13 +54,14 @@ main() {
     step_run hermes optional _setup_with_network ./hermes/setup.sh # 1회 복사 (#1373), CA 적용 (#2664)
     step_run pyenv optional _setup_with_network ./pyenv/setup.sh   # pyenv 만, Python 은 install-py
     step_run agy optional ./agy/setup.sh                           # Antigravity CLI 확인 (#1180)
+    # windows 는 VS Code 를 설치하므로 vscode-settings 보다 앞에 둔다.
+    step_run windows optional _setup_with_network ./windows/setup.sh # WSL only, Nerd Font·VS Code 설치
     step_run vscode-extensions optional ./vscode-extensions/setup.sh
     # .vscode/base.json → live VS Code settings (#586); a no-op without VS Code.
     step_run vscode-settings optional ./.vscode/sync-push.sh
-    step_run global-packages optional ./global-packages/setup.sh     # global uv tools 동기화, 삭제 안 함
-    step_run apt-packages optional ./apt/setup.sh                    # apt/packages.txt 수렴, 삭제 안 함 (#2558)
-    step_run mcporter optional ./mcporter/setup.sh                   # exa 키를 .enc.env placeholder 로 (#2106)
-    step_run windows optional _setup_with_network ./windows/setup.sh # WSL only, Nerd Font·VS Code 설치
+    step_run global-packages optional ./global-packages/setup.sh # global uv tools 동기화, 삭제 안 함
+    step_run apt-packages optional ./apt/setup.sh                # apt/packages.txt 수렴, 삭제 안 함 (#2558)
+    step_run mcporter optional ./mcporter/setup.sh               # exa 키를 .enc.env placeholder 로 (#2106)
     step_run skills-ssot critical ./scripts/setup-skills-ssot.sh
     # Tracked watch list -> ~/.avatars/issue-watcher/watched-repos.json (#2285).
     step_run avatar-watched-repos optional ./shell-common/tools/custom/avatar_watched_repos.sh

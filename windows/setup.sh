@@ -25,11 +25,12 @@
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${_SCRIPT_DIR%/windows}/shell-common/tools/ux_lib/ux_lib.sh"
 
-# WSL path of a Windows environment variable, e.g. LOCALAPPDATA.
+# WSL path of a Windows environment variable, e.g. LOCALAPPDATA. /u (UTF-16) because
+# the default OEM code page (CP949) garbles a non-ASCII user name.
 _wt_win_dir() {
 	command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1 || return 1
 	local win
-	win=$(cmd.exe /c "echo %$1%" 2>/dev/null | tr -d '\r\n')
+	win=$(cmd.exe /u /c "echo %$1%" 2>/dev/null | iconv -f UTF-16LE -t UTF-8 | tr -d '\r\n')
 	[ -n "$win" ] || return 1
 	wslpath -u "$win" 2>/dev/null
 }
@@ -110,13 +111,24 @@ _wt_install_font() {
 
 _WT_WSL_EXT="ms-vscode-remote.remote-wsl"
 
-# Prints the `code` launcher under the first of the given parent directories that has one.
+# Prints the `code` launcher under the first of the given parent directories that
+# has one, else the Windows one on PATH (custom install folder).
 _wt_find_code() {
-	local parent
+	local parent code
 	for parent in "$@"; do
 		[ -f "$parent/Microsoft VS Code/bin/code" ] || continue
 		printf '%s\n' "$parent/Microsoft VS Code/bin/code"
 		return 0
+	done
+	code=$(command -v code) && [ -f "${code%/bin/code}/Code.exe" ] && printf '%s\n' "$code"
+}
+
+# VS Code lists uninstalled extension folders in .obsolete until it deletes them.
+# [0-9] keeps remote-wsl-recommender from matching.
+_wt_has_wsl_ext() {
+	local ext="$1/.vscode/extensions" dir
+	for dir in "$ext/$_WT_WSL_EXT"-[0-9]*; do
+		[ -d "$dir" ] && ! grep -qsF "\"${dir##*/}\"" "$ext/.obsolete" && return 0
 	done
 	return 1
 }
@@ -130,7 +142,7 @@ _wt_setup_vscode() {
 	local appdata programs profile code out
 	if ! appdata=$(_wt_win_dir LOCALAPPDATA) || ! programs=$(_wt_win_dir ProgramFiles) ||
 		! profile=$(_wt_win_dir USERPROFILE); then
-		ux_info "WSL 아님 — VS Code 건너뜀"
+		ux_info "WSL 아님 또는 Windows interop 불가 — VS Code 건너뜀"
 		return 0
 	fi
 
@@ -155,8 +167,7 @@ _wt_setup_vscode() {
 
 	# Look on disk instead of asking `code`: once the extension exists, `code` run
 	# from WSL hands its arguments to the WSL-side server, not to Windows.
-	# [0-9] keeps remote-wsl-recommender from matching.
-	if compgen -G "$profile/.vscode/extensions/$_WT_WSL_EXT-[0-9]*" >/dev/null; then
+	if _wt_has_wsl_ext "$profile"; then
 		ux_info "VS Code WSL 확장 이미 있음 — 유지"
 	elif out=$("$code" --install-extension "$_WT_WSL_EXT" </dev/null 2>&1); then
 		ux_success "VS Code WSL 확장 설치 완료: $_WT_WSL_EXT"

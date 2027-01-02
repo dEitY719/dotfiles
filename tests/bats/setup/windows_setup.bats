@@ -244,18 +244,19 @@ font_face() {
 # can reach the real winget.exe. No settings.json: VS Code must not depend on it.
 vscode_fixture() {
     unset WT_SETTINGS_FILE
-    export WIN="${TEST_TEMP_HOME}/win"
+    export WIN="${TEST_TEMP_HOME}/홍길동"
     export CALLS="${TEST_TEMP_HOME}/calls.log"
     local bin="${TEST_TEMP_HOME}/bin"
     mkdir -p "$bin" "$WIN"
     : >"$CALLS"
     cat >"$bin/cmd.exe" <<'EOF'
 #!/bin/sh
-case "$2" in
+[ "$1" = /u ] || exit 1 # without /u the real one answers in the OEM code page
+case "$3" in
 *LOCALAPPDATA*) printf '%s\r\n' "$WIN/Local" ;;
 *ProgramFiles*) printf '%s\r\n' "$WIN/Program Files" ;;
 *USERPROFILE*) printf '%s\r\n' "$WIN/User" ;;
-esac
+esac | iconv -f UTF-8 -t UTF-16LE
 EOF
     printf '#!/bin/sh\nprintf "%%s\\n" "$2"\n' >"$bin/wslpath"
     cat >"$bin/code.stub" <<'EOF'
@@ -309,6 +310,27 @@ code --install-extension ms-vscode-remote.remote-wsl"
     vscode_fixture
     fake_vscode "$WIN/Program Files"
     mkdir -p "$WIN/User/.vscode/extensions/ms-vscode-remote.remote-wsl-recommender-0.0.19"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$CALLS")" = "code --install-extension ms-vscode-remote.remote-wsl" ]
+}
+
+@test "VS Code in a custom folder on PATH is not reinstalled" {
+    vscode_fixture
+    fake_vscode "$WIN/Tools"
+    : >"$WIN/Tools/Microsoft VS Code/Code.exe"
+    export PATH="$WIN/Tools/Microsoft VS Code/bin:$PATH"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [ "$(cat "$CALLS")" = "code --install-extension ms-vscode-remote.remote-wsl" ]
+}
+
+@test "an uninstalled WSL extension folder listed in .obsolete is reinstalled" {
+    vscode_fixture
+    fake_vscode "$WIN/Program Files"
+    local ext="$WIN/User/.vscode/extensions"
+    mkdir -p "$ext/ms-vscode-remote.remote-wsl-0.98.0"
+    printf '{"ms-vscode-remote.remote-wsl-0.98.0":true}' >"$ext/.obsolete"
     run bash "$WIN_SETUP"
     [ "$status" -eq 0 ]
     [ "$(cat "$CALLS")" = "code --install-extension ms-vscode-remote.remote-wsl" ]
