@@ -26,7 +26,7 @@ _hermes_set_missing() {
 }
 
 main() {
-	local action="${1:-add}" key url
+	local action="${1:-add}" key url default_url=http://localhost:3002/v1
 	case "$action" in
 	add | default) ;;
 	*)
@@ -53,7 +53,7 @@ main() {
 		if [ -n "$url" ]; then
 			_hermes_set providers.freellmapi.base_url "$url" || return 1
 		else
-			_hermes_set_missing providers.freellmapi.base_url http://localhost:3002/v1 || return 1
+			_hermes_set_missing providers.freellmapi.base_url "$default_url" || return 1
 		fi
 		_hermes_set providers.freellmapi.api_key "$key" || return 1
 		_hermes_set_missing providers.freellmapi.name FreeLLMAPI || return 1
@@ -62,7 +62,7 @@ main() {
 	else
 		_hermes_set model.provider custom || return 1
 		_hermes_set model.default auto || return 1
-		_hermes_set model.base_url "${url:-http://localhost:3002/v1}" || return 1
+		_hermes_set model.base_url "${url:-$default_url}" || return 1
 		_hermes_set model.api_key "$key" || return 1
 		ux_success "FreeLLMAPI is now the Hermes default model"
 		ux_info "HERMES_LLM_* values, if you use them, override base_url/api_key on the next ./hermes/setup.sh"
