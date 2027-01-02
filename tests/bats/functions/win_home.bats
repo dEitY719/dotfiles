@@ -15,14 +15,21 @@ setup() {
     STUB="$HOME/stub"
     mkdir -p "$STUB" "$HOME/winprof/Documents" "$HOME/winprof/.ssh"
     # Profile dir name deliberately differs from $USER and from %USERNAME%.
+    _stub_profile Kim.Profile
+}
+
+# _stub_profile <name>: like the real cmd.exe, UTF-16LE with /u, else the OEM
+# code page (CP949 on Korean Windows). wslpath knows only that exact profile.
+_stub_profile() {
     cat >"$STUB/cmd.exe" <<EOS
 #!/bin/sh
 echo call >>"$HOME/cmd.log"
-printf 'C:\\\\Users\\\\Kim.Profile\\r\\n'
+[ "\$1" = /u ] && enc=UTF-16LE || enc=CP949
+printf '%s\r\n' 'C:\Users\\$1' | iconv -f UTF-8 -t "\$enc"
 EOS
     cat >"$STUB/wslpath" <<EOS
 #!/bin/sh
-[ "\$1" = "-u" ] && [ "\$2" = 'C:\\Users\\Kim.Profile' ] && echo "$HOME/winprof" && exit 0
+[ "\$1" = "-u" ] && [ "\$2" = 'C:\Users\\$1' ] && echo "$HOME/winprof" && exit 0
 exit 1
 EOS
     chmod +x "$STUB/cmd.exe" "$STUB/wslpath"
@@ -33,6 +40,13 @@ teardown() {
 }
 
 @test "_win_home: %USERPROFILE% through wslpath, not /mnt/c/Users/\$USER" {
+    run env PATH="$STUB:$PATH" bash --noprofile --norc -c ". '$LIB'; _win_home"
+    assert_success
+    assert_output "$HOME/winprof"
+}
+
+@test "#2742: _win_home resolves a Korean profile dir name" {
+    _stub_profile 홍길동
     run env PATH="$STUB:$PATH" bash --noprofile --norc -c ". '$LIB'; _win_home"
     assert_success
     assert_output "$HOME/winprof"
@@ -54,7 +68,7 @@ teardown() {
 }
 
 @test "_win_home: unexpanded %USERPROFILE% (cmd.exe failure) -> rc 1" {
-    printf '#!/bin/sh\necho %%USERPROFILE%%\n' >"$STUB/cmd.exe"
+    printf '#!/bin/sh\necho %%USERPROFILE%% | iconv -t UTF-16LE\n' >"$STUB/cmd.exe"
     run env PATH="$STUB:$PATH" bash --noprofile --norc -c ". '$LIB'; _win_home"
     assert_failure
 }

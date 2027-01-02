@@ -21,7 +21,8 @@ _win_home() {
     command -v cmd.exe >/dev/null 2>&1 || return 1
     command -v wslpath >/dev/null 2>&1 || return 1
     # cd /mnt/c: cmd.exe warns about UNC paths when started from a Linux dir.
-    _wh_win=$(cd /mnt/c 2>/dev/null || :; cmd.exe /c 'echo %USERPROFILE%' 2>/dev/null | tr -d '\r\n')
+    # /u + iconv: by default cmd.exe writes the OEM code page, not UTF-8 (#2742).
+    _wh_win=$(cd /mnt/c 2>/dev/null || :; cmd.exe /u /c 'echo %USERPROFILE%' 2>/dev/null | iconv -f UTF-16LE -t UTF-8 | tr -d '\r\n')
     case "$_wh_win" in
         "" | *%USERPROFILE%*)
             unset _wh_win

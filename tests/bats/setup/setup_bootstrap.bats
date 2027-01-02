@@ -14,7 +14,7 @@ _JQ="$(command -v jq)"
 _GIT="$(command -v git)"
 # util-linux only: BSD script(1) (macOS) has no -e/-c.
 _SCRIPT="$(script --version 2>/dev/null | grep -q util-linux && command -v script || true)"
-BASE_TOOLS="bash sh cat grep sed dirname date mkdir rm tail head tr wc cut sort tee chmod ln touch id uname readlink mktemp sleep env ls basename cmp diff cp find"
+BASE_TOOLS="bash sh cat grep sed dirname date mkdir rm tail head tr wc cut sort tee chmod ln touch id uname readlink mktemp sleep env ls basename cmp diff cp find iconv"
 
 _stub() { # _stub <path> [extra shell lines]
     mkdir -p "$(dirname "$1")"
@@ -73,7 +73,7 @@ setup() {
     for s in $BASE_TOOLS; do ln -s "$(command -v "$s")" "$BIN/$s"; done
     _tool locale 'echo en_US.utf8'
     _tool apt-get
-    _tool cmd.exe 'echo appdata'
+    _tool cmd.exe 'echo appdata | iconv -t UTF-16LE'
     _tool wslpath 'echo "$HOME/.config"'
     _tool sudo 'echo "SUDO CALLED" >>"$TRACE"; exit 1'
     _tool curl 'echo "CURL CALLED" >>"$TRACE"; exit 7'
