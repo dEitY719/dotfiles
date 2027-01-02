@@ -54,6 +54,7 @@ main() {
     step_run hermes optional _setup_with_network ./hermes/setup.sh # 1회 복사 (#1373), CA 적용 (#2664)
     step_run pyenv optional _setup_with_network ./pyenv/setup.sh   # pyenv 만, Python 은 install-py
     step_run agy optional ./agy/setup.sh                           # Antigravity CLI 확인 (#1180)
+    step_run node optional _setup_with_network ./node/setup.sh     # mise node@lts, node 없을 때만 (#2747)
     # windows 는 VS Code 를 설치하므로 vscode-settings 보다 앞에 둔다.
     step_run windows optional _setup_with_network ./windows/setup.sh # WSL only, Nerd Font·VS Code 설치
     step_run vscode-extensions optional ./vscode-extensions/setup.sh
