@@ -9,7 +9,7 @@ NODE_SETUP="${_BATS_REAL_DOTFILES_ROOT}/node/setup.sh"
 
 setup() {
     setup_isolated_home
-    unset MISE_DATA_DIR XDG_DATA_HOME
+    unset MISE_DATA_DIR XDG_DATA_HOME NVM_DIR STUB_PIN
     export TRACE="$BATS_TEST_TMPDIR/trace"
     : >"$TRACE"
     STUB_BIN="$BATS_TEST_TMPDIR/bin"
@@ -19,9 +19,14 @@ setup() {
     for t in bash sh env dirname mkdir chmod cat grep sed tput find mktemp sleep rm; do
         ln -s "$(command -v "$t")" "$STUB_BIN/$t"
     done
-    # `mise use -g` leaves a node shim behind, like the real one.
+    # An install leaves a node shim behind, like the real one. `ls -g` prints
+    # the global pin ($STUB_PIN) and is not traced.
     cat >"$STUB_BIN/mise" <<'EOF'
 #!/bin/sh
+if [ "$1" = ls ]; then
+    printf '%s' "${STUB_PIN-}"
+    exit 0
+fi
 echo "mise $* in $PWD" >>"$TRACE"
 mkdir -p "$HOME/.local/share/mise/shims"
 printf '#!/bin/sh\n' >"$HOME/.local/share/mise/shims/node"
@@ -55,6 +60,30 @@ teardown() {
     run bash "$NODE_SETUP"
     assert_success
     assert [ ! -s "$TRACE" ]
+}
+
+@test "#2747 AC-2: an nvm install under a custom NVM_DIR counts" {
+    export NVM_DIR="$HOME/tools/nvm"
+    mkdir -p "$NVM_DIR/versions/node/v24.0.0"
+    run bash "$NODE_SETUP"
+    assert_success
+    assert [ ! -s "$TRACE" ]
+}
+
+@test "#2747: a mise shim that cannot run is not an install" {
+    mkdir -p "$HOME/.local/share/mise/shims"
+    printf '#!/bin/sh\nexit 1\n' >"$HOME/.local/share/mise/shims/node"
+    chmod +x "$HOME/.local/share/mise/shims/node"
+    run bash "$NODE_SETUP"
+    assert_success
+    grep -q "use -g node@lts" "$TRACE"
+}
+
+@test "#2747: a missing global pin is installed, not replaced" {
+    export STUB_PIN="node 20 (missing)"
+    run bash "$NODE_SETUP"
+    assert_success
+    assert_equal "$(<"$TRACE")" "mise install node in $HOME"
 }
 
 @test "#2747 AC-2: an empty nvm versions dir is not an install" {

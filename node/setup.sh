@@ -17,12 +17,15 @@ source "${SHELL_COMMON}/tools/ux_lib/ux_lib.sh"
 DOTFILES_FORCE_INIT=1 source "${SHELL_COMMON}/env/mise.sh"
 
 main() {
-    local dir
-    if command -v node >/dev/null 2>&1; then
+    local dir bin
+    local -a cmd=(use -g node@lts)
+    # A mise shim must also run: without a global version it is no node.
+    if bin=$(command -v node) && { [[ $bin != */shims/node ]] ||
+        (cd "$HOME" && node --version </dev/null) >/dev/null 2>&1; }; then
         ux_info "node already installed; nothing changed"
         return 0
     fi
-    for dir in "$HOME"/.nvm/versions/node/*/; do
+    for dir in "${NVM_DIR:-$HOME/.nvm}"/versions/node/*/; do
         if [ -d "$dir" ]; then
             ux_info "node installed by nvm; nothing changed"
             return 0
@@ -33,11 +36,15 @@ main() {
         return 0
     fi
     # From $HOME: in the repo, mise stops at the not yet trusted mise.toml (#2668).
-    if ! (cd "$HOME" && mise use -g node@lts </dev/null); then
-        ux_warning "node install failed; check the network/proxy, then: cd ~ && mise use -g node@lts"
+    # A global pin that is not installed yet is the user's: install it, keep it.
+    if [ -n "$(cd "$HOME" && mise ls -g node </dev/null 2>/dev/null)" ]; then
+        cmd=(install node)
+    fi
+    if ! (cd "$HOME" && mise "${cmd[@]}" </dev/null); then
+        ux_warning "node install failed; check the network/proxy, then: cd ~ && mise ${cmd[*]}"
         return 0
     fi
-    ux_success "node installed (mise, node@lts)"
+    ux_success "node installed (mise ${cmd[*]})"
 }
 
 main "$@"
