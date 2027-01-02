@@ -553,7 +553,9 @@ _STALE_REF_SETUP='
     cd "$tmp/work"
     git config user.email t@t; git config user.name t
     git commit -q --allow-empty -m init
-    git push -q origin HEAD:main HEAD:wt/live HEAD:wt/gone
+    git push -q origin HEAD:main HEAD:wt/live
+    git commit -q --allow-empty -m unmerged
+    git push -q origin HEAD:wt/gone
     git --git-dir="$tmp/remote.git" update-ref -d refs/heads/wt/gone
 '
 
@@ -634,6 +636,28 @@ _assert_unknown_branch_fails() {
 
 @test "zsh: gb -D <remote>/<branch> exits 1 when neither server branch nor tracking ref exists" {
     _assert_unknown_branch_fails run_in_zsh
+}
+
+_assert_push_url_branch_deleted() {
+    "$1" "$_STALE_REF_SETUP"'
+        git init -q -b main --bare "$tmp/fork.git"
+        git remote set-url --push origin "$tmp/fork.git"
+        git push -q origin HEAD:wt/forkonly
+        git_branch -D origin/wt/forkonly -y
+        printf "REMAINING: "
+        git ls-remote --heads "$tmp/fork.git" | wc -l | tr -d " "
+    '
+    assert_success
+    assert_output --partial "Deleted: origin/wt/forkonly"
+    assert_output --partial "REMAINING: 0"
+}
+
+@test "bash: gb -D <remote>/<branch> checks the push URL, not the fetch URL" {
+    _assert_push_url_branch_deleted run_in_bash
+}
+
+@test "zsh: gb -D <remote>/<branch> checks the push URL, not the fetch URL" {
+    _assert_push_url_branch_deleted run_in_zsh
 }
 
 @test "bash: gb -D <remote>/HEAD refuses instead of pruning the symbolic ref" {
