@@ -429,3 +429,16 @@ exec $(command -v date) "\$@"
 EOF2
     chmod +x "${_BIN_DIR}/date"
 }
+
+# Fill $1 with links to the system commands except the ones named after it, so a
+# test can see a command as missing even on a box that has it installed.
+mirror_path_without() {
+    local dir="$1" name
+    shift
+    mkdir -p "$dir"
+    ln -s /usr/bin/* "$dir/" 2>/dev/null || true
+    ln -s /bin/* "$dir/" 2>/dev/null || true
+    for name in "$@"; do
+        rm -f "${dir:?}/${name}"
+    done
+}

@@ -108,7 +108,7 @@ _run_script_at() {
         DOTFILES_TEST_MODE=1 \
         HOME="$TEST_TEMP_HOME" \
         XDG_DATA_HOME="$TEST_TEMP_HOME" \
-        PATH="${STUB_BIN}:${PATH}" \
+        PATH="${STUB_BIN}:${BASE_PATH:-$PATH}" \
         WINDOWS_CHROME_EXE="${WINDOWS_CHROME_EXE:-}" \
         WINDOWS_CHROME_DRIVE="${TEST_TEMP_HOME}/no-such-drive" \
         bash "$script" "$@"
@@ -307,6 +307,51 @@ _run_script() { _run_script_at "$SCRIPT" "$@"; }
 
     run cat "$DESKTOP"
     assert_output --partial "Exec=\"${self}\" %u"
+}
+
+# --- register: xdg-utils missing or failing ---
+
+_without_xdg_utils() {
+    _stub_chrome
+    _stub_desktop_tools
+    rm -f "${STUB_BIN}/xdg-settings" "${STUB_BIN}/xdg-mime"
+    mirror_path_without "${TEST_TEMP_HOME}/base-bin" xdg-settings xdg-mime
+    BASE_PATH="${TEST_TEMP_HOME}/base-bin"
+}
+
+@test "--register without xdg-utils says how to install it and re-run" {
+    _without_xdg_utils
+    WINDOWS_CHROME_EXE="$CHROME" _run_script --register
+    assert_success
+    assert_output --partial "sudo apt install xdg-utils"
+    assert_output --partial "--register"
+}
+
+@test "--register without xdg-utils ends by saying only x-www-browser was registered" {
+    _without_xdg_utils
+    WINDOWS_CHROME_EXE="$CHROME" _run_script --register
+    assert_success
+    assert_line --index "$((${#lines[@]} - 1))" --partial "Only x-www-browser was registered; xdg-open is NOT"
+}
+
+@test "--register reports xdg-open as unregistered when both xdg tools fail" {
+    _stub_chrome
+    _stub_desktop_tools
+    printf '#!/bin/sh\nexit 1\n' > "${STUB_BIN}/xdg-settings"
+    printf '#!/bin/sh\nexit 1\n' > "${STUB_BIN}/xdg-mime"
+    WINDOWS_CHROME_EXE="$CHROME" _run_script --register
+    assert_success
+    assert_output --partial "xdg-open is NOT"
+    refute_output --partial "apt install"
+}
+
+@test "--register with working xdg tools prints no unregistered summary" {
+    _stub_chrome
+    _stub_desktop_tools
+    WINDOWS_CHROME_EXE="$CHROME" _run_script --register
+    assert_success
+    refute_output --partial "xdg-open is NOT"
+    refute_output --partial "apt install"
 }
 
 # --- misc ---

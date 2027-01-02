@@ -214,6 +214,7 @@ _register() {
     local apps_dir="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
     local desktop_file="${apps_dir}/${_DESKTOP_ID}"
     local exe main_checkout
+    local xdg_open_ok=0 xdg_missing=0 alt_ok=0
 
     # Defined once and both run and printed from here: the dry run exists to
     # promise what the real run will do, so the two must not drift apart.
@@ -262,21 +263,25 @@ _register() {
     if command -v xdg-settings >/dev/null 2>&1; then
         if "${xdg_default[@]}" >/dev/null 2>&1; then
             ux_success "xdg default-web-browser -> ${_DESKTOP_ID}"
+            xdg_open_ok=1
         else
             ux_info "xdg-settings refused ${_DESKTOP_ID} (common without a desktop environment); relying on the mimeapps defaults below."
         fi
     else
         ux_warning "xdg-settings not found - skipped the xdg-open default."
+        xdg_missing=1
     fi
 
     if command -v xdg-mime >/dev/null 2>&1; then
         if "${xdg_mime[@]}" >/dev/null 2>&1; then
             ux_success "mimeapps http/https/html -> ${_DESKTOP_ID}"
+            xdg_open_ok=1
         else
             ux_warning "xdg-mime failed; check ~/.config/mimeapps.list by hand."
         fi
     else
         ux_warning "xdg-mime not found - skipped the mimeapps defaults."
+        xdg_missing=1
     fi
 
     # x-www-browser lives under /usr/bin and needs root. Never assume a
@@ -286,6 +291,7 @@ _register() {
     elif sudo -n true >/dev/null 2>&1; then
         if sudo "${alt_install[@]}" >/dev/null && sudo "${alt_set[@]}" >/dev/null; then
             ux_success "x-www-browser -> ${_SELF}"
+            alt_ok=1
         else
             ux_warning "update-alternatives failed - x-www-browser left untouched."
         fi
@@ -293,6 +299,20 @@ _register() {
         ux_warning "sudo needs a password - run these two lines to finish x-www-browser:"
         ux_bullet "sudo $(_quoted_cmd "${alt_install[@]}")"
         ux_bullet "sudo $(_quoted_cmd "${alt_set[@]}")"
+    fi
+
+    # Last, so a partial run does not read as success under the ticks above.
+    if [ "$xdg_missing" = "1" ]; then
+        ux_warning "xdg-utils is missing - install it, then run --register again:"
+        ux_bullet "sudo apt install xdg-utils"
+        ux_bullet "$(_quoted_cmd "$_SELF" --register)"
+    fi
+    if [ "$xdg_open_ok" = "0" ]; then
+        if [ "$alt_ok" = "1" ]; then
+            ux_warning "Only x-www-browser was registered; xdg-open is NOT."
+        else
+            ux_warning "xdg-open is NOT registered."
+        fi
     fi
 }
 
