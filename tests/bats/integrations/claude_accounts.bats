@@ -377,6 +377,16 @@ _settings_copy() {
     [ "$(jq -r '.hooks.Stop' "$HOME/.claude-personal/settings.json.bak-setup")" = "bad" ]
 }
 
+@test "bash: _claude_ensure_settings_copy leaves an existing settings.json alone without jq (#2736)" {
+    mkdir -p "$HOME/.claude-personal"
+    printf '{"model":"opus"}\n' > "$HOME/.claude-personal/settings.json"
+
+    run_in_bash "command() { [ \"\$2\" != jq ] && builtin command \"\$@\"; }; jq() { return 127; }; _claude_ensure_settings_copy '${DOTFILES_ROOT}/claude/settings.json' '$HOME/.claude-personal/settings.json'; echo \"rc=\$?\""
+    assert_output --partial "rc=0"
+    assert_output --partial "jq 없음"
+    [ "$(cat "$HOME/.claude-personal/settings.json")" = '{"model":"opus"}' ]
+}
+
 @test "bash: _claude_ensure_settings_copy keeps the old settings.json when the copy fails (#2630)" {
     mkdir -p "$HOME/.claude-personal"
     ln -s "${DOTFILES_ROOT}/claude/settings.json" "$HOME/.claude-personal/settings.json"
