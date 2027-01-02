@@ -58,18 +58,15 @@ _setup_with_network() {
 }
 
 _step_hint() {
-    # A critical failure skips _setup_next_steps and the re-run finds the key, so
-    # this is the last chance to say what a new SSH key still needs (#2701).
+    # A critical failure skips the lists after the summary, so this is the last chance
+    # to say what a new SSH key still needs (#2701; the re-run finds the key) and what
+    # the gates left missing (#2736).
     case "$1" in
-    git | claude | verify-config)
+    bash | zsh | git | claude | verify-config)
         if [ "${SETUP_NEW_SSH_KEY:-0}" = 1 ] && [ -f "$HOME/.ssh/id_ed25519" ]; then
             ux_bullet_sub "새 SSH 키: 백업 복원은 senv ssh restore (age 키 설치 뒤), 백업이 없으면 $HOME/.ssh/id_ed25519.pub 내용을 GitHub Settings > SSH and GPG keys 에 등록"
         fi
-        ;;
-    esac
-    # Same for what the gates left missing (#2736). setup-extras.sh has no gates.
-    case "$1" in
-    bash | zsh | git | claude | verify-config)
+        # setup-extras.sh has no gates.
         if declare -F _setup_missing_notice >/dev/null; then _setup_missing_notice; fi
         ;;
     esac
