@@ -293,8 +293,17 @@ _gb_delete_remote_single() {
     # Exit 2 = the server answered and has no such branch: only the local
     # tracking ref is stale (#2730). Any other failure (network, auth) proves
     # nothing, so it takes the normal path and keeps the ref.
-    git ls-remote --exit-code --heads "$remote" "refs/heads/$branch" >/dev/null 2>&1 || ls_rc=$?
-    if [ "$ls_rc" -eq 2 ]; then
+    # Ask every push URL: that is where `push --delete` writes, while
+    # ls-remote by remote name reads the fetch URL.
+    local url absent=1
+    while IFS= read -r url; do
+        ls_rc=0
+        git ls-remote --exit-code --heads "$url" "refs/heads/$branch" </dev/null >/dev/null 2>&1 || ls_rc=$?
+        [ "$ls_rc" -eq 2 ] || absent=0
+    done <<EOF
+$(git remote get-url --push --all "$remote")
+EOF
+    if [ "$absent" -eq 1 ]; then
         if git branch -dr "$remote/$branch"; then
             ux_success "'$branch' was already deleted on '$remote' — removed the stale tracking ref."
             return 0
