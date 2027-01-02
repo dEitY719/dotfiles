@@ -75,6 +75,7 @@ _herdr_install_plugins() {
 	fi
 
 	if ! command -v herdr >/dev/null 2>&1; then
+		# _step_digest (shell-common/lib/setup/entry.sh) greps this line for summary mode (#2728).
 		ux_info "herdr not on PATH — plugin bootstrap skipped"
 		ux_bullet "Install: herdr-install (also runs this script and installs the Claude hook)"
 		return 0

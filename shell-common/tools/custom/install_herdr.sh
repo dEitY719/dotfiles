@@ -72,12 +72,12 @@ install_herdr_via_release() {
 # it copies the settings.json SSOT over herdr's edit afterwards (internal PCs:
 # gateway-cli owns that file, and the SessionStart drift hook undoes the edit).
 herdr_run_followups() {
-    local root script
+    local script
     . "${SHELL_COMMON}/lib/dotfiles_root.sh"
-    root=$(_resolve_dotfiles_root_canonical "$DOTFILES_ROOT") # main worktree (#589)
+    _dotfiles_root_canonicalize # main worktree (#589)
     for script in herdr/setup.sh claude/setup.sh; do
         # Both look herdr up on PATH, which may not have ~/.local/bin yet.
-        if ! SHELL_COMMON="$root/shell-common" PATH="${HERDR_BIN%/*}:$PATH" bash "$root/$script"; then
+        if ! PATH="${HERDR_BIN%/*}:$PATH" bash "$DOTFILES_ROOT/$script"; then
             ux_warning "$script failed; herdr itself is installed. Retry: herdr-install"
         fi
     done
