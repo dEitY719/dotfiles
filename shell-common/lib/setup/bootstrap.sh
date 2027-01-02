@@ -291,6 +291,8 @@ _setup_next_steps() {
         if [ "$SETUP_MODE" = internal ]; then
             key=$(_setup_age_key_file)
             ux_bullet_sub "vault 에 접근할 수 없으면: mkdir -p ${key%/*}, 기존 PC 의 keys.txt 를 $key 에 복사, chmod 600 $key (docs/guide/commands/sops.md)"
+        else
+            ux_bullet_sub "vault 에서 받을 수 없으면 수동 복사: docs/guide/commands/sops.md"
         fi
     fi
     if [ "$SETUP_NEW_SSH_KEY" = 1 ]; then
