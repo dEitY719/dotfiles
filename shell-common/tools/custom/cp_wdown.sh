@@ -104,7 +104,8 @@ EOF
 
     # --- Get Windows Downloads path (robust) ---
     if [ -z "$src" ]; then
-        local ps_cmd="(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"
+        # Windows programs write the OEM code page by default, not UTF-8 (#2744).
+        local ps_cmd="[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding; (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path"
         local win_downloads=""
 
         # 1) pwsh.exe
@@ -120,7 +121,7 @@ EOF
         # 3) cmd.exe USERPROFILE\Downloads
         if [ -z "$win_downloads" ] && command -v cmd.exe >/dev/null 2>&1; then
             local userprofile
-            userprofile=$(cmd.exe /C "echo %USERPROFILE%" 2>/dev/null | tr -d '\r')
+            userprofile=$(cmd.exe /u /c "echo %USERPROFILE%" 2>/dev/null | iconv -f UTF-16LE -t UTF-8 | tr -d '\r')
             if [ -n "$userprofile" ]; then
                 win_downloads="${userprofile}\\Downloads"
             fi
@@ -174,7 +175,7 @@ EOF
     if ((dryrun)); then
         ux_info "[dry-run] No files were actually copied"
     elif ((any_copied)); then
-        ((verbose)) && ux_success "Done"
+        if ((verbose)); then ux_success "Done"; fi
     else
         ux_warning "Nothing copied"
         return 1
