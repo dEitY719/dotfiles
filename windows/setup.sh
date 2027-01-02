@@ -10,7 +10,7 @@
 #          the Windows user account and makes it the Terminal default, so icons
 #          do not render as replacement glyphs.
 #          Also installs VS Code for Windows and its WSL extension, which the
-#          `code` command in WSL needs. An existing VS Code is never upgraded.
+#          `code` command in WSL needs. A VS Code it finds is left as it is.
 # WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
 #
 # settings.json is owned by Windows Terminal (it rewrites it from its GUI), so
