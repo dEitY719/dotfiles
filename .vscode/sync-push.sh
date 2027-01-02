@@ -86,7 +86,8 @@ elif is_wsl; then
     fi
     # WSL 환경: Windows의 VS Code 설정 경로 사용
     # Windows APPDATA 경로를 가져와서 WSL 경로로 변환
-    WIN_APPDATA=$(cmd.exe /c "echo %APPDATA%" 2>/dev/null | tr -d '\r')
+    # /u + iconv: cmd.exe 는 그냥 두면 UTF-8 이 아닌 OEM 코드 페이지로 써서 비 ASCII 사용자 이름이 깨진다 (#2742)
+    WIN_APPDATA=$(cmd.exe /u /c "echo %APPDATA%" 2>/dev/null | iconv -f UTF-16LE -t UTF-8 | tr -d '\r') || WIN_APPDATA=""
     if [[ -n "$WIN_APPDATA" ]]; then
         WSL_APPDATA=$(wslpath "$WIN_APPDATA")
         VSCODE_SETTINGS_PATH="$WSL_APPDATA/Code/User/settings.json"
