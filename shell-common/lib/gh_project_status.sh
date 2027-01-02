@@ -687,6 +687,156 @@ _gh_project_status_mutate() {
         >/dev/null 2>&1
 }
 
+# Safety net for boards whose builtin "Auto-add to project" never fires (#2727):
+# put an Issue on one named board with Status=Backlog, unless it is already
+# there. Unlike _gh_project_status_sync this is NOT best-effort — a silent
+# skip would hide that the safety net is dead, so every failure returns 1.
+#
+# Usage: _gh_project_add_backlog <issue-number> --project <owner>/<number> \
+#            [--repo <owner/repo>]
+# Returns: 0 — added, already on the board, or opted out. 1 — anything else.
+_gh_project_add_backlog() {
+    [ -n "${ZSH_VERSION-}" ] && emulate -L sh
+    local _num="${1-}" _project="" _repo_opt=""
+    [ "$#" -ge 1 ] && shift
+    while [ "$#" -ge 2 ]; do
+        case "$1" in
+            --project) _project="$2" ;;
+            --repo) _repo_opt="$2" ;;
+            *) break ;;
+        esac
+        shift 2
+    done
+    if [ "${GH_PROJECT_STATUS_SYNC-1}" = "0" ] \
+        || [ "${GH_FLOW_PROJECT_STATUS_SYNC-1}" = "0" ]; then
+        return 0
+    fi
+
+    local _powner="${_project%/*}" _pnum="${_project##*/}"
+    case "$_num" in '' | *[!0-9]*) _num="" ;; esac
+    case "$_pnum" in '' | *[!0-9]*) _pnum="" ;; esac
+    if [ "$#" -ne 0 ] || [ -z "$_num" ] || [ -z "$_pnum" ] || [ -z "$_powner" ] \
+        || [ "$_powner" = "$_project" ]; then
+        printf '[gh-project-status] usage: _gh_project_add_backlog <issue-number> --project <owner>/<number> [--repo <owner/repo>]\n' >&2
+        return 1
+    fi
+
+    _gh_project_status_ensure_host
+    local _resolved _owner _repo
+    if ! _resolved=$(_gh_project_status_resolve_owner_repo "$_repo_opt"); then
+        printf '[gh-project-status] could not determine owner/repo\n' >&2
+        return 1
+    fi
+    _owner="${_resolved%% *}"
+    _repo="${_resolved#* }"
+
+    # Output: project.id|field.id|option.id|issue.id|("1" when already there).
+    # gh's stderr is left on the log: it is the only clue to a 401 or a
+    # missing project. shortcut: first 100 memberships only, paginate if an
+    # issue ever sits on more boards than that.
+    local _out _proj _field _option _issue _has
+    # Variables: $powner String!, $pnum Int!, $owner String!, $repo String!, $num Int!
+    # shellcheck disable=SC2016
+    _out=$(gh api graphql \
+        -f query='
+          query($powner: String!, $pnum: Int!, $owner: String!, $repo: String!, $num: Int!) {
+            repositoryOwner(login: $powner) {
+              ... on ProjectV2Owner {
+                projectV2(number: $pnum) {
+                  id
+                  field(name: "Status") {
+                    ... on ProjectV2SingleSelectField { id options(names: ["Backlog"]) { id } }
+                  }
+                }
+              }
+            }
+            repository(owner: $owner, name: $repo) {
+              issue(number: $num) { id projectItems(first: 100) { nodes { project { id } } } }
+            }
+          }' \
+        -f powner="$_powner" -F pnum="$_pnum" \
+        -f owner="$_owner" -f repo="$_repo" -F num="$_num" \
+        --jq '.data.repositoryOwner.projectV2 as $p | .data.repository.issue as $i
+              | [$p.id, $p.field.id, $p.field.options[0].id, $i.id,
+                 (if any($i.projectItems.nodes[]?; .project.id == $p.id) then "1" else "" end)]
+              | map(. // "") | join("|")') || return 1
+    IFS='|' read -r _proj _field _option _issue _has <<EOF
+$_out
+EOF
+    if [ -z "$_proj" ] || [ -z "$_issue" ]; then
+        printf '[gh-project-status] project %s or issue #%s not found\n' "$_project" "$_num" >&2
+        return 1
+    fi
+    # The option id is spliced into query text below, so hold it to the
+    # node-id alphabet.
+    case "$_option" in
+        '' | *[!A-Za-z0-9_=+/-]*)
+            printf '[gh-project-status] project %s has no Status "Backlog" option\n' "$_project" >&2
+            return 1
+            ;;
+    esac
+    if [ -n "$_has" ]; then
+        printf '[gh-project-status] issue #%s already on %s, skipping\n' "$_num" "$_project"
+        return 0
+    fi
+
+    # addProjectV2ItemById returns the existing item if the builtin won the
+    # race since the lookup; its Status is read back so it is not overwritten.
+    local _item _current
+    # Variables: $proj ID!, $content ID!
+    # shellcheck disable=SC2016
+    _out=$(gh api graphql \
+        -f query='
+          mutation($proj: ID!, $content: ID!) {
+            addProjectV2ItemById(input: {projectId: $proj, contentId: $content}) {
+              item {
+                id
+                fieldValueByName(name: "Status") {
+                  ... on ProjectV2ItemFieldSingleSelectValue { name }
+                }
+              }
+            }
+          }' \
+        -f proj="$_proj" -f content="$_issue" \
+        --jq '.data.addProjectV2ItemById.item | [.id, .fieldValueByName.name] | map(. // "") | join("|")') || return 1
+    IFS='|' read -r _item _current <<EOF
+$_out
+EOF
+    if [ -z "$_item" ]; then
+        printf '[gh-project-status] adding issue #%s to %s returned no item\n' "$_num" "$_project" >&2
+        return 1
+    fi
+    if [ -n "$_current" ] && [ "$_current" != "Backlog" ]; then
+        printf '[gh-project-status] issue #%s already on %s as "%s", leaving it\n' "$_num" "$_project" "$_current"
+        return 0
+    fi
+
+    # Option id inline, not a GraphQL variable: some GHES schemas reject a
+    # variable for singleSelectOptionId with a type mismatch (#2727).
+    # Variables: $proj ID!, $item ID!, $field ID!
+    # shellcheck disable=SC2016
+    gh api graphql \
+        -f query='
+          mutation($proj: ID!, $item: ID!, $field: ID!) {
+            updateProjectV2ItemFieldValue(input: {
+              projectId: $proj
+              itemId: $item
+              fieldId: $field
+              value: { singleSelectOptionId: "'"$_option"'" }
+            }) { clientMutationId }
+          }' \
+        -f proj="$_proj" -f item="$_item" -f field="$_field" >/dev/null || return 1
+
+    sleep "${_GH_PROJECT_STATUS_VERIFY_SLEEP-1}"
+    _current=$(_gh_project_status_query_current issue "$_num" "$_owner/$_repo" "$_proj") || _current=""
+    if [ "$_current" != "Backlog" ]; then
+        printf '[gh-project-status] issue #%s added to %s but Status is "%s", not "Backlog"\n' \
+            "$_num" "$_project" "$_current" >&2
+        return 1
+    fi
+    printf '[gh-project-status] issue #%s added to %s as "Backlog" (verified)\n' "$_num" "$_project"
+}
+
 # Print one closing-issue number per line for PR <num> in <owner/repo>.
 # Stays silent on every failure mode (boards-not-set-up, GraphQL errors,
 # missing args, malformed repo) so the caller's for-loop just iterates over
@@ -771,13 +921,16 @@ _gh_project_status_in_list() {
 #     functionally broken without it even while they stay defined. That is
 #     the converse the old three-name check wrongly assumed, #1421)
 #   - _gh_pr_closing_issue_numbers     (PR→issue link; gh-pr, gh-pr-merge)
+#   - _gh_project_add_backlog          (issue-opened safety net; called by
+#     project-board-sync.yml, #2727)
 # If any one is missing the helper is broken as a whole — fail loudly.
 # Per gemini-code-assist review on PR #725; list extended per #1421.
 for _gh_ps_selfcheck_fn in \
     _gh_project_status_sync \
     _gh_project_status_query_current \
     _gh_project_status_normalize_repo \
-    _gh_pr_closing_issue_numbers; do
+    _gh_pr_closing_issue_numbers \
+    _gh_project_add_backlog; do
     command -v "$_gh_ps_selfcheck_fn" >/dev/null 2>&1 && continue
     printf '[gh_project_status] BUG: %s undefined after source — board sync / closing-issue link will silently no-op. See dotfiles #724.\n' \
         "$_gh_ps_selfcheck_fn" >&2
