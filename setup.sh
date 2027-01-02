@@ -89,7 +89,7 @@ setup_help() {
     ux_bullet "DOTFILES_SETUP_VERBOSE=1: same as -v"
     ux_bullet "DOTFILES_SETUP_CHOICE=1|2|3: answer the environment menu (public/internal/external) non-interactively"
     ux_bullet "Required steps only; other harnesses and convenience tools: ./setup-extras.sh"
-    ux_bullet "Stops with the exact fix commands when something required is missing; re-run ./setup.sh to continue"
+    ux_bullet "Missing tools, logins and keys do not stop the run: their commands are listed at the end; run them, then ./setup.sh again"
 }
 
 main() {
@@ -119,20 +119,20 @@ main() {
         case "$SETUP_CHOICE" in 1) sc_label+=" (public)" ;; 2) sc_label+=" (internal)" ;; 3) sc_label+=" (external)" ;; esac
     fi
     # Writes proxy.local.sh / security.local.sh, so it stays ahead of every
-    # download below. Every gate level past here depends on the saved mode.
+    # download below. What the steps past here install depends on the saved mode.
     step_run "$sc_label" critical "${sc_step[@]}"
-    _setup_resolve_gate
+    _setup_resolve_mode
 
     _setup_phase 2 "Claude Code 설치"
-    step_run "Claude Code" "$SETUP_GATE_LEVEL" _setup_ensure_claude
+    step_run "Claude Code" notice _setup_ensure_claude
     _setup_claude_next_steps
 
     _setup_phase 3 "사전 조건 확인"
     _setup_install_apt_prereqs # not a step_run: sudo must be able to prompt (#2652)
-    step_run "사전 조건" "$SETUP_GATE_LEVEL" _setup_prereq_check
+    step_run "사전 조건" notice _setup_prereq_check
 
     _setup_phase 4 "인증과 키 확인"
-    step_run "인증과 키" "$SETUP_GATE_LEVEL" _setup_auth_check
+    step_run "인증과 키" notice _setup_auth_check
 
     _setup_phase 5 "설정 단계"
     # bats submodules so a fresh clone's ./tests/test doesn't skip bats (#1398).
@@ -160,6 +160,7 @@ main() {
     step_run verify-config critical ./scripts/verify-config-files.sh
 
     step_summary setup
+    _setup_missing_notice
     _setup_next_steps
     _setup_claude_skip_notice
     _setup_omz_notice

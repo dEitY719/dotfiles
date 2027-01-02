@@ -14,17 +14,16 @@
 # entry.sh's hint function. The one sudo caller, _setup_install_apt_prereqs, is
 # not a step: setup.sh calls it directly, so the password prompt is visible.
 #
-# Gate level: public PCs stop on a missing item (critical); internal/external
-# PCs get a notice and carry on, because the install routes on those networks
-# are unconfirmed and a working PC must not start failing (#2343 open question).
-# Installing the `auto` tools is separate from the level: external does it too,
-# only internal prints the command instead (#2657).
+# The gate steps are notices on every PC (#2736): a missing item never stops the
+# run, _setup_missing_notice and _setup_next_steps repeat it after the summary.
+# The mode still decides what is installed: public and external PCs install the
+# `auto` tools, internal ones only get the command (#2657).
 
 SETUP_MODE=""
-SETUP_GATE_LEVEL=notice
 SETUP_CLAUDE_STATE=present
 SETUP_CLAUDE_SKIPPED=0
 SETUP_FIXES=()
+SETUP_MISSING=()
 SETUP_NEED_GH=0
 SETUP_NEED_AGE=0
 SETUP_NEW_SSH_KEY=0
@@ -76,15 +75,13 @@ _setup_ca_cert_path() {
     printf '%s\n' "$cert"
 }
 
-_setup_resolve_gate() {
+_setup_resolve_mode() {
     case "${SETUP_CHOICE:-}" in
     1) SETUP_MODE=public ;;
     2) SETUP_MODE=internal ;;
     3) SETUP_MODE=external ;;
     *) SETUP_MODE=$(_dotfiles_setup_mode) || SETUP_MODE="" ;; # verbose path: the menu saved it
     esac
-    SETUP_GATE_LEVEL=notice
-    if [ "$SETUP_MODE" = public ]; then SETUP_GATE_LEVEL=critical; fi
 }
 
 # Trust this repo's mise.toml and nothing else (#2674): mise shims (sops, age) read
@@ -225,6 +222,7 @@ _setup_prereq_check() {
     done < <(_setup_prereq_table)
     _setup_trust_mise
     STEP_NOTE="${failed:+자동 설치 실패: $failed}"
+    SETUP_MISSING=("${SETUP_FIXES[@]}") # the plugins step reuses SETUP_FIXES
     [ ${#SETUP_FIXES[@]} -eq 0 ]
 }
 
@@ -241,24 +239,13 @@ _setup_age_key_file() {
 }
 
 # Not done yet is normal on a new PC, so the notice line names what is missing and
-# _setup_next_steps prints the commands (#2701). A critical gate never gets that
-# far and stops before ~/.bashrc is linked, so its commands are printed here and
-# load senv themselves.
+# _setup_next_steps prints the commands (#2701).
 _setup_auth_check() {
-    SETUP_FIXES=()
     SETUP_NEED_GH=0
     SETUP_NEED_AGE=0
     if ! _setup_find_tool gh >/dev/null || ! _setup_gh_logged_in; then SETUP_NEED_GH=1; fi
     if [ ! -s "$(_setup_age_key_file)" ]; then SETUP_NEED_AGE=1; fi
     if [ "$SETUP_NEED_GH$SETUP_NEED_AGE" = 00 ]; then return 0; fi
-    if [ "$SETUP_GATE_LEVEL" = critical ]; then
-        if [ "$SETUP_NEED_GH" = 1 ]; then SETUP_FIXES+=("gh 로그인: gh auth login --insecure-storage"); fi
-        if [ "$SETUP_NEED_AGE" = 1 ]; then
-            SETUP_FIXES+=("age 키 (vault 에서 설치, passphrase 입력): bash --rcfile $(printf '%q' "${DOTFILES_DIR}/bash/main.bash") -ic 'senv key setup'")
-            SETUP_FIXES+=("vault 에서 받을 수 없으면 수동 복사: docs/guide/commands/sops.md")
-        fi
-        return 1
-    fi
     STEP_PENDING=1
     case "$SETUP_NEED_GH$SETUP_NEED_AGE" in
     11) STEP_NOTE="미완료: gh 로그인, age 키" ;;
@@ -268,31 +255,34 @@ _setup_auth_check() {
     return 1
 }
 
+# The gates do not stop the run (#2736), and the steps after them scroll their
+# commands away: list what is still missing once more after the summary.
+_setup_missing_notice() {
+    local item claude=0
+    case "$SETUP_CLAUDE_STATE" in manual | failed) claude=1 ;; esac
+    if [ "$claude" = 0 ] && [ ${#SETUP_MISSING[@]} -eq 0 ]; then return 0; fi
+    ux_info "빠진 항목: 설치한 뒤 ./setup.sh 를 다시 실행하세요"
+    if [ "$claude" = 1 ]; then
+        ux_bullet "Claude Code 미설치"
+        _setup_hint_claude
+    fi
+    for item in "${SETUP_MISSING[@]}"; do ux_bullet "$item"; done
+}
+
 # What is left for the user, in the order it has to be done (#2701): senv exists
 # only in a reloaded shell, the vault needs the login, the SSH key the age key.
 _setup_next_steps() {
     local n=1 key
     ux_info "다음 할 일 (순서대로)"
-    # A notice-level PC can finish without zsh.
+    # A PC can finish without zsh.
     if type -P zsh >/dev/null; then
         ux_numbered 1 "exec zsh   # 새 설정과 PATH 적용 (bash 사용자는 exec bash)"
     else
         ux_numbered 1 "exec bash   # 새 설정과 PATH 적용"
     fi
     if [ "$SETUP_NEED_GH" = 1 ]; then
-        if ! _setup_find_tool gh >/dev/null; then
-            n=$((n + 1))
-            ux_numbered "$n" "$(_setup_pkg_cmd gh)"
-        fi
         n=$((n + 1))
         ux_numbered "$n" "gh auth login --insecure-storage"
-    fi
-    # internal PCs do not auto-install these, and senv stops without them.
-    if [ "$SETUP_NEED_AGE$SETUP_NEW_SSH_KEY" != 00 ]; then
-        if ! _setup_find_tool age >/dev/null || ! _setup_find_tool sops >/dev/null; then
-            n=$((n + 1))
-            ux_numbered "$n" "install-sops-age   # senv 에 필요한 age, sops 설치"
-        fi
     fi
     if [ "$SETUP_NEED_AGE" = 1 ]; then
         n=$((n + 1))

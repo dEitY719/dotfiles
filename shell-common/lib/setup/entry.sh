@@ -72,7 +72,7 @@ _step_hint() {
     "bats submodule") ux_bullet_sub "git submodule update --init --recursive tests/bats/lib" ;;
     verify-config) ux_bullet_sub "로그에 표시된 손상 파일(JSON/NBSP/BOM/NUL)을 고친 뒤 재실행" ;;
     "Claude Code") _setup_hint_claude ;;
-    "사전 조건" | "인증과 키" | plugins)
+    "사전 조건" | plugins)
         local fix
         for fix in "${SETUP_FIXES[@]}"; do ux_bullet_sub "$fix"; done
         ;;

@@ -22,20 +22,21 @@
 - **멱등**: 재실행해도 수렴 후에는 아무것도 바꾸지 않는다. 먼저 상태를 확인한다
   (파일 존재, 링크 대상 일치 등).
 - **단계 결과 3구분 (#2343 F-9)**: 단계마다 수준을 하나 고른다.
-  - **critical(필수)**: 즉시 중단하고 해결 명령을 출력한다(zsh 설치 실패, Claude Code
-    설치 실패, `gh` 미인증 — public PC 기준).
+  - **critical(필수)**: 즉시 중단하고 해결 명령을 출력한다(예: `git`, `claude` 설정
+    스텝 실패).
   - **optional(선택)**: 사용자가 쓰지 않는 도구면 조용히 건너뛴다(예: VS Code, OpenCode,
     Hermes 초기 설정). 서브스크립트는 `ux_info` 로 알리고, 요약 모드에도 한 줄 보일
     내용은 `shell-common/lib/setup/entry.sh` 의 `_step_digest` 에 등록한다. 실패만 요약에 모은다.
-  - **notice(안내)**: 요약에 표시만 하고 계속한다(예: 스킬 clone 실패, 플러그인 복원
-    잔여). 경고·실패로 집계하지 않는다.
+  - **notice(안내)**: 요약에 표시만 하고 계속한다(예: 게이트 단계의 빠진 항목, 스킬
+    clone 실패, 플러그인 복원 잔여). 경고·실패로 집계하지 않는다.
   사용자가 의도한 부재(설정 디렉터리 없음)는 경고가 아닌 dim/info 로 출력한다.
-- **멈추면 재실행이 재개**: 조치가 필요한 항목은 그 자리에서 멈추고 명령을 출력한다.
+- **재실행이 재개**: critical 실패는 그 자리에서 멈추고 명령을 출력한다. 게이트 단계의
+  빠진 항목은 멈추지 않고 마지막에 명령을 모아 출력한다(#2736).
   사전 조건처럼 여러 항목을 검사하는 단계는 빠진 항목을 한 번에 모두 출력한다.
   진행 상태 파일은 두지 않는다 — 단계가 멱등이라 같은 스크립트 재실행이 곧 재개다.
 - **게이트 단계 (`shell-common/lib/setup/bootstrap.sh`)**: Claude Code 설치, 사전
-  조건 표(`_setup_prereq_table` SSOT), 인증과 키는 public 에서 critical,
-  internal/external 에서 notice 로 실행한다(사내망 설치 경로 미확정). sudo 가 필요 없는
+  조건 표(`_setup_prereq_table` SSOT), 인증과 키는 모든 모드에서
+  notice 로 실행한다(#2736). sudo 가 필요 없는
   `auto` 행(`mise`, `uv`, `sops`, `age`)은 public 과 external 에서 자동 설치하고,
   internal 은 명령만 출력한다(#2657). 설치는 `env/proxy.sh` 와 `env/security.sh` 를 읽은
   환경에서 실행한다 — external 은 CA 가 적용되고, `proxy.local.sh` 는 쓰지 않으므로
@@ -116,9 +117,10 @@
   등록 방법은 "다음 할 일" 에 출력한다(#2701). setup 은 ssh-agent 를 시작하지 않는다 — 이미 실행 중인 agent 가 있을 때만
   키를 등록하고, 실패하면 경고로 표시한다.
 - **다음 할 일 (#2701)**: 최종 집계 바로 뒤에 `_setup_next_steps` 가 사용자가 칠 명령을
-  번호순으로 출력한다 — 셸 재시작, (없으면) `gh`, `age` 설치, `gh auth login`, `senv key setup`, `senv ssh restore` 중
-  해당하는 것만. 중간 스텝은 무엇이 빠졌는지 한 줄만 남긴다. public 은 4단계에서 멈추므로
-  조치 블록에 같은 순서로 출력하고, 아직 `~/.bashrc` 가 없어 `senv` 를 직접 로드하는 명령을 쓴다.
+  번호순으로 출력한다 — 셸 재시작, `gh auth login`, `senv key setup`, `senv ssh restore` 중
+  해당하는 것만. 인증과 키 스텝은 무엇이 빠졌는지 한 줄만 남긴다.
+- **빠진 항목 (#2736)**: Claude Code 나 사전 조건이 빠졌으면 "다음 할 일" 바로 앞에
+  `_setup_missing_notice` 가 항목별 명령을 다시 출력한다(`gh`, `age`, `sops` 설치 명령 포함).
 - **미완료 표시 (#2701)**: 미완료가 정상인 확인 스텝(인증과 키)은 `STEP_PENDING=1` 로
   `(exit N)` 을 숨긴다. 실제 실패를 알리는 notice 스텝에는 쓰지 않는다.
 - **실패**: 빨강 블록(exit code, 로그 마지막 20줄, `bash -x` 재현 명령). critical
