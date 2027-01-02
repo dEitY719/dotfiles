@@ -1024,11 +1024,11 @@ herdr/setup.sh
 hermes/setup.sh
 pyenv/setup.sh
 agy/setup.sh
+windows/setup.sh
 vscode-extensions/setup.sh
 global-packages/setup.sh
 apt/setup.sh
 mcporter/setup.sh
-windows/setup.sh
 scripts/setup-skills-ssot.sh
 shell-common/tools/custom/avatar_watched_repos.sh
 scripts/verify-config-files.sh"

@@ -8,7 +8,7 @@
 | 스크립트 | 대상 | 스텝 |
 |---|---|---|
 | `./setup.sh` (필수) | 셸, git, Claude Code, 스킬 플러그인 | shell-common, Claude Code, 사전 조건, 인증과 키, bats submodule, bash, zsh, git, symlinks, claude, ssh, gh, skills-clone, plugins, verify-config |
-| `./setup-extras.sh` (부록) | 다른 harness, 편의 도구 | obsidian, herdr, hermes, pyenv, agy, vscode-extensions, vscode-settings, global-packages, apt-packages, mcporter, windows, skills-ssot, avatar-watched-repos, verify-config |
+| `./setup-extras.sh` (부록) | 다른 harness, 편의 도구 | obsidian, herdr, hermes, pyenv, agy, windows, vscode-extensions, vscode-settings, global-packages, apt-packages, mcporter, skills-ssot, avatar-watched-repos, verify-config |
 
 - 새 스텝은 없어도 셸, git, Claude Code 가 동작하면 부록에 둔다.
 - `setup.sh` 는 부록을 자동 호출하지 않고, 마지막에 한 줄로 안내만 한다. 부록을 쓰는
