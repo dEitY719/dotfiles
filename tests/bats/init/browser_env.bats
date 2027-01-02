@@ -59,6 +59,8 @@ _source_run() {
         "WINDOWS_CHROME_DRIVE=${TEST_TEMP_HOME}/no-such-drive" \
         "DOTFILES_NO_BROWSER_HINT=${DOTFILES_NO_BROWSER_HINT-1}" \
         "XDG_DATA_HOME=${TEST_TEMP_HOME}/xdg" \
+        "XDG_CONFIG_HOME=${TEST_TEMP_HOME}/config" \
+        "PATH=${TEST_PATH:-$PATH}" \
         "$@" -c ". '${BROWSER_ENV}'
 printenv BROWSER || true"
 }
@@ -141,14 +143,61 @@ _need_zsh() { command -v zsh > /dev/null 2>&1 || skip "zsh not available"; }
     assert_output "$WRAPPER"
 }
 
-@test "bash: the register hint is silent once windows-chrome.desktop exists" {
+# A complete registration: xdg-open on PATH, the desktop entry, and mimeapps
+# naming it. Each test below removes one of the three.
+_registered() {
+    local bin="${TEST_TEMP_HOME}/bin"
+    mirror_path_without "$bin" xdg-open
+    printf '#!/bin/sh\n' > "${bin}/xdg-open"
+    chmod +x "${bin}/xdg-open"
+    TEST_PATH="$bin"
+    mkdir -p "${TEST_TEMP_HOME}/xdg/applications" "${TEST_TEMP_HOME}/config"
+    : > "${TEST_TEMP_HOME}/xdg/applications/windows-chrome.desktop"
+    printf '[Default Applications]\nx-scheme-handler/https=windows-chrome.desktop\n' \
+        > "${TEST_TEMP_HOME}/config/mimeapps.list"
+}
+
+_hint_run() { DOTFILES_NO_BROWSER_HINT= WINDOWS_CHROME_EXE="$CHROME" "$@"; }
+
+@test "bash: the register hint is silent once xdg-open is fully registered" {
     _wsl_proc
     _stub_chrome
-    mkdir -p "${TEST_TEMP_HOME}/xdg/applications"
-    : > "${TEST_TEMP_HOME}/xdg/applications/windows-chrome.desktop"
-    DOTFILES_NO_BROWSER_HINT= WINDOWS_CHROME_EXE="$CHROME" _source_bash_i
+    _registered
+    _hint_run _source_bash_i
     assert_success
     assert_output "$WRAPPER"
+}
+
+@test "zsh: the register hint is silent once xdg-open is fully registered" {
+    _need_zsh
+    _wsl_proc
+    _stub_chrome
+    _registered
+    _hint_run _source_zsh_i
+    assert_success
+    assert_output "$WRAPPER"
+}
+
+@test "bash: a desktop entry without a mimeapps default keeps the hint" {
+    _wsl_proc
+    _stub_chrome
+    _registered
+    rm "${TEST_TEMP_HOME}/config/mimeapps.list"
+    _hint_run _source_bash_i
+    assert_success
+    assert_output --partial "--register"
+    refute_output --partial "apt install"
+}
+
+@test "bash: a missing xdg-open keeps the hint and names xdg-utils" {
+    _wsl_proc
+    _stub_chrome
+    _registered
+    rm "${TEST_PATH}/xdg-open"
+    _hint_run _source_bash_i
+    assert_success
+    assert_output --partial "sudo apt install xdg-utils"
+    assert_output --partial "--register"
 }
 
 @test "bash: DOTFILES_NO_BROWSER_HINT silences the register hint" {

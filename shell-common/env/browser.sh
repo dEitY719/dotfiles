@@ -45,11 +45,18 @@ if [ -r "$_browser_helper" ]; then
             # so it stays an explicit step. Silence: DOTFILES_NO_BROWSER_HINT=1.
             # Interactive shells only (#2294): a forced non-interactive init (bats
             # `run`, pytest pty, scripts) would leak the line into captured output.
+            # The desktop entry alone proves nothing: --register writes it even when
+            # xdg-utils is missing and no default gets set.
             if [ -z "${DOTFILES_NO_BROWSER_HINT-}" ] &&
-                case $- in *i*) true ;; *) false ;; esac &&
-                [ ! -e "${XDG_DATA_HOME:-$HOME/.local/share}/applications/windows-chrome.desktop" ]; then
-                printf '[hint] xdg-open is not on Windows Chrome yet - run: %s --register\n' \
-                    "$_browser_wrapper" >&2
+                case $- in *i*) true ;; *) false ;; esac; then
+                if ! command -v xdg-open >/dev/null 2>&1; then
+                    printf '[hint] xdg-open is missing - run: sudo apt install xdg-utils, then: %s --register\n' \
+                        "$_browser_wrapper" >&2
+                elif [ ! -e "${XDG_DATA_HOME:-$HOME/.local/share}/applications/windows-chrome.desktop" ] ||
+                    ! grep -qs 'windows-chrome\.desktop' "${XDG_CONFIG_HOME:-$HOME/.config}/mimeapps.list"; then
+                    printf '[hint] xdg-open is not on Windows Chrome yet - run: %s --register\n' \
+                        "$_browser_wrapper" >&2
+                fi
             fi
         fi
     fi
