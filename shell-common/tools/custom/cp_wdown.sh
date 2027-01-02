@@ -81,6 +81,7 @@ Notes:
   (Otherwise they expand in current WSL directory and fail to match)
 - Regular filenames work without quotes
   (But MUST be quoted if they contain spaces or special characters)
+- Exit status is 0 only when every file was found and copied, else 1
 EOF
             return 0
             ;;
@@ -183,12 +184,12 @@ EOF
     if ((dryrun)); then
         ux_info "[dry-run] No files were actually copied"
     elif ((any_copied)); then
-        if ((failed)); then return 1; fi
-        if ((verbose)); then ux_success "Done"; fi
+        if ((verbose && !failed)); then ux_success "Done"; fi
     else
         ux_warning "Nothing copied"
-        return 1
+        failed=1
     fi
+    return "$failed"
 }
 
 # Only execute if run directly (not sourced)

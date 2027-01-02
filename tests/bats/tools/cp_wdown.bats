@@ -36,7 +36,8 @@ _cmd() {
     _wslpath "$1"
     cat >"$BIN/cmd.exe" <<EOS
 #!/bin/sh
-[ "\$1" = /u ] && enc=UTF-16LE || enc=CP949
+[ "\$1" = /u ] && { enc=UTF-16LE; shift; } || enc=CP949
+[ "\$1" = /c ] || exit 1
 printf '%s\r\n' 'C:\Users\\$1' | iconv -f UTF-8 -t "\$enc"
 EOS
 }
@@ -64,6 +65,25 @@ _copies_report() {
 @test "cp_wdown: one missing file among several copies the rest and exits 1" {
     run bash "$SHELL_COMMON/tools/custom/cp_wdown.sh" -s "$HOME/win" report.pdf absent.pdf
     assert_failure
+    cmp "$HOME/win/report.pdf" "$HOME/downloads/report.pdf"
+}
+
+@test "cp_wdown: a failed cp among several copies the rest and exits 1" {
+    mkdir "$HOME/win/folder"
+    run bash "$SHELL_COMMON/tools/custom/cp_wdown.sh" -s "$HOME/win" folder report.pdf
+    assert_failure
+    cmp "$HOME/win/report.pdf" "$HOME/downloads/report.pdf"
+}
+
+@test "cp_wdown: dry run with a missing file exits 1" {
+    run bash "$SHELL_COMMON/tools/custom/cp_wdown.sh" -n -s "$HOME/win" report.pdf absent.pdf
+    assert_failure
+    [ ! -e "$HOME/downloads/report.pdf" ]
+}
+
+@test "cp_wdown: quoted pattern is expanded in the source folder" {
+    run bash "$SHELL_COMMON/tools/custom/cp_wdown.sh" -s "$HOME/win" '*.pdf'
+    assert_success
     cmp "$HOME/win/report.pdf" "$HOME/downloads/report.pdf"
 }
 
