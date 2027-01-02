@@ -49,10 +49,10 @@ cd ~/dotfiles
    `_setup_prereq_table`, SSOT)로 `zsh`, `en_US.UTF-8`, `jq`, `gh`, `socat`, `mise`,
    `uv`, `sops`, `age` 를 확인한다. sudo 없이 되는 항목(`mise`, `uv`, `sops`, `age`)은
    자동 설치하고, sudo 가 필요한 항목은 명령만 출력한다. 빠진 항목은 **한 번에 모두**
-   출력한 뒤 중단한다.
+   출력하고 계속 진행한다. 2-3 단계에서 빠진 항목은 7단계 요약 뒤 "빠진 항목" 에 다시 출력한다(#2736).
 
 4. **인증과 키 확인** — `gh auth login` 여부와 age 키(`~/.config/sops/age/keys.txt`).
-   빠지면 public PC 는 명령을 출력하고 중단한다. internal/external PC 는 계속 진행하고, 7단계 요약 뒤
+   빠져도 계속 진행하고, 7단계 요약 뒤
    "다음 할 일" 에 `gh auth login`, `senv key setup`, `senv ssh restore`(SSH 키를 새로 만든 경우)를
    순서대로 출력한다(#2701).
 
@@ -67,9 +67,9 @@ cd ~/dotfiles
 
 7. **검증과 요약** — `scripts/verify-config-files.sh` 와 최종 집계.
 
-**멈췄을 때:** 출력된 명령을 실행한 뒤 `./setup.sh` 를 다시 실행하면 이어서 진행한다.
-단계가 모두 멱등이라 별도 상태 파일은 없다. 2-4 단계는 public PC 에서는 필수(중단),
-internal/external PC 에서는 안내(요약에 표시하고 계속)다.
+**빠진 항목이 있거나 멈췄을 때:** 출력된 명령을 실행한 뒤 `./setup.sh` 를 다시 실행한다.
+단계가 모두 멱등이라 별도 상태 파일은 없다. 2-4 단계는 모든 PC 에서 안내(요약에 표시하고
+계속)다(#2736). 1단계와 5-7 단계의 필수 스텝이 실패하면 그 자리에서 중단한다.
 
 **결과:** 환경에 맞는 설정으로 초기화 완료
 

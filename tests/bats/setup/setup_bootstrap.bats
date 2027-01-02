@@ -160,20 +160,23 @@ _provisioned_pc() {
     grep -q "install_claude.sh" "$TRACE"
 }
 
-@test "#2343 F-2: failed Claude install on public stops with proxy and CA checks" {
+@test "#2736: failed Claude install on public is a notice, repeated after the summary with its checks" {
     _stub "$ROOT/shell-common/tools/custom/install_claude.sh" 'exit 1'
     _all_tools
     _run_setup
-    assert_failure 1
+    assert_success
+    assert_output --partial "안내 스텝: Claude Code"
+    grep -q "bash/setup.sh" "$TRACE"
+    grep -q "verify-config-files.sh" "$TRACE"
+    _after_summary
+    assert_output --partial "Claude Code 미설치"
     assert_output --partial "curl -I https://claude.ai"
     assert_output --partial "https_proxy"
     assert_output --partial "SSL_CERT_FILE"
-    assert_output --partial "setup 을 중단합니다"
-    run grep -c "bash/setup.sh" "$TRACE"
-    assert_output "0"
+    assert_output --partial "./setup.sh 를 다시 실행"
 }
 
-@test "#2343 F-4/F-5/F-6: every missing item is printed at once, before any setup step, without sudo" {
+@test "#2343 F-4/F-5/F-6: every missing item is printed at once, again after the summary, without sudo" {
     _tool claude
     _tool locale 'echo C'
     _tool gh
@@ -181,7 +184,11 @@ _provisioned_pc() {
     _stub "$ROOT/shell-common/tools/custom/install_uv.sh" 'exit 1'
     _stub "$ROOT/shell-common/tools/custom/install_sops_age.sh" 'exit 1'
     _run_setup
-    assert_failure 1
+    assert_success
+    assert_equal "$(grep -c "zsh: sudo apt install -y zsh" <<<"$output")" 2
+    grep -q "bash/setup.sh" "$TRACE"
+    grep -q "verify-config-files.sh" "$TRACE"
+    _after_summary # #2736: still there when the run is over
     assert_output --partial "zsh: sudo apt install -y zsh"
     assert_output --partial "en_US.UTF-8: sudo apt install -y locales && sudo locale-gen en_US.UTF-8"
     assert_output --partial "jq: sudo apt install -y jq"
@@ -190,7 +197,7 @@ _provisioned_pc() {
     assert_output --partial "uv: ./shell-common/tools/custom/install_uv.sh --yes"
     assert_output --partial "sops: ./shell-common/tools/custom/install_sops_age.sh"
     assert_output --partial "age: ./shell-common/tools/custom/install_sops_age.sh"
-    run grep -c "SUDO CALLED\|bash/setup.sh\|zsh/setup.sh" "$TRACE"
+    run grep -c "SUDO CALLED" "$TRACE"
     assert_output "0"
 }
 
@@ -229,25 +236,27 @@ _provisioned_pc() {
     assert_output "0"
 }
 
-@test "#2343 F-7: unauthenticated gh and missing age key stop with next steps, then re-run continues" {
+@test "#2343 F-7: unauthenticated gh and missing age key are next steps in every mode, done on the re-run" {
     _tool claude
     _all_tools
     _tool gh 'exit 1'
-    _run_setup
-    assert_failure 1
-    assert_output --partial "gh auth login --insecure-storage"
-    # The run stops before ~/.bashrc is linked, so the command loads senv itself (#2701).
-    assert_output --partial "bash --rcfile $ROOT/bash/main.bash -ic 'senv key setup'"
-    [[ "$output" == *"gh auth login"*"senv key setup"* ]]
-    assert_output --partial "docs/guide/commands/sops.md" # the manual way when the vault is out of reach
-    refute_output --partial "scp"
-    run grep -c "bash/setup.sh" "$TRACE"
-    assert_output "0"
+    for DOTFILES_SETUP_CHOICE in 1 2 3; do # #2736: no mode stops here
+        : >"$TRACE"
+        _run_setup
+        assert_success
+        assert_output --partial "안내 스텝: 인증과 키(미완료: gh 로그인, age 키)"
+        refute_output --partial "빠진 항목"
+        grep -q "bash/setup.sh" "$TRACE"
+        _after_summary
+        assert_line --regexp '^ +2\. gh auth login --insecure-storage$'
+        assert_line --regexp '^ +3\. senv key setup'
+    done
     _tool gh 'exit 0'
     _age_key
     _run_setup
     assert_success
-    grep -q "bash/setup.sh" "$TRACE"
+    refute_output --partial "gh auth login"
+    refute_output --partial "senv key setup"
 }
 
 @test "#2343 F-8: skills clone and plugin restore run in that order, with the PC's proxy" {
@@ -563,19 +572,19 @@ _after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
     assert_output --partial "$HOME/.ssh/id_ed25519.pub"
 }
 
-@test "#2701: an internal PC without zsh and age is told to reload bash and install age" {
+@test "#2701: an internal PC without zsh and age is told to install age and reload bash" {
     export DOTFILES_SETUP_CHOICE=2
     _provisioned_pc
     rm "$HOME/.config/sops/age/keys.txt" "$BIN/age" "$BIN/zsh"
     _run_setup
     assert_success
     _after_summary
+    assert_line --partial "age: ./shell-common/tools/custom/install_sops_age.sh"
     assert_line --regexp '^ +1\. exec bash'
-    assert_line --regexp '^ +2\. install-sops-age'
-    assert_line --regexp '^ +3\. senv key setup'
+    assert_line --regexp '^ +2\. senv key setup'
 }
 
-@test "#2701: missing gh and age are installed before the steps that need them" {
+@test "#2701: missing gh and age are listed before the steps that need them" {
     export DOTFILES_SETUP_CHOICE=2
     _provisioned_pc
     rm "$BIN/gh" "$BIN/age"
@@ -583,10 +592,9 @@ _after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
     _run_setup
     assert_success
     _after_summary
-    assert_line --regexp '^ +2\. sudo apt install -y gh$'
-    assert_line --regexp '^ +3\. gh auth login'
-    assert_line --regexp '^ +4\. install-sops-age'
-    assert_line --regexp '^ +5\. senv ssh restore'
+    [[ "$output" == *"gh: sudo apt install -y gh"*"age: ./shell-common/"*"다음 할 일"* ]]
+    assert_line --regexp '^ +2\. gh auth login'
+    assert_line --regexp '^ +3\. senv ssh restore'
     refute_output --partial "senv key setup" # the age key is there
 }
 
@@ -817,7 +825,7 @@ esac'
     assert_output "0"
 }
 
-@test "#2652 AC-3: internal/external PC whose zsh install fails gets the command and still finishes" {
+@test "#2652 AC-3, #2736: a PC in any mode whose zsh install fails gets the command and still finishes" {
     _provisioned_pc
     rm "$BIN/zsh"
     # The real script, with an interpreter that is missing like /bin/zsh is there.
@@ -826,7 +834,7 @@ esac'
     cp "$_REAL/zsh/app/p10k.zsh" "$ROOT/zsh/app/"
     sed '1s|.*|#!/nonexistent/zsh|' "$_REAL/zsh/setup.sh" >"$ROOT/zsh/setup.sh"
     local choice
-    for choice in 2 3; do
+    for choice in 1 2 3; do
         : >"$TRACE"
         rm -f "$HOME/.zshrc"
         export DOTFILES_SETUP_CHOICE="$choice"
