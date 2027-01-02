@@ -173,7 +173,8 @@ _provisioned_pc() {
     assert_output --partial "curl -I https://claude.ai"
     assert_output --partial "https_proxy"
     assert_output --partial "SSL_CERT_FILE"
-    assert_output --partial "./setup.sh 를 다시 실행"
+    assert_line --regexp '^ +1\. 빠진 항목 설치$'
+    assert_line --regexp '^ +4\. \./setup\.sh'
 }
 
 @test "#2343 F-4/F-5/F-6: every missing item is printed at once, again after the summary, without sudo" {
@@ -183,6 +184,7 @@ _provisioned_pc() {
     # Without mise, the stubbed curl fails its installer too.
     _stub "$ROOT/shell-common/tools/custom/install_uv.sh" 'exit 1'
     _stub "$ROOT/shell-common/tools/custom/install_sops_age.sh" 'exit 1'
+    _stub "$ROOT/claude/plugin/restore.sh" 'exit 1' # its own hint must not replace the list
     _run_setup
     assert_success
     assert_equal "$(grep -c "zsh: sudo apt install -y zsh" <<<"$output")" 2
@@ -584,8 +586,10 @@ _after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
     assert_success
     _after_summary
     assert_line --partial "age: ./shell-common/tools/custom/install_sops_age.sh"
-    assert_line --regexp '^ +1\. exec bash'
-    assert_line --regexp '^ +2\. senv key setup'
+    assert_line --regexp '^ +1\. 빠진 항목 설치$'
+    assert_line --regexp '^ +2\. exec bash'
+    assert_line --regexp '^ +3\. senv key setup'
+    assert_line --regexp '^ +4\. \./setup\.sh'
 }
 
 @test "#2701: missing gh and age are listed before the steps that need them" {
@@ -596,9 +600,11 @@ _after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
     _run_setup
     assert_success
     _after_summary
-    [[ "$output" == *"gh: sudo apt install -y gh"*"age: ./shell-common/"*"다음 할 일"* ]]
-    assert_line --regexp '^ +2\. gh auth login'
-    assert_line --regexp '^ +3\. senv ssh restore'
+    assert_line --regexp '^ +1\. 빠진 항목 설치$'
+    [[ "$output" == *"gh: sudo apt install -y gh"*"age: ./shell-common/"*"2. exec zsh"* ]]
+    assert_line --regexp '^ +3\. gh auth login'
+    assert_line --regexp '^ +4\. senv ssh restore'
+    assert_line --regexp '^ +5\. \./setup\.sh'
     refute_output --partial "senv key setup" # the age key is there
 }
 
