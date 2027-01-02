@@ -163,6 +163,19 @@ sys.exit(0 if set(mine.get("provider") or {}) & set(tpl["provider"]) else 1)
 PY
 }
 
+# True when the file is the untouched public-mode render (#2746): the fragment
+# itself, whatever its baseURL.
+_opencode_is_public_made() {
+    [ ! -L "$1" ] && [ -f "$1" ] && python3 - "$1" "${DOTFILES_ROOT}/opencode/freellmapi.provider.json" 2>/dev/null <<'PY'
+import json, sys
+
+mine, tpl = (json.load(open(p, encoding="utf-8")) for p in sys.argv[1:3])
+for cfg in (mine, tpl):
+    cfg["provider"]["freellmapi"]["options"].pop("baseURL", None)
+sys.exit(0 if mine == tpl else 1)
+PY
+}
+
 # Public mode (#2746): a local real file with the keyless freellmapi provider.
 # Never a symlink: setup-opencode would write the key through it into this
 # public repo. The key itself is registered with `opencode auth login`.
@@ -181,16 +194,19 @@ _setup_opencode_public() {
                 ;;
         esac
     fi
+    if ! command -v python3 >/dev/null 2>&1; then
+        ux_warning "python3 not found — OpenCode config left unchanged: $_op_target"
+        return 0
+    fi
     if _opencode_is_internal_made "$_op_target"; then
-        rm -f "$_op_target"
+        # Moved aside, not deleted: it can hold the user's own additions.
+        mv -f "$_op_target" "${_op_target}.internal-backup" || return 1
+        ux_info "Moved the internal config aside: ${_op_target}.internal-backup"
         _op_latest="$(_latest_config_backup "$_op_target")"
-        if [ -n "$_op_latest" ]; then
+        # The backup can be an older internal render: never restore that.
+        if [ -n "$_op_latest" ] && ! _opencode_is_internal_made "$_op_latest"; then
             mv "$_op_latest" "$_op_target"
             ux_success "Restored: $(basename "$_op_latest") → $_op_target"
-        fi
-        # The backup can be an older internal render: never keep it.
-        if _opencode_is_internal_made "$_op_target"; then
-            rm -f "$_op_target"
         fi
     fi
 
@@ -259,6 +275,10 @@ setup_opencode_config() {
             _oc_url="$(_local_value DOTFILES_OPENCODE_BASE_URL "${SHELL_COMMON_DIR}/env/internal.local.sh")"
             if printf '%s' "$_oc_url" | grep -Eq "$LOCAL_PLACEHOLDER_ERE"; then
                 _oc_url=""
+            fi
+            # A pristine public-mode file is generated, not customised (#2746).
+            if _opencode_is_public_made "$opencode_target"; then
+                rm -f "$opencode_target"
             fi
             _oc_render=1
             if [ ! -L "$opencode_target" ] && [ -f "$opencode_target" ]; then

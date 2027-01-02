@@ -129,7 +129,7 @@ opencode                   # /models 에서 FreeLLMAPI > Auto 선택 후 한 프
 
 **경고: external 모드에서 `setup-opencode` 를 `--dry-run` 없이 실행하지 않는다.** symlink 를 따라 tracked 파일에 통합 키를 평문으로 쓴다 (이 저장소는 public). 실행했다면 커밋 전에 `git status` 와 `git diff opencode/` 로 확인하고 되돌린다.
 
-- 템플릿 포트는 `3002` 다. 포트가 다른 PC 는 `baseURL` 을 맞춰야 한다.
+- 템플릿 포트는 `3002` 다. 포트가 다른 PC 는 `baseURL` 을 맞춰야 한다. public 모드와 Hermes 는 setup 전에 `~/.config/freellmapi/env` 에 `FREELLMAPI_BASE_URL=http://localhost:<PORT>/v1` (`/v1` 까지) 를 적는다.
 - public 모드처럼 symlink 가 아닌 환경에서는 `npx freellmapi setup-opencode --url http://localhost:<PORT> --dry-run` 으로 diff 를 본 뒤 적용한다.
 
 ### Hermes
@@ -142,7 +142,7 @@ opencode                   # /models 에서 FreeLLMAPI > Auto 선택 후 한 프
 hermes -z "Say hello"
 ```
 
-`HERMES_LLM_*` 값을 쓰는 PC 는 다음 `./hermes/setup.sh` 에서 그 값이 `base_url`/`api_key` 를 다시 덮는다.
+`HERMES_LLM_*` 값을 쓰는 PC 는 다음 `./hermes/setup.sh` 에서 그 값이 `base_url`/`api_key` 를 다시 덮는다. `model.default` 는 `auto` 로 남으므로, 그 엔드포인트에 `auto` 모델이 없으면 모델을 다시 지정해야 한다.
 
 전체 모델 목록까지 넣는 upstream CLI 를 쓰려면 아래처럼 병합한다 (기본 모델이 바뀐다).
 

@@ -83,11 +83,25 @@ register_key() {
     [ "$(sha256sum "$EXTERNAL")" = "$before" ]
 }
 
-@test "public: internal render is removed, even when the backup is one too" {
+@test "public: internal render is moved aside, even when the backup is one too" {
     cp "${_BATS_REAL_DOTFILES_ROOT}/opencode/opencode.json.internal" "$TARGET"
     cp "$TARGET" "$TARGET.backup"
+    cp "$TARGET" "$HOME/internal"
     public_setup
     [ "$(providers)" = freellmapi ]
+    cmp "$TARGET.internal-backup" "$HOME/internal"
+}
+
+@test "internal: an untouched public file is replaced by the internal config" {
+    public_setup
+    run bash --noprofile --norc -c "
+        cd '${_BATS_REAL_DOTFILES_ROOT}/shell-common'
+        . ./setup.sh
+        setup_opencode_config internal </dev/null
+    "
+    assert_success
+    refute_output --partial "Preserved customised"
+    [ "$(providers)" != freellmapi ]
 }
 
 @test "install-opencode public path writes the same config as setup" {
