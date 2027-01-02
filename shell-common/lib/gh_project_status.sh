@@ -817,7 +817,7 @@ EOF
         printf '[gh-project-status] adding issue #%s to %s returned no item\n' "$_num" "$_project" >&2
         return 1
     fi
-    if [ -n "$_current" ] && [ "$_current" != "Backlog" ]; then
+    if [ -n "$_current" ]; then
         printf '[gh-project-status] issue #%s already on %s as "%s", leaving it\n' "$_num" "$_project" "$_current"
         return 0
     fi
