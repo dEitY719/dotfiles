@@ -73,7 +73,7 @@ _herdr_help_rows_plugin() {
 
     ux_section "신규 PC 부트스트랩"
     ux_bullet "순서: ${UX_BOLD}./setup.sh${UX_RESET} -> ${UX_BOLD}./setup-extras.sh${UX_RESET} -> ${UX_BOLD}herdr-install${UX_RESET} (모두 멱등, 앞 스크립트는 다시 실행하지 않는다)"
-    ux_bullet "./setup.sh 는 config 심링크, ./setup-extras.sh 는 외부 바이너리 설치 — herdr 바이너리는 자동으로 설치하지 않는다"
+    ux_bullet "./setup.sh 는 config 심링크, ./setup-extras.sh 는 외부 바이너리(herdr 가 이미 있으면 플러그인도) 설치 — herdr 바이너리는 자동으로 설치하지 않는다"
     ux_bullet "herdr-install 은 herdr 바이너리를 설치한 뒤 플러그인 + 외부 바이너리와 Claude 상태 훅까지 설정"
     ux_bullet "플러그인 herdr/plugins.conf · 외부 바이너리 herdr/tools.conf (lazygit · glow · delta · bat)"
     ux_bullet "외부 바이너리는 ${UX_BOLD}gh${UX_RESET} 설치 + ${UX_BOLD}gh auth login${UX_RESET} 필요 — 익명 GitHub API 는 IP 당 60회/시간이라 공용 사내 IP 에서 먼저 소진된다"
