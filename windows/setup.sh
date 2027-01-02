@@ -1,5 +1,5 @@
 #!/bin/bash
-# windows/setup.sh: Windows Terminal font + settings.json tweaks (WSL only)
+# windows/setup.sh: VS Code + Windows Terminal font and settings.json tweaks (WSL only)
 #
 # PURPOSE: Bind Shift+Enter to send ESC+CR so Claude Code's TUI inserts a
 #          newline instead of submitting. Windows Terminal sends a bare CR for
@@ -9,6 +9,8 @@
 #          Also installs the Nerd Font the p10k prompt (nerdfont-v3) needs into
 #          the Windows user account and makes it the Terminal default, so icons
 #          do not render as replacement glyphs.
+#          Also installs VS Code for Windows and its WSL extension, which the
+#          `code` command in WSL needs. An existing VS Code is never upgraded.
 # WHEN TO RUN: Via ./setup-extras.sh (do NOT run manually)
 #
 # settings.json is owned by Windows Terminal (it rewrites it from its GUI), so
@@ -18,15 +20,16 @@
 #
 # Test overrides: WT_SETTINGS_FILE, WT_FONT_DIR, WT_FONT_URL, WT_FONT_SHA256,
 # WT_REG_CMD. With WT_SETTINGS_FILE set, fonts are touched only if WT_FONT_DIR
-# is set too.
+# is set too, and the VS Code step is skipped.
 
 _SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${_SCRIPT_DIR%/windows}/shell-common/tools/ux_lib/ux_lib.sh"
 
-_wt_local_appdata() {
+# WSL path of a Windows environment variable, e.g. LOCALAPPDATA.
+_wt_win_dir() {
 	command -v cmd.exe >/dev/null 2>&1 && command -v wslpath >/dev/null 2>&1 || return 1
 	local win
-	win=$(cmd.exe /c 'echo %LOCALAPPDATA%' 2>/dev/null | tr -d '\r\n')
+	win=$(cmd.exe /c "echo %$1%" 2>/dev/null | tr -d '\r\n')
 	[ -n "$win" ] || return 1
 	wslpath -u "$win" 2>/dev/null
 }
@@ -34,7 +37,7 @@ _wt_local_appdata() {
 _wt_settings_file() {
 	[ -n "${WT_SETTINGS_FILE-}" ] && { printf '%s\n' "$WT_SETTINGS_FILE"; return 0; }
 	local appdata
-	appdata=$(_wt_local_appdata) || return 1
+	appdata=$(_wt_win_dir LOCALAPPDATA) || return 1
 	printf '%s\n' "${appdata}/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
 }
 
@@ -49,7 +52,7 @@ _wt_font_dir() {
 	[ -n "${WT_FONT_DIR-}" ] && { printf '%s\n' "$WT_FONT_DIR"; return 0; }
 	[ -z "${WT_SETTINGS_FILE-}" ] || return 1
 	local appdata
-	appdata=$(_wt_local_appdata) || return 1
+	appdata=$(_wt_win_dir LOCALAPPDATA) || return 1
 	printf '%s\n' "${appdata}/Microsoft/Windows/Fonts"
 }
 
@@ -104,6 +107,69 @@ _wt_install_font() {
 	done
 	ux_success "Nerd Font 설치 확인: $_WT_FONT_FACE"
 }
+
+_WT_WSL_EXT="ms-vscode-remote.remote-wsl"
+
+# Prints the `code` launcher under the first of the given parent directories that has one.
+_wt_find_code() {
+	local parent
+	for parent in "$@"; do
+		[ -f "$parent/Microsoft VS Code/bin/code" ] || continue
+		printf '%s\n' "$parent/Microsoft VS Code/bin/code"
+		return 0
+	done
+	return 1
+}
+
+# Last non-blank line of a Windows tool's output (CR-separated progress included).
+_wt_last_line() {
+	printf '%s\n' "$1" | tr '\r' '\n' | grep -v '^[[:space:]]*$' | tail -n 1
+}
+
+_wt_setup_vscode() {
+	local appdata programs profile code out
+	if ! appdata=$(_wt_win_dir LOCALAPPDATA) || ! programs=$(_wt_win_dir ProgramFiles) ||
+		! profile=$(_wt_win_dir USERPROFILE); then
+		ux_info "WSL 아님 — VS Code 건너뜀"
+		return 0
+	fi
+
+	if code=$(_wt_find_code "$appdata/Programs" "$programs"); then
+		ux_info "VS Code 이미 있음 — 유지"
+	elif ! command -v winget.exe >/dev/null 2>&1; then
+		ux_warning "winget.exe 없음 — VS Code 를 직접 설치하세요: https://code.visualstudio.com"
+		return 0
+	else
+		ux_info "VS Code 설치 중 (winget)"
+		if ! out=$(winget.exe install --id Microsoft.VisualStudioCode -e --source winget --scope user \
+			--silent --accept-source-agreements --accept-package-agreements </dev/null 2>&1); then
+			ux_warning "VS Code 설치 실패 (네트워크/사내 정책 확인): $(_wt_last_line "$out")"
+			return 0
+		fi
+		if ! code=$(_wt_find_code "$appdata/Programs" "$programs"); then
+			ux_warning "VS Code 설치 경로를 찾지 못함 — 터미널을 다시 열고 ./setup-extras.sh 를 재실행하세요"
+			return 0
+		fi
+		ux_success "VS Code 설치 완료 (새 터미널부터 code 명령 사용 가능)"
+	fi
+
+	# Look on disk instead of asking `code`: once the extension exists, `code` run
+	# from WSL hands its arguments to the WSL-side server, not to Windows.
+	# [0-9] keeps remote-wsl-recommender from matching.
+	if compgen -G "$profile/.vscode/extensions/$_WT_WSL_EXT-[0-9]*" >/dev/null; then
+		ux_info "VS Code WSL 확장 이미 있음 — 유지"
+	elif out=$("$code" --install-extension "$_WT_WSL_EXT" </dev/null 2>&1); then
+		ux_success "VS Code WSL 확장 설치 완료: $_WT_WSL_EXT"
+	else
+		ux_warning "VS Code WSL 확장 설치 실패: $(_wt_last_line "$out")"
+	fi
+}
+
+# Runs before the Terminal part, which exits early without a settings.json.
+if [ -z "${WT_SETTINGS_FILE-}" ]; then
+	ux_header "VS Code Setup"
+	_wt_setup_vscode
+fi
 
 ux_header "Windows Terminal Setup"
 

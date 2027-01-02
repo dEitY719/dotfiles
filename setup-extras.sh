@@ -60,7 +60,7 @@ main() {
     step_run global-packages optional ./global-packages/setup.sh     # global uv tools 동기화, 삭제 안 함
     step_run apt-packages optional ./apt/setup.sh                    # apt/packages.txt 수렴, 삭제 안 함 (#2558)
     step_run mcporter optional ./mcporter/setup.sh                   # exa 키를 .enc.env placeholder 로 (#2106)
-    step_run windows optional _setup_with_network ./windows/setup.sh # WSL only, Nerd Font 내려받기
+    step_run windows optional _setup_with_network ./windows/setup.sh # WSL only, Nerd Font·VS Code 설치
     step_run skills-ssot critical ./scripts/setup-skills-ssot.sh
     # Tracked watch list -> ~/.avatars/issue-watcher/watched-repos.json (#2285).
     step_run avatar-watched-repos optional ./shell-common/tools/custom/avatar_watched_repos.sh
