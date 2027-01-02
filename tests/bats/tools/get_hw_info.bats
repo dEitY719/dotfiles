@@ -30,3 +30,8 @@ EOF
     _run_gpu_info "| NVIDIA-SMI 555.42   Driver Version: 555.42   CUDA Version: 12.5 |"
     assert_line --regexp 'CUDA[^A-Za-z0-9]+12\.5'
 }
+
+@test "gpu info: non-numeric CUDA version is shown, not blanked" {
+    _run_gpu_info "| NVIDIA-SMI 555.42   Driver Version: 555.42   CUDA Version: N/A |"
+    assert_line --regexp 'CUDA[^A-Za-z0-9]+N/A'
+}
