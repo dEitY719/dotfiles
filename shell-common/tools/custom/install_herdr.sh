@@ -69,7 +69,8 @@ install_herdr_via_release() {
 
 # Also on an already installed herdr: both scripts are idempotent, so this
 # repairs an interrupted install. claude/setup.sh as a whole, not the hook alone:
-# it copies the settings.json SSOT over herdr's edit afterwards.
+# it copies the settings.json SSOT over herdr's edit afterwards (internal PCs:
+# gateway-cli owns that file, and the SessionStart drift hook undoes the edit).
 herdr_run_followups() {
     local root script
     . "${SHELL_COMMON}/lib/dotfiles_root.sh"

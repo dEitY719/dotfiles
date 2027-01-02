@@ -81,7 +81,7 @@ Other harnesses and convenience tools are a separate, optional script (#2656). R
 ./setup-extras.sh
 ```
 
-It installs obsidian, the herdr plugins and helper tools (install herdr itself with `herdr-install` afterwards), hermes, agy, VS Code extensions and settings, the global uv and apt packages, mcporter, the Windows Terminal settings, the skill links for Codex / OpenCode / Gemini / agy / Hermes, and the avatar watch list. It reuses the environment `./setup.sh` saved, so run `./setup.sh` first.
+It installs obsidian, the herdr helper tools (then run `herdr-install` for herdr itself, its plugins and the Claude hook), hermes, agy, VS Code extensions and settings, the global uv and apt packages, mcporter, the Windows Terminal settings, the skill links for Codex / OpenCode / Gemini / agy / Hermes, and the avatar watch list. It reuses the environment `./setup.sh` saved, so run `./setup.sh` first.
 
 After setup, reload your shell:
 
