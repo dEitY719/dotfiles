@@ -542,6 +542,113 @@ teardown() {
     refute_output --partial "unknown switch"
 }
 
+# --- gb -D <remote>/<branch> when the server already dropped the branch (#2730) ---
+
+# Clone $tmp/work with a tracking ref for wt/gone that the server has deleted.
+_STALE_REF_SETUP='
+    tmp=$(mktemp -d)
+    trap "rm -rf \"$tmp\"" EXIT INT TERM HUP
+    git init -q -b main --bare "$tmp/remote.git"
+    git clone -q "$tmp/remote.git" "$tmp/work" 2>/dev/null
+    cd "$tmp/work"
+    git config user.email t@t; git config user.name t
+    git commit -q --allow-empty -m init
+    git push -q origin HEAD:main HEAD:wt/live HEAD:wt/gone
+    git --git-dir="$tmp/remote.git" update-ref -d refs/heads/wt/gone
+'
+
+_assert_stale_ref_pruned() {
+    "$1" "$_STALE_REF_SETUP"'
+        git_branch -D remotes/origin/wt/gone </dev/null
+        gb_rc=$?
+        git rev-parse --verify --quiet refs/remotes/origin/wt/gone >/dev/null && echo REF-KEPT
+        exit "$gb_rc"
+    '
+    assert_success
+    assert_output --partial "already deleted"
+    refute_output --partial "Permanently delete"
+    refute_output --partial "REF-KEPT"
+}
+
+@test "bash: gb -D <remote>/<branch> prunes the stale ref without prompting when the server branch is gone" {
+    _assert_stale_ref_pruned run_in_bash
+}
+
+@test "zsh: gb -D <remote>/<branch> prunes the stale ref without prompting when the server branch is gone" {
+    _assert_stale_ref_pruned run_in_zsh
+}
+
+_assert_live_branch_confirmed() {
+    "$1" "$_STALE_REF_SETUP"'
+        echo y | git_branch -D origin/wt/live
+        printf "REMAINING: "
+        git ls-remote --heads "$tmp/remote.git" | sed "s#.*refs/heads/##" | sort | tr "\n" " "
+        echo END
+    '
+    assert_success
+    assert_output --partial "Permanently delete"
+    assert_output --partial "REMAINING: main END"
+}
+
+@test "bash: gb -D <remote>/<branch> still confirms before deleting a live server branch" {
+    _assert_live_branch_confirmed run_in_bash
+}
+
+@test "zsh: gb -D <remote>/<branch> still confirms before deleting a live server branch" {
+    _assert_live_branch_confirmed run_in_zsh
+}
+
+_assert_unreachable_keeps_ref() {
+    "$1" "$_STALE_REF_SETUP"'
+        git remote set-url origin "$tmp/missing.git"
+        git_branch -D origin/wt/gone -y
+        gb_rc=$?
+        git rev-parse --verify --quiet refs/remotes/origin/wt/gone >/dev/null && echo REF-KEPT
+        exit "$gb_rc"
+    '
+    assert_failure
+    assert_output --partial "Failed to delete"
+    assert_output --partial "REF-KEPT"
+}
+
+@test "bash: gb -D <remote>/<branch> keeps the tracking ref when the remote is unreachable" {
+    _assert_unreachable_keeps_ref run_in_bash
+}
+
+@test "zsh: gb -D <remote>/<branch> keeps the tracking ref when the remote is unreachable" {
+    _assert_unreachable_keeps_ref run_in_zsh
+}
+
+_assert_unknown_branch_fails() {
+    "$1" "$_STALE_REF_SETUP"'
+        git_branch -D origin/wt/never </dev/null
+    '
+    assert_failure 1
+    assert_output --partial "No branch 'wt/never' on remote 'origin'"
+    refute_output --partial "Permanently delete"
+}
+
+@test "bash: gb -D <remote>/<branch> exits 1 when neither server branch nor tracking ref exists" {
+    _assert_unknown_branch_fails run_in_bash
+}
+
+@test "zsh: gb -D <remote>/<branch> exits 1 when neither server branch nor tracking ref exists" {
+    _assert_unknown_branch_fails run_in_zsh
+}
+
+@test "bash: gb -D <remote>/HEAD refuses instead of pruning the symbolic ref" {
+    run_in_bash "$_STALE_REF_SETUP"'
+        git remote set-head origin main
+        git_branch -D origin/HEAD -y
+        gb_rc=$?
+        git symbolic-ref refs/remotes/origin/HEAD
+        exit "$gb_rc"
+    '
+    assert_failure
+    assert_output --partial "Refusing to delete"
+    assert_output --partial "refs/remotes/origin/main"
+}
+
 # --- gb -D <name>: explicit names bypass keyword protection; typos get hints ---
 
 @test "bash: gb -D <keyword-protected-branch> deletes it when named explicitly" {
