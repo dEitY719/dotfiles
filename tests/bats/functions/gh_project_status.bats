@@ -1576,10 +1576,11 @@ case "$*" in
     *repositoryOwner*)
         echo lookup >>"$FAKE_GH_LOG"
         [ "${FAKE_401:-0}" = 1 ] && { echo "gh: Bad credentials (HTTP 401)" >&2; exit 1; }
-        printf '{"data":{"repositoryOwner":{"projectV2":{"id":"PVT_1","field":{"id":"FIELD_1","options":%s}}},"repository":{"issue":{"id":"ISSUE_1","projectItems":{"nodes":%s}}}}}' \
-            "${FAKE_OPTIONS:-[{\"id\":\"opt1\"\}]}" "${FAKE_ITEMS:-[]}" | jq -r "$jq_expr"
+        printf '{"data":{"repositoryOwner":{"projectV2":{"id":"PVT_1","field":{"id":"FIELD_1","options":%s}}},"repository":{"issue":{"id":"%s","projectItems":{"nodes":%s}}}}}' \
+            "${FAKE_OPTIONS:-[{\"id\":\"opt1\"\}]}" "${FAKE_ISSUE_ID-ISSUE_1}" "${FAKE_ITEMS:-[]}" | jq -r "$jq_expr"
         ;;
-    *) printf '%s\n' "${FAKE_VERIFY-Backlog}" ;;
+    *fieldValueByName*) printf '%s\n' "${FAKE_VERIFY-Backlog}" ;;
+    *) echo "unexpected gh call: $*" >&2; exit 1 ;;
 esac
 GH
     chmod +x "$STUB_BIN/gh"
@@ -1637,9 +1638,22 @@ ADD_ARGS='7 --project o/3 --repo o/r'
     assert_failure 1
 }
 
-@test "add-backlog: Status not Backlog after the write -> rc 1" {
+@test "add-backlog: Status still empty after the write -> rc 1" {
     FAKE_VERIFY= _run_add_backlog "$ADD_ARGS"
     assert_failure 1
+}
+
+@test "add-backlog: card moved on before the read-back -> success" {
+    FAKE_VERIFY='In progress' _run_add_backlog "$ADD_ARGS"
+    assert_success
+    assert_output --partial 'since moved to "In progress"'
+}
+
+@test "add-backlog: issue not found -> rc 1, no write" {
+    FAKE_ISSUE_ID= _run_add_backlog "$ADD_ARGS"
+    assert_failure 1
+    assert_output --partial "not found"
+    ! grep -Eq '^(add|set)' "$FAKE_GH_LOG"
 }
 
 @test "add-backlog: unset or malformed --project -> rc 1 with no gh call" {

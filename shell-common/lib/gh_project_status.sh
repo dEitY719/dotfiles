@@ -844,10 +844,16 @@ EOF
             "$_num" "$_project" >&2
         return 1
     fi
-    if [ "$_current" != "Backlog" ]; then
-        printf '[gh-project-status] issue #%s added to %s but Status is "%s", not "Backlog"\n' \
-            "$_num" "$_project" "$_current" >&2
+    if [ -z "$_current" ]; then
+        printf '[gh-project-status] issue #%s added to %s but its Status is still empty\n' \
+            "$_num" "$_project" >&2
         return 1
+    fi
+    # Another writer moved the fresh card: registration still succeeded.
+    if [ "$_current" != "Backlog" ]; then
+        printf '[gh-project-status] issue #%s added to %s, since moved to "%s"\n' \
+            "$_num" "$_project" "$_current"
+        return 0
     fi
     printf '[gh-project-status] issue #%s added to %s as "Backlog" (verified)\n' "$_num" "$_project"
 }

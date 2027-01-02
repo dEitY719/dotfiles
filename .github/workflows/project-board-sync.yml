@@ -50,9 +50,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Guard — require PROJECT_BOARD_PAT on canonical PRs
-        # Issue events are skipped when no board is configured, so a repo
-        # without one never goes red over a missing PAT (#2727).
+      - name: Guard — require PROJECT_BOARD_PAT
+        # Runs for every PR event, and for issue events only when both board
+        # variables are set: a repo without a board never goes red (#2727).
         if: >-
           github.event_name != 'issues' ||
           (vars.PROJECT_BOARD_OWNER != '' && vars.PROJECT_BOARD_NUMBER != '')
