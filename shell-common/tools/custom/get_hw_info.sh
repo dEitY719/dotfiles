@@ -109,7 +109,7 @@ show_gpu_info() {
         compute_cap=$(echo "$compute_cap" | xargs)
 
         # Get CUDA version
-        cuda_version=$(nvidia-smi | grep "CUDA Version:" | awk '{print $9}')
+        cuda_version=$(nvidia-smi | sed -n 's/.*CUDA[^:]*Version: *\([0-9.]*\).*/\1/p')
 
         # Get status info using pipe delimiter
         IFS='|' read -r temp power_usage power_cap gpu_util < <(
