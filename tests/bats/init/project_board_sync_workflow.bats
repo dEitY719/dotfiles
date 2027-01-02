@@ -177,6 +177,16 @@ STUB
     [[ "$output" == *"::error::PROJECT_BOARD_PAT secret is missing"* ]]
 }
 
+@test "issue opened step: a helper failure fails the job with ::error (#2727)" {
+    mkdir -p "$BATS_TEST_TMPDIR/bin"
+    printf '#!/bin/sh\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/gh"
+    chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+    cd "$DOTFILES_ROOT"
+    PATH="$BATS_TEST_TMPDIR/bin:$PATH" _run_issue_step o 3
+    [ "$status" -eq 1 ]
+    [[ "$output" == *"::error::Issue #7 was not registered on project o/3"* ]]
+}
+
 # Run the issue-opened step's own script; $1/$2 are the Actions variables.
 _run_issue_step() {
     awk '/- name: Issue opened/ {s = 1} s && /^ +run: \|/ {on = 1; next}

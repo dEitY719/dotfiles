@@ -103,6 +103,9 @@ bash claude/skills/gh-kanban-bootstrap/lib/setup.sh \
 - `Auto-add to project`:
   Repository=`<REPO>` 선택, Filter=`is:issue,pr is:open`
   신규 open Issue/PR 카드가 자동 유입되도록 한다.
+  이 자동화가 카드를 안 만드는 경우의 안전망은 Actions variables
+  `PROJECT_BOARD_OWNER` / `PROJECT_BOARD_NUMBER` 설정이 필요하다
+  ([보드 SSOT](../../.ssot/github-project-board.md) "카드 생성 경로와 안전망").
 - `Item added to project`:
   Status=`Backlog`
   새 카드의 초기 컬럼을 통일한다.
