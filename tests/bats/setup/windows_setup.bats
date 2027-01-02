@@ -166,3 +166,75 @@ EOF
     [ "$status" -eq 0 ]
     [ ! -e "$WT_SETTINGS_FILE" ]
 }
+
+# Serves a fake Meslo.zip over file://, stubs reg.exe and points the font dir at
+# a temp directory, so no test touches the network or the real Windows fonts.
+font_fixture() {
+    export WT_FONT_DIR="${TEST_TEMP_HOME}/fonts"
+    export WT_FONT_URL="file://${TEST_TEMP_HOME}/Meslo.zip"
+    python3 - "${TEST_TEMP_HOME}/Meslo.zip" <<'EOF'
+import sys, zipfile
+
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    for s in ("Regular", "Bold", "Italic", "BoldItalic"):
+        z.writestr(f"MesloLGSNerdFontMono-{s}.ttf", s)
+    z.writestr("MesloLGLNerdFont-Regular.ttf", "not wanted")
+EOF
+    WT_FONT_SHA256=$(sha256sum "${TEST_TEMP_HOME}/Meslo.zip" | cut -d' ' -f1)
+    export WT_FONT_SHA256
+    export WT_REG_CMD="${TEST_TEMP_HOME}/reg"
+    printf '#!/bin/sh\necho "$*" >>"%s/reg.log"\n' "$TEST_TEMP_HOME" >"$WT_REG_CMD"
+    chmod +x "$WT_REG_CMD"
+}
+
+font_face() {
+    python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["profiles"]["defaults"].get("font",{}).get("face",""))' "$WT_SETTINGS_FILE"
+}
+
+@test "installs the four Mono fonts, registers them and sets the default face once" {
+    font_fixture
+    printf '{"profiles": {"defaults": {}, "list": []}}' >"$WT_SETTINGS_FILE"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [ "$(find "$WT_FONT_DIR" -name '*.ttf' | wc -l)" = "4" ]
+    [ "$(grep -c 'CurrentVersion' "${TEST_TEMP_HOME}/reg.log")" = "4" ]
+    [ "$(font_face)" = "MesloLGS Nerd Font Mono" ]
+    [ "$(bak_count)" = "1" ]
+
+    rm "${TEST_TEMP_HOME}/Meslo.zip" # installed fonts: no second download
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [[ "$output" != *"내려받기 실패"* ]]
+    [ "$(bak_count)" = "1" ]
+}
+
+@test "a font face the user chose is left untouched" {
+    font_fixture
+    printf '{"profiles": {"defaults": {"font": {"face": "D2Coding"}}}}' >"$WT_SETTINGS_FILE"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [ "$(font_face)" = "D2Coding" ]
+}
+
+@test "checksum mismatch installs nothing and keeps the font setting" {
+    font_fixture
+    export WT_FONT_SHA256=0000
+    printf '{"profiles": {"defaults": {}}}' >"$WT_SETTINGS_FILE"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"체크섬"* ]]
+    [ ! -e "${TEST_TEMP_HOME}/reg.log" ]
+    [ "$(font_face)" = "" ]
+    [ "$(shift_enter_count)" = "1" ]
+}
+
+@test "failed download soft-fails and still binds shift+enter" {
+    font_fixture
+    rm "${TEST_TEMP_HOME}/Meslo.zip"
+    printf '{"profiles": {"defaults": {}}}' >"$WT_SETTINGS_FILE"
+    run bash "$WIN_SETUP"
+    [ "$status" -eq 0 ]
+    [[ "$output" == *"내려받기 실패"* ]]
+    [ "$(font_face)" = "" ]
+    [ "$(shift_enter_count)" = "1" ]
+}
