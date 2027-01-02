@@ -135,6 +135,7 @@ case "$1 $2" in
 "integration install")
     mkdir -p "$CLAUDE_CONFIG_DIR/hooks"
     echo "#!/bin/sh" >"$CLAUDE_CONFIG_DIR/hooks/herdr-agent-state.sh"
+    echo '{"herdrEdit": true}' >"$CLAUDE_CONFIG_DIR/settings.json"
     chmod +x "$CLAUDE_CONFIG_DIR/hooks/herdr-agent-state.sh"
     ;;
 esac
@@ -174,8 +175,10 @@ _run_install() {
     local acct
     for acct in personal work work1; do
         [ -x "$HOME/.claude-$acct/hooks/herdr-agent-state.sh" ]
-        # F-2: the SSOT copy ran after the hook install.
-        [ -f "$HOME/.claude-$acct/settings.json" ]
+        # F-2: the SSOT copy ran after the hook install and replaced herdr's edit.
+        run jq -r 'has("herdrEdit"), has("hooks")' "$HOME/.claude-$acct/settings.json"
+        assert_output "false
+true"
     done
 }
 
@@ -196,9 +199,19 @@ claude-setup"
     _stub_followups 'exit 1'
     _run_install
     assert_success
-    assert_output --partial "herdr/setup.sh failed"
-    assert_output --partial "claude/setup.sh failed"
+    assert_output --partial "herdr/setup.sh did not finish"
+    assert_output --partial "claude/setup.sh did not finish"
     grep -qx "claude-setup" "$CALLS"
+}
+
+@test "#2728: unmigrated ~/.claude data is reported instead of passing as a finished install" {
+    _followup_sandbox
+    printf '#!/bin/bash\n' >"$DOTFILES_ROOT/herdr/setup.sh"
+    mkdir -p "$HOME/.claude/projects/some-project"
+    _run_install
+    assert_success
+    assert_output --partial "claude-accounts migrate"
+    assert_output --partial "claude/setup.sh did not finish"
 }
 
 @test "#2728 AC-4: a failed install runs no follow-up" {

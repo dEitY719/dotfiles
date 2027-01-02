@@ -77,14 +77,16 @@ herdr_run_followups() {
     _dotfiles_root_canonicalize # main worktree (#589)
     for script in herdr/setup.sh claude/setup.sh; do
         # Both look herdr up on PATH, which may not have ~/.local/bin yet.
-        if ! PATH="${HERDR_BIN%/*}:$PATH" bash "$DOTFILES_ROOT/$script"; then
-            ux_warning "$script failed; herdr itself is installed. Retry: herdr-install"
+        # SKIP_RC: claude/setup.sh exits 0 on unmigrated ~/.claude data otherwise (#2657).
+        if ! CLAUDE_SETUP_SKIP_RC=75 PATH="${HERDR_BIN%/*}:$PATH" bash "$DOTFILES_ROOT/$script"; then
+            ux_warning "$script did not finish; herdr itself is installed. Fix the cause above, then run herdr-install again"
         fi
     done
 }
 
 install_herdr_help() {
     ux_usage "herdr-install" "[--force]" "Install the herdr binary into ~/.local/bin, then its plugins, external tools and Claude hook"
+    ux_bullet "Runs claude/setup.sh, which re-applies the dotfiles settings.json and links to every account"
     ux_bullet "--force: reinstall/upgrade even if herdr is already installed"
     ux_bullet "HERDR_VERSION=v0.9.0 pins the release (internal mode)"
 }
