@@ -222,7 +222,7 @@ _herdr_install_tools() {
 	if ! gh auth status --hostname github.com >/dev/null 2>&1; then
 		ux_warning "gh is not authenticated — external tool bootstrap skipped"
 		ux_bullet "Run: gh auth login"
-		ux_bullet "Then re-run: ./herdr/setup.sh"
+		ux_bullet "Then re-run: bash ${_SCRIPT_DIR}/setup.sh"
 		return 0
 	fi
 

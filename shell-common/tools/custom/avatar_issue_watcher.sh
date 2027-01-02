@@ -4597,7 +4597,7 @@ main() {
     # stay usable on a machine with no herdr server.
     if [ "${_IW_DRY_RUN}" -eq 0 ] && ! command -v herdr >/dev/null 2>&1; then
         ux_error "herdr not found in PATH — cannot run the issue-watcher tick."
-        ux_info "Install it via ./herdr/setup.sh, or add it to the cron PATH."
+        ux_info "Install it via herdr-install, or add it to the cron PATH."
         exit 1
     fi
 
