@@ -56,7 +56,7 @@ setup() {
     local s
     for s in scripts/setup-skills-ssot.sh scripts/verify-config-files.sh \
         bash/setup.sh zsh/setup.sh git/setup.sh obsidian/setup.sh herdr/setup.sh hermes/setup.sh claude/setup.sh \
-        agy/setup.sh pyenv/setup.sh vscode-extensions/setup.sh apt/setup.sh global-packages/setup.sh mcporter/setup.sh \
+        agy/setup.sh node/setup.sh pyenv/setup.sh vscode-extensions/setup.sh apt/setup.sh global-packages/setup.sh mcporter/setup.sh \
         ssh/setup.sh gh/setup.sh windows/setup.sh claude/plugin/git-clone-skills.sh claude/plugin/restore.sh \
         shell-common/tools/custom/symlink-manager.sh shell-common/tools/custom/avatar_watched_repos.sh \
         shell-common/tools/custom/install_uv.sh shell-common/tools/custom/install_sops_age.sh; do
@@ -1024,6 +1024,7 @@ herdr/setup.sh
 hermes/setup.sh
 pyenv/setup.sh
 agy/setup.sh
+node/setup.sh
 windows/setup.sh
 vscode-extensions/setup.sh
 global-packages/setup.sh
