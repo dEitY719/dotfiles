@@ -67,6 +67,12 @@ _step_hint() {
         fi
         ;;
     esac
+    # Same for what the gates left missing (#2736). setup-extras.sh has no gates.
+    case "$1" in
+    bash | zsh | git | claude | verify-config)
+        if declare -F _setup_missing_notice >/dev/null; then _setup_missing_notice; fi
+        ;;
+    esac
     case "$1" in
     shell-common*) ux_bullet_sub "sudo(APT) 단계 확인 — 단독 재현: ./shell-common/setup.sh --mode <public|internal|external>" ;;
     "bats submodule") ux_bullet_sub "git submodule update --init --recursive tests/bats/lib" ;;

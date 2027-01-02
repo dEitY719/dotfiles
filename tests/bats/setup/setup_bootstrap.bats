@@ -250,6 +250,7 @@ _provisioned_pc() {
         _after_summary
         assert_line --regexp '^ +2\. gh auth login --insecure-storage$'
         assert_line --regexp '^ +3\. senv key setup'
+        assert_output --partial "docs/guide/commands/sops.md" # the manual way when the vault is out of reach
     done
     _tool gh 'exit 0'
     _age_key
@@ -566,10 +567,13 @@ _after_summary() { run sed -n '/setup 완료/,$p' <<<"$output"; }
     _provisioned_pc
     _git_ssh_step 'exit 2'
     _stub "$ROOT/claude/setup.sh" 'exit 1'
+    rm "$BIN/socat"
     _run_setup
     assert_failure 1
     assert_output --partial "senv ssh restore"
     assert_output --partial "$HOME/.ssh/id_ed25519.pub"
+    # #2736: phase 3 and the failure block both name what is still missing.
+    assert_equal "$(grep -c "socat: sudo apt install -y socat" <<<"$output")" 2
 }
 
 @test "#2701: an internal PC without zsh and age is told to install age and reload bash" {
