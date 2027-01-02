@@ -32,7 +32,7 @@
 - **claude** — npx freellmapi launch --url http://localhost:<PORT> — No credentials on disk
 - **codex** — npx freellmapi launch-codex --url http://localhost:<PORT> — No config change
 - **opencode** — opencode auth login — Never run setup-opencode in external mode
-- **hermes** — npx freellmapi setup-hermes --dry-run — See guide for flags
+- **hermes** — ./hermes/freellmapi.sh [add|default] — Key from the env file
 
 ### trouble
 

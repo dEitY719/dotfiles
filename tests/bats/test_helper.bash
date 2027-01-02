@@ -240,6 +240,7 @@ copy_setup_lib() {
         cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/util/setup_mode_read.sh" "$1/util/" &&
         cp "$_BATS_REAL_DOTFILES_ROOT/shell-common/lib/dotfiles_root.sh" \
             "$_BATS_REAL_DOTFILES_ROOT/shell-common/lib/dotfiles_backup.sh" \
+            "$_BATS_REAL_DOTFILES_ROOT/shell-common/lib/freellmapi_env.sh" \
             "$1/lib/"
 }
 

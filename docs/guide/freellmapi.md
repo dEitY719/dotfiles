@@ -118,6 +118,10 @@ alias codex-free='codex --profile freellm'                # 원하면 *.local.sh
 
 external 모드는 `opencode/opencode.json.external` 에 `freellmapi` provider 가 이미 있고 `~/.config/opencode/opencode.json` 이 그 파일의 symlink 다.
 
+public 모드는 `./setup.sh` (또는 `install-opencode`) 가 `~/.config/opencode/opencode.json` 실파일에 키 없는 `freellmapi` provider (조각: `opencode/freellmapi.provider.json`) 만 병합한다. 기본 `model` 과 다른 provider 는 그대로다. 이미 `freellmapi` 가 있거나 JSON 으로 읽을 수 없는 파일 (주석 포함) 은 바꾸지 않는다. 주소는 병합 시점의 `FREELLMAPI_BASE_URL` 이 적용되며, 나중에 바꾸려면 그 provider 를 지우고 setup 을 다시 실행한다.
+
+키 등록은 두 모드 모두 PC 마다 한 번이다.
+
 ```bash
 opencode auth login        # freellmapi 에 통합 키 입력 (저장소 밖에 저장)
 opencode                   # /models 에서 FreeLLMAPI > Auto 선택 후 한 프롬프트
@@ -126,16 +130,25 @@ opencode                   # /models 에서 FreeLLMAPI > Auto 선택 후 한 프
 **경고: external 모드에서 `setup-opencode` 를 `--dry-run` 없이 실행하지 않는다.** symlink 를 따라 tracked 파일에 통합 키를 평문으로 쓴다 (이 저장소는 public). 실행했다면 커밋 전에 `git status` 와 `git diff opencode/` 로 확인하고 되돌린다.
 
 - 템플릿 포트는 `3002` 다. 포트가 다른 PC 는 `baseURL` 을 맞춰야 한다.
-- symlink 가 아닌 환경에서는 `npx freellmapi setup-opencode --url http://localhost:<PORT> --dry-run` 으로 diff 를 본 뒤 적용한다.
+- public 모드처럼 symlink 가 아닌 환경에서는 `npx freellmapi setup-opencode --url http://localhost:<PORT> --dry-run` 으로 diff 를 본 뒤 적용한다.
 
 ### Hermes
 
-`hermes/setup.sh` 를 먼저 실행해 `~/.hermes/config.yaml` 을 만든 뒤 병합한다.
+`hermes/setup.sh` 는 `~/.config/freellmapi/env` 에 통합 키가 있으면 `providers.freellmapi` 를 추가한다. 기본 provider 는 바꾸지 않는다. env 파일의 키 (와 `FREELLMAPI_BASE_URL` 이 있으면 주소) 는 실행할 때마다 다시 반영된다.
+
+```bash
+./hermes/freellmapi.sh add       # setup 을 다시 돌리지 않고 provider 만 추가
+./hermes/freellmapi.sh default   # FreeLLMAPI 를 기본 모델로 (provider: custom, default: auto)
+hermes -z "Say hello"
+```
+
+`HERMES_LLM_*` 값을 쓰는 PC 는 다음 `./hermes/setup.sh` 에서 그 값이 `base_url`/`api_key` 를 다시 덮는다.
+
+전체 모델 목록까지 넣는 upstream CLI 를 쓰려면 아래처럼 병합한다 (기본 모델이 바뀐다).
 
 ```bash
 npx freellmapi setup-hermes --url http://localhost:<PORT> --api-key "$FREELLMAPI_API_KEY" --dry-run
 npx freellmapi setup-hermes --url http://localhost:<PORT> --api-key "$FREELLMAPI_API_KEY"
-hermes -z "Say hello"
 ```
 
 키는 `~/.hermes/.env` (0600) 에, `config.yaml` 에는 `${FREELLMAPI_API_KEY}` 참조가 남는다. `--dry-run` 출력에는 키가 보일 수 있으니 공유하지 않는다.

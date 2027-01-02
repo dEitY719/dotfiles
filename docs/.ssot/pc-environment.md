@@ -40,6 +40,8 @@
 | 프록시 자동 정리 | `shell-common/util/setup_mode.sh` | WSL2 프록시 상속 방지. 모드별 프록시 규칙(`internal`=required, `public`/`external`=forbidden)은 `_dotfiles_setup_mode_proxy` (`shell-common/util/setup_mode_read.sh`) 한 곳 — `check_proxy.sh` 도 같은 함수를 쓴다 (#1810) |
 | Claude 사용량 비용 위젯 | `claude/statusline-command.sh` | `internal` 에서만 표시. `_dotfiles_setup_mode` 가 레거시 `2` 를 `internal` 로 정규화한다 (#1810) |
 | 패키지 레지스트리 설정 | `shell-common/setup.sh` `_internal_src` | `internal` → npm/bun/pip/cargo/nuget symlink · rpm 복사의 소스로 gitignored `<file>.internal.local` 이 있으면 우선, 없으면 tracked `*.internal` — #1968 (아래 §5) |
+| OpenCode 설정 | `setup_opencode_config` | `internal` → 렌더한 실파일, `external` → `opencode/opencode.json.external` symlink (`freellmapi` 포함), `public` → 로컬 실파일에 키 없는 `freellmapi` provider 만 병합 (symlink 아님, 기본 모델 유지) — #2746 |
+| Hermes FreeLLMAPI | `hermes/freellmapi.sh` | 모드 무관: `~/.config/freellmapi/env` 에 통합 키가 있을 때만 `providers.freellmapi` 추가, 기본 provider 유지 — #2746 |
 | uv registry | `shell-common/env/uv.sh` | `internal` → `UV_SYSTEM_CERTS=1` (uv 0.11 미만용 `UV_NATIVE_TLS=1` 도 함께) + `UV_EXTRA_INDEX_URL` (값은 `internal.local.sh` 의 `DOTFILES_UV_EXTRA_INDEX_URL`), 그 외 → export 없음. 파일 링크가 없어 모드와 어긋나지 않는다. 진단: `check-uv` — #2495 (아래 §6) |
 
 ## 5. internal PC: `*.internal` 실값 이관 순서 (#1968)

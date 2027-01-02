@@ -292,6 +292,10 @@ _hermes_configure_endpoint() {
 
 (_hermes_configure_endpoint)
 
+# Named FreeLLMAPI provider, only with a registered key (#2746). It never
+# touches model.*, so the HERMES_LLM_* values above keep priority.
+bash "${_SCRIPT_DIR}/freellmapi.sh" add || ux_warning "FreeLLMAPI provider not set — see the lines above"
+
 # ============================================================================
 # Part 4: agent-browser (soft-fail, optional)
 # ============================================================================
