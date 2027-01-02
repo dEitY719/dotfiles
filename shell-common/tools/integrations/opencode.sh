@@ -7,7 +7,7 @@ case $- in *i*) ;; *) [ -n "${DOTFILES_FORCE_INIT-}" ] || return 0 ;; esac
 # Configuration is managed via symlinks:
 #   dotfiles/opencode/opencode.json.internal  → ~/.config/opencode/opencode.json
 #   dotfiles/opencode/opencode.json.external  → ~/.config/opencode/opencode.json
-#   (public/home: no symlink, uses OpenCode defaults)
+#   (public/home: no symlink; a local file with the freellmapi provider merged in)
 # Symlinks are created by setup.sh (setup_opencode_config)
 
 OPENCODE_CONFIG_DIR="${OPENCODE_CONFIG_DIR:-$HOME/.config/opencode}"

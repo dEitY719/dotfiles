@@ -31,7 +31,7 @@ _freellmapi_help_rows_clients() {
     ux_table_row "claude" "npx freellmapi launch --url http://localhost:<PORT>" "No credentials on disk"
     ux_table_row "codex" "npx freellmapi launch-codex --url http://localhost:<PORT>" "No config change"
     ux_table_row "opencode" "opencode auth login" "Never run setup-opencode in external mode"
-    ux_table_row "hermes" "npx freellmapi setup-hermes --dry-run" "See guide for flags"
+    ux_table_row "hermes" "./hermes/freellmapi.sh [add|default]" "Key from the env file"
 }
 
 _freellmapi_help_rows_trouble() {

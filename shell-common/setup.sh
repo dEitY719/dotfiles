@@ -26,6 +26,8 @@ SHELL_COMMON="${SHELL_COMMON_DIR}"
 . "${SHELL_COMMON_DIR}/lib/setup/link.sh" || exit 1
 # dotfiles_setup_mode_resolve: canonical mode from --mode / env (#2137).
 . "${SHELL_COMMON_DIR}/lib/setup/mode.sh" || exit 1
+# freellmapi_env_value (#2746).
+. "${SHELL_COMMON_DIR}/lib/freellmapi_env.sh" || exit 1
 
 # ============================================================================
 # Configuration Values (SSOT - Single Source of Truth)

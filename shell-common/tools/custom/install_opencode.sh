@@ -48,8 +48,8 @@ show_environment_info() {
             ux_section "Public Environment"
             ux_bullet "Personal PC with local development"
             ux_bullet "SSL verification enabled"
-            ux_bullet "Uses OpenCode's default LLM"
-            ux_bullet "No custom configuration needed"
+            ux_bullet "Adds the FreeLLMAPI provider (default model unchanged)"
+            ux_bullet "Register the key once: opencode auth login"
             ;;
         external)
             ux_section "External Environment"
@@ -241,25 +241,13 @@ create_config_dir() {
     fi
 }
 
-# Generate opencode.json for the public environment (no custom config)
+# Generate opencode.json for the public environment. Delegates to setup.sh
+# (same SSOT as internal): a local file with the keyless freellmapi provider.
 generate_public_config() {
-    local config_file="$HOME/.config/opencode/opencode.json"
+    local shell_common="${DOTFILES_ROOT:-$HOME/dotfiles}/shell-common"
 
-    ux_info "Setting up public environment (using default LLM)..."
-
-    # Create a minimal config using OpenCode defaults
-    cat > "$config_file" << 'EOF'
-{
-  "$schema": "https://opencode.ai/config.json",
-  "provider": {
-    "default": {
-      "name": "OpenCode Default Provider"
-    }
-  }
-}
-EOF
-    chmod 600 "$config_file"
-    ux_success "Public environment configured: $config_file"
+    ux_info "Setting up public environment (FreeLLMAPI provider)..."
+    (cd "$shell_common" && sh -c '. ./setup.sh && setup_opencode_config public')
 }
 
 # Generate opencode.json for external environment
